@@ -136,3 +136,10 @@ describe("sending billing photos with a field report", () => {
     await assert.rejects(uploadPcrPhotos(locked, ctxFor(locked), fakeIo({ refuse: true }).io), (e) => e.name === "FieldRejectedError" && /unlock/.test(e.message));
   });
 });
+
+it("bytesToBase64 matches Buffer for small and multi-chunk files", async () => {
+  const { bytesToBase64 } = await import("../../src/lib/pcr/pcrFiles.js");
+  const big = new Uint8Array(200_003).map((_, i) => (i * 31) % 256);
+  for (const bytes of [new Uint8Array(0), new Uint8Array([0, 255, 1]), big]) assert.equal(bytesToBase64(bytes), Buffer.from(bytes).toString("base64"));
+  assert.equal(bytesToBase64(big.buffer), Buffer.from(big).toString("base64"), "an ArrayBuffer works too");
+});

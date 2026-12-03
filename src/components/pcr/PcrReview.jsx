@@ -4,7 +4,8 @@
  */
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardList, Download, EyeOff, Lightbulb, Loader2, LockOpen, Printer, ShieldCheck, X } from "lucide-react";
-import { PCR_SECTIONS, pcrXml, sectionForPath } from "../../lib/nemsis/pcrModel.js";
+import { PCR_SECTIONS, pcrXml, sectionForPath, withAttachedFiles } from "../../lib/nemsis/pcrModel.js";
+import { pcrFilesForExport } from "../../lib/pcrFilesService.js";
 import { pcrPrintHtml } from "../../lib/nemsis/pcrPrint.js";
 import { emsSettingsAgency, missingEmsSettings } from "../../lib/nemsis/emsSettings.js";
 import { checkPcrOnServer, recordPcrExport, recordPcrPrint, unlockPcr } from "../../lib/pcrService.js";
@@ -106,10 +107,15 @@ export default function PcrReview({
   const exportXml = async () => {
     setBusy("export");
     try {
-      const xml = pcrXml(schema, { agency: emsSettingsAgency(settings), pcr: { ...nemsis, attrs: { ...(nemsis.attrs || {}), UUID: nemsis.attrs?.UUID || report.uuid } } });
+      // Billing documents go into a copy of the report for this file only (eOther.FileGroup); they aren't saved in it.
+      const { rows, failed } = await pcrFilesForExport(departmentId, report.id);
+      const withFiles = withAttachedFiles(schema, nemsis, rows);
+      const xml = pcrXml(schema, { agency: emsSettingsAgency(settings), pcr: { ...withFiles, attrs: { ...(nemsis.attrs || {}), UUID: nemsis.attrs?.UUID || report.uuid } } });
       await recordPcrExport(departmentId, report, actor);
       downloadText(`PCR-${report.number || report.id}.xml`, xml, "application/xml");
-      onMessage("NEMSIS XML downloaded. It contains patient information: store and send it securely.");
+      const docs = rows.length ? ` It includes ${rows.length} billing document${rows.length === 1 ? "" : "s"}.` : "";
+      const missed = failed ? ` ${failed} billing document${failed === 1 ? "" : "s"} couldn't be read and ${failed === 1 ? "was" : "were"} left out; try again to include ${failed === 1 ? "it" : "them"}.` : "";
+      onMessage(`NEMSIS XML downloaded.${docs}${missed} It contains patient information: store and send it securely.`);
     } catch (err) {
       onError(friendlyError(err, "The report couldn't be exported."));
     } finally {

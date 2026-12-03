@@ -89,3 +89,21 @@ export function pcrFileRecord({ departmentId, pcrId, id, kind, contentType, size
 export function sortPcrFiles(files = []) {
   return [...files].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 }
+
+/** Base64 of raw bytes, in chunks so large files don't overflow the call stack. */
+export function bytesToBase64(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binary = "";
+  for (let i = 0; i < view.length; i += 0x8000) binary += String.fromCharCode.apply(null, view.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** The NEMSIS External Electronic Document Type (eOther.09) of a document kind. */
+export function pcrFileNemsisType(kind) {
+  return (PCR_FILE_KINDS.find((k) => k.id === kind) ?? PCR_FILE_KINDS.find((k) => k.id === "other")).nemsis;
+}
+
+/** One eOther.FileGroup row (for withAttachedFiles in pcrModel.js) from a file record and its bytes. */
+export function pcrFileExportRow(file, bytes) {
+  return { documentType: pcrFileNemsisType(file.kind), contentType: file.contentType, fileName: file.fileName, base64: bytesToBase64(bytes) };
+}

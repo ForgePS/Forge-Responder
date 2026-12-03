@@ -623,6 +623,35 @@ export function clearSignature(schema, pcr, at) {
   return fields.reduce((next, el) => setLeaf(schema, next, el, undefined, at), pcr);
 }
 
+/* ------------------------------------------------------------------------------------------------------------
+ * Attached documents (eOther.FileGroup): document type (eOther.09), file type (eOther.10), base64 file (eOther.11)
+ * and file name (eOther.22). Billing documents are added to a copy of the report at export time only; they are
+ * never stored in the report itself (they live in Storage, see src/lib/pcr/pcrFiles.js).
+ * ---------------------------------------------------------------------------------------------------------- */
+
+export const FILE_GROUP = "eOther.FileGroup";
+
+/**
+ * A copy of the report with one eOther.FileGroup row per document, after any rows it already has.
+ * @param {{documentType: string, contentType: string, fileName: string, base64: string}[]} files
+ * @returns {object} the new PCR
+ */
+export function withAttachedFiles(schema, pcr, files = []) {
+  let next = pcr ?? {};
+  for (const file of files) {
+    const base64 = String(file?.base64 ?? "");
+    if (!base64 || !BASE64.test(base64)) throw new Error("pcrModel: an attached file must be base64");
+    const added = addGroupRow(schema, next, FILE_GROUP, {});
+    const at = { [FILE_GROUP]: added.index };
+    next = added.pcr;
+    if (file.documentType) next = setLeaf(schema, next, "eOther.09", String(file.documentType), at);
+    if (file.contentType) next = setLeaf(schema, next, "eOther.10", String(file.contentType).slice(0, 255), at);
+    next = setLeaf(schema, next, "eOther.11", base64, at);
+    if (file.fileName) next = setLeaf(schema, next, "eOther.22", String(file.fileName).slice(0, 255), at);
+  }
+  return next;
+}
+
 /** The stored signature image of a row as a data: URL, or null. */
 export function signatureImage(schema, pcr, at) {
   return graphicDataUrl(getValue(schema, pcr, "eOther.17", at), getValue(schema, pcr, "eOther.18", at));

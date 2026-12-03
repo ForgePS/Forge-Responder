@@ -291,3 +291,37 @@ test("signatures are stored as NEMSIS asks, validate, export, and only safe imag
   assert.equal(graphicDataUrl("image/png", 'abc" onerror="x'), null);
   assert.equal(graphicDataUrl("IMAGE/PNG", PNG), `data:image/png;base64,${PNG}`);
 });
+
+test("billing documents export as eOther.FileGroup rows that validate, after any the report already has", async () => {
+  const { withAttachedFiles, FILE_GROUP } = await import("../../src/lib/nemsis/pcrModel.js");
+  const { pcrFileExportRow } = await import("../../src/lib/pcr/pcrFiles.js");
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
+  const pdf = new TextEncoder().encode("%PDF-1.4\n%test\n");
+  const rows = [
+    pcrFileExportRow({ kind: "license", contentType: "image/png", fileName: "a1.png" }, png),
+    pcrFileExportRow({ kind: "insurance", contentType: "application/pdf", fileName: "b2.pdf" }, pdf),
+    pcrFileExportRow({ kind: "mystery", contentType: "image/jpeg", fileName: "c3.jpg" }, new Uint8Array([0xff, 0xd8, 0xff])),
+  ];
+  assert.deepEqual(rows.map((r) => r.documentType), ["4509017", "4509003", "4509015"], "unknown kinds count as Other");
+
+  const charted = setLeaf(schema, structuredClone(fixture.data), "eOther.22", "crew-note.txt", { [FILE_GROUP]: 0 });
+  const before = JSON.stringify(charted);
+  const out = withAttachedFiles(schema, charted, rows);
+  assert.equal(JSON.stringify(charted), before, "the report itself is not changed");
+  assert.equal(groupRows(schema, out, FILE_GROUP).length, 4);
+  assert.equal(getValue(schema, out, "eOther.22", { [FILE_GROUP]: 0 }), "crew-note.txt");
+  const at = { [FILE_GROUP]: 2 };
+  assert.equal(getValue(schema, out, "eOther.09", at), "4509003");
+  assert.equal(getValue(schema, out, "eOther.10", at), "application/pdf");
+  assert.equal(Buffer.from(getValue(schema, out, "eOther.11", at), "base64").toString(), "%PDF-1.4\n%test\n");
+  assert.equal(getValue(schema, out, "eOther.22", at), "b2.pdf");
+
+  assert.deepEqual(postCheck(schema, out).issues.filter((i) => i.element?.startsWith("eOther.")), []);
+  const xml = pcrXml(schema, { agency: fixture.agency, uuid: fixture.uuid, pcr: out });
+  assert.match(xml.replace(/>\s+</g, "><"), /<eOther\.FileGroup><eOther\.09>4509017<\/eOther\.09><eOther\.10>image\/png<\/eOther\.10><eOther\.11>iVBOR[^<]+<\/eOther\.11><eOther\.22>a1\.png<\/eOther\.22><\/eOther\.FileGroup>/);
+  const result = await runNemsisSchematron(xml);
+  assert.equal(result.errorCount, 0);
+
+  assert.equal(withAttachedFiles(schema, charted, []), charted, "no documents → the same report");
+  assert.throws(() => withAttachedFiles(schema, {}, [{ base64: "not base64!" }]), /base64/);
+});
