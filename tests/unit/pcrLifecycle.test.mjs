@@ -13,16 +13,22 @@ import {
   canonicalJson, contentHash, diffPcr, elementOfPath, leafWords, qaStatus, reportStatus, submissionStatus, verifyPosted,
 } from "../../src/lib/pcr/pcrLifecycle.js";
 import { handoffHtml, handoffSummary } from "../../src/lib/pcr/pcrHandoff.js";
+import { signRole } from "../../src/lib/pcr/pcrSignatures.js";
 import { pcrAnalytics, shownCount } from "../../src/lib/pcr/pcrAnalytics.js";
 
 const require = createRequire(import.meta.url);
 const schema = loadNemsisSchema("3.5.1");
 const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", "nemsis", "pcr-chest-pain.json"), "utf8"));
+// The sample transported patient, with the patient and receiving facility signatures a complete report has.
+const SIGNATURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const VITALS = "eVitals.VitalGroup";
 const codes = (s) => s.map((x) => x.code);
 
 test("a complete chest pain report has no suggestions", () => {
-  assert.deepEqual(documentationSuggestions(schema, fixture.data), []);
+  const signed = signRole(schema, signRole(schema, fixture.data, "patient", { dataUrl: SIGNATURE }), "facility", { dataUrl: SIGNATURE });
+  assert.deepEqual(documentationSuggestions(schema, signed), []);
+  // Without them, both are suggested (and only those).
+  assert.deepEqual(documentationSuggestions(schema, fixture.data).map((s) => s.code), ["transport-no-patient-signature", "transport-no-facility-signature"]);
 });
 
 test("suggestions point at what's missing, and never block", () => {
@@ -59,7 +65,8 @@ test("refusal without a signature, and no transport with a destination", () => {
 });
 
 test("dismissed suggestions stay hidden; feedback kinds stay apart", () => {
-  const pcr = setLeaf(schema, fixture.data, "eNarrative.01", "");
+  const signed = signRole(schema, signRole(schema, fixture.data, "patient", { dataUrl: SIGNATURE }), "facility", { dataUrl: SIGNATURE });
+  const pcr = setLeaf(schema, signed, "eNarrative.01", "");
   const s = documentationSuggestions(schema, pcr);
   assert.deepEqual(codes(s), ["no-narrative"]);
   assert.deepEqual(openSuggestions(s, ["no-narrative"]), []);
