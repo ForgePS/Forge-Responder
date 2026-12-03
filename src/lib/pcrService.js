@@ -175,6 +175,18 @@ export async function checkPcrOnServer(departmentId, pcrId) {
   return result.data || {};
 }
 
+/**
+ * Email the hospital handoff to the receiving facility. The server builds it from the saved report (save first) and
+ * writes the audit entry. Returns { status: "sent" | "logged", recipients, demo }.
+ */
+export async function emailPcrHandoff(departmentId, pcrId, to) {
+  const functions = getFirebaseFunctions();
+  if (!functions) throw new Error("Firebase Functions are not configured.");
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  const result = await httpsCallable(functions, "emailPcrHandoff", { timeout: 70000 })({ departmentId, pcrId, to, timeZone });
+  return result.data || {};
+}
+
 // ---------------------------------------------------------------------------
 // Department form settings (settings/emsForm, src/lib/pcr/pcrForm.js)
 // ---------------------------------------------------------------------------

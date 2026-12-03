@@ -1,16 +1,17 @@
 /**
  * Review step of a patient care report in the RMS: what's left before posting, the server NEMSIS check, export,
- * print and unlock. PHI: opening, printing, exporting and unlocking are written to the audit log (report number only).
+ * print, the hospital handoff (print or email) and unlock. PHI: opening, printing, exporting, emailing and unlocking are
+ * written to the audit log (report number only, plus the addresses an email went to).
  */
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardList, Download, EyeOff, Lightbulb, Loader2, LockOpen, Printer, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardList, Download, EyeOff, Lightbulb, Loader2, LockOpen, Mail, Printer, ShieldCheck, X } from "lucide-react";
 import { PCR_SECTIONS, pcrXml, sectionForPath, withAttachedFiles } from "../../lib/nemsis/pcrModel.js";
 import { pcrFilesForExport } from "../../lib/pcrFilesService.js";
 import { pcrPrintHtml } from "../../lib/nemsis/pcrPrint.js";
 import { emsSettingsAgency, missingEmsSettings } from "../../lib/nemsis/emsSettings.js";
-import { checkPcrOnServer, recordPcrExport, recordPcrPrint, unlockPcr } from "../../lib/pcrService.js";
+import { checkPcrOnServer, emailPcrHandoff, recordPcrExport, recordPcrPrint, unlockPcr } from "../../lib/pcrService.js";
 import { FEEDBACK_KINDS, feedbackKind } from "../../lib/pcr/pcrQuality.js";
-import { handoffHtml, handoffSummary } from "../../lib/pcr/pcrHandoff.js";
+import { HANDOFF_PRINT_ID, handoffHtml, handoffRecipientProblem, handoffRecipients, handoffSummary } from "../../lib/pcr/pcrHandoff.js";
 import { verifyPosted } from "../../lib/pcr/pcrLifecycle.js";
 import PcrQaPanel from "./PcrQaPanel.jsx";
 
@@ -49,12 +50,13 @@ export const needsReview = (report) => report.status === "posted" && report.nems
 
 export default function PcrReview({
   schema, report, check, settings, departmentId, actor, uid, canUnlock, canExport, canReview = false,
-  suggestions = [], dismissedCount = 0, onDismiss = null, onChange, onMessage, onError, onGoTo,
+  suggestions = [], dismissedCount = 0, onDismiss = null, onSaveFirst = null, onChange, onMessage, onError, onGoTo,
 }) {
   const [busy, setBusy] = useState("");
   const [intact, setIntact] = useState(null);
   const [serverCheck, setServerCheck] = useState(null);
   const [unlocking, setUnlocking] = useState(false);
+  const [emailing, setEmailing] = useState(false);
   const nemsis = report.nemsis || {};
   const posted = report.status === "posted";
   const missingAgency = missingEmsSettings(settings);
@@ -81,8 +83,10 @@ export default function PcrReview({
     try {
       await recordPcrPrint(departmentId, report, actor);
       win.document.open();
-      win.document.write(handoffHtml(handoffSummary(schema, report), { agencyName: settings.agencyName, printedBy: actor?.actorName, printedAt: formatWhen(new Date().toISOString()) }));
+      win.document.write(handoffHtml(handoffSummary(schema, report), { agencyName: settings.agencyName, printedBy: actor?.actorName, printedAt: formatWhen(new Date().toISOString()), printButton: true }));
       win.document.close();
+      // The page has no script of its own; the button prints the handoff window.
+      win.document.getElementById(HANDOFF_PRINT_ID)?.addEventListener("click", () => win.print());
       win.focus();
     } catch (err) {
       win.close();
@@ -140,6 +144,24 @@ export default function PcrReview({
     } catch (err) {
       win.close();
       onError(friendlyError(err, "The print view couldn't be opened."));
+    }
+  };
+
+  const sendHandoff = async (to) => {
+    setBusy("email");
+    try {
+      // The server builds the handoff from the saved report.
+      if (onSaveFirst && !(await onSaveFirst())) throw new Error("save-first");
+      const result = await emailPcrHandoff(departmentId, report.id, to);
+      setEmailing(false);
+      const count = result.recipients?.length || 0;
+      const where = count === 1 ? result.recipients[0] : `${count} addresses`;
+      onMessage(result.demo || (result.status === "logged" ? `Handoff email logged for ${where} (email delivery is off here).` : `Handoff emailed to ${where}.`));
+    } catch (err) {
+      if (err?.message === "save-first") onError("Save the report first, then send the handoff.");
+      else onError(err?.code?.includes("invalid-argument") || err?.code?.includes("unavailable") ? err.message : friendlyError(err, "The handoff couldn't be emailed. Try again, or print it."));
+    } finally {
+      setBusy("");
     }
   };
 
@@ -247,6 +269,7 @@ export default function PcrReview({
           ) : null}
           <button className="nr-btn nr-btn-soft" type="button" onClick={print} disabled={Boolean(busy)}><Printer size={15} /> Print</button>
           <button className="nr-btn nr-btn-soft" type="button" onClick={handoff} disabled={Boolean(busy)} title="A one-page summary for the receiving facility"><ClipboardList size={15} /> Hospital handoff</button>
+          <button className="nr-btn nr-btn-soft" type="button" onClick={() => setEmailing(true)} disabled={Boolean(busy) || !report.id} title="Email the handoff to the receiving facility"><Mail size={15} /> Email handoff</button>
           {canUnlock && posted ? (
             <button className="nr-btn nr-btn-ghost" type="button" onClick={() => setUnlocking(true)} disabled={Boolean(busy)}><LockOpen size={15} /> Unlock</button>
           ) : null}
@@ -278,6 +301,7 @@ export default function PcrReview({
         onError={onError}
       />
 
+      {emailing ? <EmailHandoffDialog busy={busy === "email"} destination={handoffSummary(schema, report).transport.destination} onClose={() => setEmailing(false)} onSend={sendHandoff} /> : null}
       {unlocking ? <UnlockDialog busy={busy === "unlock"} onClose={() => setUnlocking(false)} onConfirm={unlock} /> : null}
     </>
   );
@@ -301,6 +325,39 @@ function ServerCheckResult({ result }) {
           {warnings.map((f, i) => <li key={`w-${i}`}><span className="nr-status nr-status-review">Warning</span> {f.message}</li>)}
         </ul>
       ) : null}
+    </div>
+  );
+}
+
+function EmailHandoffDialog({ busy, destination, onClose, onSend }) {
+  const [to, setTo] = useState("");
+  const recipients = handoffRecipients(to);
+  const problem = handoffRecipientProblem(recipients);
+  return (
+    <div className="nr-dialog-backdrop" onClick={busy ? undefined : onClose}>
+      <div className="nr-dialog" role="dialog" aria-modal="true" aria-label="Email the handoff" onClick={(e) => e.stopPropagation()}>
+        <header>
+          <h2>Email the handoff</h2>
+          <button type="button" className="nr-icon-btn" aria-label="Close" onClick={onClose} disabled={busy}><X size={18} /></button>
+        </header>
+        <p className="nr-muted">
+          The one-page handoff{destination ? ` for ${destination}` : ""} is sent as an attachment from the last saved version of this report.
+          The subject and message don&apos;t include patient details. Send it only to the receiving care team.
+        </p>
+        <label className="nr-field nr-wide">
+          <span className="nr-label">Send to</span>
+          <input className="nr-input" type="email" multiple value={to} onChange={(e) => setTo(e.target.value)} placeholder="er-charge@hospital.org" autoFocus
+            onKeyDown={(e) => { if (e.key === "Enter" && recipients.length && !problem && !busy) onSend(recipients); }} />
+          <span className="nr-help">Separate more than one address with commas (up to 5).</span>
+        </label>
+        {problem ? <p className="nr-error" role="alert">{problem}</p> : null}
+        <div className="pcr-dialog-actions">
+          <button className="nr-btn nr-btn-ghost" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="nr-btn nr-btn-primary" type="button" disabled={busy || !recipients.length || Boolean(problem)} onClick={() => onSend(recipients)}>
+            {busy ? <><Loader2 size={15} className="nr-spin" /> Sending…</> : <><Mail size={15} /> Send</>}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

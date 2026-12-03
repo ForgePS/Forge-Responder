@@ -398,6 +398,7 @@ export default function PcrEditor({
               canReview={canReview}
               uid={uid}
               suggestions={suggestions}
+              onSaveFirst={() => doSave()}
               dismissedCount={allSuggestions.length - suggestions.length}
               onDismiss={editable ? dismissSuggestion : null}
               onGoTo={goToSection}
