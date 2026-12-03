@@ -33,14 +33,19 @@ import {
   toLocalInput,
   notValueChoices,
   pertinentNegativeChoices,
+  ATTRIBUTE_NAMES,
+  attributeCodeLabel,
 } from "../../lib/nemsis/pcrModel.js";
 import { readLeaf } from "../../lib/nemsis/schema.js";
 import { applyFormDefaults, customizeLayout, normalizePcrForm, visibleSections, withDepartmentIssues } from "../../lib/pcr/pcrForm.js";
 import { Banner, Field, PickerButton, PickerSheet, Screen, Section, TextArea, TextInput, cx, formatWhen } from "../ui.jsx";
 import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
+import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
+import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
+import { EMPLOYER_GROUP, INSURANCE_GROUP, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { useWeightPair } from "../../components/pcr/useWeightPair.js";
 import PcrBillingPhotos from "./PcrBillingPhotos.jsx";
@@ -161,6 +166,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const setPcr = (fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) }));
   const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly };
   const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
+  const setWorkersComp = (fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) }));
 
   const sectionIndex = sections.findIndex((s) => s.id === sectionId);
   const nextSection = sections[sectionIndex + 1];
@@ -247,6 +253,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
         </Section>
       ) : null}
 
+      {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
       {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} /> : null}
 
       <Section title={sections[sectionIndex]?.label || PCR_SECTIONS.find((s) => s.id === sectionId)?.label}>
@@ -305,6 +312,8 @@ function LayoutItems({ items, ctx, at, showAll }) {
     .filter((item) => showAll || item.essential)
     // A signature row's file fields are drawn as one signature pad (RepeatGroup).
     .filter((item) => !(item.type === "field" && SIGNATURE_FILE_FIELDS.includes(item.field.el)))
+    // The employer is edited in the workers' comp card (PcrWorkersComp).
+    .filter((item) => item.name !== EMPLOYER_GROUP)
     .map((item) => {
       if (item.type === "field") return <LeafEditor key={item.field.el} field={item.field} ctx={ctx} at={at} />;
       if (item.repeating) return <RepeatGroup key={item.name} item={item} ctx={ctx} at={at} showAll={showAll} />;
@@ -322,7 +331,9 @@ function RepeatGroup({ item, ctx, at, showAll }) {
   const rows = groupRows(schema, pcr, item.name, at);
   const signatures = item.name === SIGNATURE_GROUP;
   // The patient and receiving facility signatures have their own cards (PcrSignatureCards); the rest are listed here.
-  const skip = signatures ? roleRowIndexes(schema, pcr) : [];
+  // So are the workers' comp insurance row and the employer (the workers' comp card).
+  const workersCompRow = item.name === INSURANCE_GROUP ? workersCompRowIndex(schema, pcr) : -1;
+  const skip = signatures ? roleRowIndexes(schema, pcr) : workersCompRow >= 0 ? [workersCompRow] : [];
   const shown = (rows.length ? rows : item.required ? [{}] : []).map((_, index) => index).filter((index) => !skip.includes(index));
   const label = signatures ? "Other signature" : item.label;
   const add = () => setPcr((current) => {
@@ -450,10 +461,10 @@ function LeafEditor({ field, ctx, at }) {
       break;
     default:
       input = field.repeating
-        ? <TextInput disabled={disabled} value={plainValues.join(", ")} onChange={(value) => setValue(value.split(",").map((v) => v.trim()).filter(Boolean))} />
+        ? <TextInput disabled={disabled} value={plainValues.join(", ")} {...(field.phone ? { type: "tel", inputMode: "tel", placeholder: "555-555-5555" } : {})} onChange={(value) => setValue(value.split(",").map((v) => (field.phone ? nemsisPhone(v.trim()) : v.trim())).filter(Boolean))} />
         : (
           <>
-            <TextInput disabled={disabled} value={single.value ?? ""} maxLength={field.maxLength} onChange={setValue} list={field.choices?.length ? `pcr-choices-${field.el}` : undefined} />
+            <TextInput disabled={disabled} value={single.value ?? ""} maxLength={field.maxLength} {...(field.phone ? { type: "tel", inputMode: "tel", placeholder: "555-555-5555" } : {})} onChange={field.phone ? (value) => setValue(nemsisPhone(value)) : setValue} list={field.choices?.length ? `pcr-choices-${field.el}` : undefined} />
             {field.choices?.length ? <datalist id={`pcr-choices-${field.el}`}>{field.choices.map((c) => <option key={c} value={c} />)}</datalist> : null}
           </>
         );
@@ -469,10 +480,10 @@ function LeafEditor({ field, ctx, at }) {
       {input}
       {attrDefs.map((def) => (
         <label key={def.n} className="fa-pcr-attr">
-          <span>{def.n}</span>
+          <span>{ATTRIBUTE_NAMES[def.n] ?? def.n}</span>
           <select className="fa-input" disabled={readOnly} value={single.attrs?.[def.n] ?? ""} onChange={(event) => write(composeLeaf(raw, { attrs: { ...(single.attrs || {}), [def.n]: event.target.value } }))}>
             <option value="">—</option>
-            {def.codes.map((code) => <option key={code} value={code}>{schema.codeLabel(field.el, code) ?? code}</option>)}
+            {def.codes.map((code) => <option key={code} value={code}>{attributeCodeLabel(code)}</option>)}
           </select>
         </label>
       ))}

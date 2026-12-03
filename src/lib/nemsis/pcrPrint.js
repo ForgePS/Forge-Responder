@@ -3,6 +3,7 @@
  * the RMS Print button. Pure; every value is escaped. Contains PHI: only for people who may read the report.
  */
 import { PCR_SECTIONS, pcrSummary, sectionReadout } from "./pcrModel.js";
+import { workersCompNoteRows } from "../pcr/pcrWorkersComp.js";
 
 const escapeHtml = (value) => String(value ?? "")
   .replace(/&/g, "&amp;")
@@ -37,6 +38,12 @@ function signatureNotesHtml(notes) {
     .filter(([id]) => String(notes?.[id] ?? "").trim())
     .map(([id, label]) => `<div class="f"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(notes[id])}</dd></div>`);
   return rows.length ? `<section><h2>Signature documentation</h2><dl>${rows.join("")}</dl></section>` : "";
+}
+
+// Workers' comp details NEMSIS doesn't have (report.workersComp, see src/lib/pcr/pcrWorkersComp.js).
+function workersCompHtml(notes) {
+  const rows = workersCompNoteRows(notes).map(({ label, value }) => `<div class="f"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`);
+  return rows.length ? `<section><h2>Workers' compensation</h2><dl>${rows.join("")}</dl></section>` : "";
 }
 
 /**
@@ -89,6 +96,7 @@ export function pcrPrintHtml(schema, pcr, options = {}) {
 <h1>Patient care report ${escapeHtml(number)}</h1>
 <div class="facts">${facts.map(([k, v]) => `<span${k === "Status" && pcr?.status !== "posted" ? ' class="draft"' : ""}><b>${escapeHtml(k)}:</b> ${escapeHtml(v)}</span>`).join("")}</div>
 ${sections.map(({ section, items }) => `<section><h2>${escapeHtml(section.label)}</h2><dl>${itemsHtml(items, when)}</dl></section>`).join("\n")}
+${workersCompHtml(pcr?.workersComp)}
 ${signatureNotesHtml(pcr?.signatureNotes)}
 ${sections.length ? "" : "<p>Nothing has been charted on this report.</p>"}
 <footer>${footer}</footer>

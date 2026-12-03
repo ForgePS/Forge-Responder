@@ -195,3 +195,10 @@
 .pcr-weight-unit { display: flex; align-items: center; gap: 6px; }
 .pcr-weight-unit .nr-input { flex: 1 1 auto; min-width: 0; }
 .pcr-weight-unit span { font-size: 13px; font-weight: 600; color: var(--nr-muted); }
+
+/* Workers' compensation card (PcrWorkersComp) */
+.pcr-wc > .nr-grid { margin-bottom: 10px; }
+.pcr-wc .pcr-group + .pcr-group { margin-top: 10px; }
+.pcr-wc-bill { margin-top: 10px; }
+.pcr-wc-bill p { display: flex; gap: 6px; align-items: center; margin: 0; }
+.pcr-wc-closed { margin: 10px 0 0; }
