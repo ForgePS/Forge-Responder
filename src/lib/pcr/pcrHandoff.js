@@ -5,6 +5,7 @@
  * sets, medications, procedures, key times, transport. Contains PHI; printed from the RMS by people who can read the
  * report (the print is audit-logged). It is not a submission and doesn't change the report.
  */
+import { weightText } from "../nemsis/weight.js";
 import { fieldInput, getLeaf, groupRows, leafText } from "../nemsis/pcrModel.js";
 import { CODE_NAMES, clockTime } from "../nemsis/pcrNarrativeFacts.js";
 
@@ -60,7 +61,7 @@ export function handoffSummary(schema, report) {
       name: name || "Not identified",
       age: t("ePatient.15") ? `${t("ePatient.15")} ${ageUnits || ""}`.trim() : "",
       gender: t("ePatient.13"),
-      weight: t("eExam.01") ? `${t("eExam.01")} kg` : "",
+      weight: weightText(t("eExam.01")),
     },
     complaint: groupRows(schema, pcr, "eSituation.PatientComplaintGroup").map((_, i) => t("eSituation.04", { "eSituation.PatientComplaintGroup": i })).filter(Boolean).join("; "),
     onset: t("eSituation.01"),
