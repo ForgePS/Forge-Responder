@@ -2825,3 +2825,8 @@ a.fa-tile:visited {
 .fa-pcr-weight-unit { display: flex; align-items: center; gap: 8px; }
 .fa-pcr-weight-unit .fa-input { flex: 1 1 auto; min-width: 0; }
 .fa-pcr-weight-unit span { font-weight: 600; color: var(--fa-muted); }
+
+/* Workers' compensation card (PcrWorkersComp) */
+.fa-section-head h2 svg { vertical-align: -3px; margin-right: 4px; }
+.fa-pcr-group .fa-hint svg { vertical-align: -3px; }
+.fa-pcr-group > .fa-btn { margin-top: 10px; }

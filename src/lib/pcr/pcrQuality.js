@@ -12,6 +12,7 @@
  * Vital-sign flags are informational reference ranges (adult / pediatric by age), not clinical decisions. Values far
  * outside what is physiologically possible are flagged as a likely typo.
  */
+import { workersCompGaps } from "./pcrWorkersComp.js";
 import { roleRowIndex, signatureGaps } from "./pcrSignatures.js";
 import { fieldPath, getLeaf, groupRows } from "../nemsis/pcrModel.js";
 import { CODE_NAMES } from "../nemsis/pcrNarrativeFacts.js";
@@ -159,7 +160,8 @@ function suggestion(code, message, { schema, el, at, key = "" }) {
 
 /**
  * Documentation suggestions for a report. `options.ranges` overrides the vital reference ranges;
- * `options.signatureNotes` is the report's unable-to-sign documentation (report.signatureNotes).
+ * `options.signatureNotes` is the report's unable-to-sign documentation (report.signatureNotes); `options.workersComp`
+ * is report.workersComp (which insurance row is the workers' comp carrier).
  * @returns {Array<{id, kind: "suggestion", code, message, element, path, blocking: false}>}
  */
 export function documentationSuggestions(schema, pcr, options = {}) {
@@ -239,6 +241,11 @@ export function documentationSuggestions(schema, pcr, options = {}) {
   for (const gap of signatureGaps(schema, nemsis, { notes: options.signatureNotes, transported })) {
     const index = roleRowIndex(schema, nemsis, gap.role);
     out.push(suggestion(gap.code, gap.message, { ...ctx, el: "eOther.15", at: { [SIGNATURES]: Math.max(index, 0) }, key: gap.role }));
+  }
+
+  // Work-related injury: the employer and workers' comp carrier for billing (src/lib/pcr/pcrWorkersComp.js)
+  for (const gap of workersCompGaps(schema, nemsis, options.workersComp)) {
+    out.push(suggestion(gap.code, gap.message, { ...ctx, el: gap.el, at: gap.at }));
   }
 
   // Narrative

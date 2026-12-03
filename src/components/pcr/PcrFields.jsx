@@ -24,13 +24,17 @@ import {
   toLocalInput,
   notValueChoices,
   pertinentNegativeChoices,
+  ATTRIBUTE_NAMES,
+  attributeCodeLabel,
 } from "../../lib/nemsis/pcrModel.js";
 import { readLeaf } from "../../lib/nemsis/schema.js";
 import { countHidden } from "../../lib/pcr/pcrEditing.js";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
+import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { SignatureBox } from "./PcrSignatureCards.jsx";
 import { useWeightPair } from "./useWeightPair.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
+import { nemsisPhone } from "../../lib/nemsis/phone.js";
 
 /** New rows of these groups start with the time filled in. */
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
@@ -71,6 +75,8 @@ function LayoutItems({ items, ctx, at, showAll }) {
     .filter((item) => showAll || item.essential)
     // A signature row's image fields are shown as the signature itself (RepeatGroup).
     .filter((item) => !(item.type === "field" && SIGNATURE_FILE_FIELDS.includes(item.field.el)))
+    // The employer is edited in the workers' comp card (PcrWorkersComp).
+    .filter((item) => item.name !== EMPLOYER_GROUP)
     .map((item) => {
       if (item.type === "field") return <LeafEditor key={item.field.el} field={item.field} ctx={ctx} at={at} />;
       if (item.repeating) return <RepeatGroup key={item.name} item={item} ctx={ctx} at={at} showAll={showAll} />;
@@ -90,9 +96,18 @@ function RepeatGroup({ item, ctx, at, showAll }) {
   const rows = groupRows(schema, pcr, item.name, at);
   const signatures = item.name === SIGNATURE_GROUP;
   // The patient and receiving facility signatures have their own cards (PcrSignatureCards); the rest are listed here.
-  const skip = signatures ? roleRowIndexes(schema, pcr) : [];
+  // So are the workers' comp insurance row and the employer (the workers' comp card).
+  const workersCompRow = item.name === INSURANCE_GROUP ? workersCompRowIndex(schema, pcr, ctx.workersComp) : -1;
+  const skip = signatures ? roleRowIndexes(schema, pcr) : workersCompRow >= 0 ? [workersCompRow] : [];
   const shown = (rows.length ? rows : item.required ? [{}] : []).map((_, index) => index).filter((index) => !skip.includes(index));
   const label = signatures ? "Other signature" : item.label;
+  // An insurance row goes through removeInsuranceRow so the workers' comp row stays the one the card tracks.
+  const remove = (index) => (item.name === INSURANCE_GROUP && ctx.update
+    ? ctx.update((current) => {
+      const next = removeInsuranceRow(schema, current.nemsis || {}, current.workersComp, index);
+      return { nemsis: next.pcr, workersComp: next.notes };
+    })
+    : setPcr((current) => removeGroupRow(schema, current, item.name, index, at)));
   const add = () => setPcr((current) => {
     const prefill = PREFILL_NOW[item.name];
     const row = prefill ? { [prefill]: nemsisDateTime() } : {};
@@ -109,7 +124,7 @@ function RepeatGroup({ item, ctx, at, showAll }) {
             <legend>
               <span>{label}{shown.length > 1 ? ` ${position + 1}` : ""}</span>
               {!readOnly && rows.length ? (
-                <button type="button" className="nr-icon-btn" aria-label={`Remove ${label} ${position + 1}`} title="Remove" onClick={() => setPcr((current) => removeGroupRow(schema, current, item.name, index, at))}>
+                <button type="button" className="nr-icon-btn" aria-label={`Remove ${label} ${position + 1}`} title="Remove" onClick={() => remove(index)}>
                   <Trash2 size={15} />
                 </button>
               ) : null}
@@ -144,7 +159,7 @@ function SignatureView({ ctx, at }) {
   );
 }
 
-function LeafEditor({ field, ctx, at }) {
+export function LeafEditor({ field, ctx, at }) {
   const { schema, pcr, setPcr, issues, readOnly } = ctx;
   const listId = useId();
   const raw = getLeaf(schema, pcr, field.el, at);
@@ -220,7 +235,7 @@ function LeafEditor({ field, ctx, at }) {
       break;
     default:
       input = field.repeating ? (
-        <TextInput disabled={disabled} value={plainValues.join(", ")} placeholder="Separate with commas" onChange={(value) => setValue(value.split(",").map((v) => v.trim()).filter(Boolean))} />
+        <TextInput disabled={disabled} value={plainValues.join(", ")} placeholder={field.phone ? "555-555-5555 (separate more with commas)" : "Separate with commas"} type={field.phone ? "tel" : "text"} onChange={(value) => setValue(value.split(",").map((v) => (field.phone ? nemsisPhone(v.trim()) : v.trim())).filter(Boolean))} />
       ) : (
         <>
           <TextInput
@@ -228,8 +243,9 @@ function LeafEditor({ field, ctx, at }) {
             value={single.value ?? ""}
             maxLength={field.maxLength}
             list={field.choices?.length ? listId : undefined}
-            placeholder={field.choices?.length ? "Choose or type…" : undefined}
-            onChange={setValue}
+            placeholder={field.choices?.length ? "Choose or type…" : field.phone ? "555-555-5555" : undefined}
+            type={field.phone ? "tel" : "text"}
+            onChange={field.phone ? (value) => setValue(nemsisPhone(value)) : setValue}
           />
           {field.choices?.length ? <datalist id={listId}>{field.choices.map((c) => <option key={c} value={c} />)}</datalist> : null}
         </>
@@ -255,10 +271,10 @@ function LeafEditor({ field, ctx, at }) {
       {input}
       {attrDefs.map((def) => (
         <label key={def.n} className="pcr-attr">
-          <span>{def.n}</span>
+          <span>{ATTRIBUTE_NAMES[def.n] ?? def.n}</span>
           <select className="nr-input" disabled={readOnly} value={single.attrs?.[def.n] ?? ""} onChange={(event) => write(composeLeaf(raw, { attrs: { ...(single.attrs || {}), [def.n]: event.target.value } }))}>
             <option value="">—</option>
-            {def.codes.map((code) => <option key={code} value={code}>{schema.codeLabel(field.el, code) ?? code}</option>)}
+            {def.codes.map((code) => <option key={code} value={code}>{attributeCodeLabel(code)}</option>)}
           </select>
         </label>
       ))}

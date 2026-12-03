@@ -200,6 +200,23 @@ export function notValueChoices(field, current = "") {
 }
 
 /**
+ * Attribute choices (phone type, email type, speed unit, ETCO2 type) have no names in the NEMSIS data files, so the
+ * pickers would show bare codes. These are the NEMSIS 3.5.1 names.
+ */
+export const ATTRIBUTE_NAMES = { PhoneNumberType: "Phone type", EmailAddressType: "Email type", VelocityUnit: "Unit", ETCO2Type: "ETCO2 type" };
+const ATTRIBUTE_CODE_NAMES = {
+  9913001: "Fax", 9913003: "Home", 9913005: "Mobile", 9913007: "Pager", 9913009: "Work",
+  9904001: "Personal", 9904003: "Work",
+  9921001: "Kilometers per hour", 9921003: "Miles per hour",
+  3340001: "Colorimetric", 3340003: "Digital (numeric)", 3340005: "Waveform",
+};
+
+/** A readable name for an attribute choice (falls back to the code). */
+export function attributeCodeLabel(code) {
+  return ATTRIBUTE_CODE_NAMES[code] ?? String(code);
+}
+
+/**
  * Everything a screen needs to render one NEMSIS field.
  * @returns {{ el: string, label: string, definition: string, usage: string, national: boolean, required: boolean,
  *   kind: string, repeating: boolean, options: {code: string, label: string}[]|null, nv: {code,label}[], pn: {code,label}[],
@@ -231,6 +248,8 @@ export function fieldInput(schema, name) {
     ...(type?.maxInclusive !== undefined && type.base !== "xs:dateTime" ? { max: type.maxInclusive } : {}),
     ...(type?.maxLength !== undefined ? { maxLength: Number(type.maxLength) } : {}),
     attrs: node.a ?? [],
+    // Phone numbers are put in NEMSIS form as they're typed (phone.js).
+    ...(node.t === "PhoneNumber" ? { phone: true } : {}),
   };
 }
 

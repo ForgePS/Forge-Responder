@@ -21,6 +21,7 @@ import { PcrCadImportDialog } from "./PcrCadDialogs.jsx";
 import PcrVitalsTrend from "./PcrVitalsTrend.jsx";
 import PcrBillingFiles from "./PcrBillingFiles.jsx";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
+import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import { documentationSuggestions, openSuggestions } from "../../lib/pcr/pcrQuality.js";
 import { qaStatus, reportStatus, submissionStatus } from "../../lib/pcr/pcrLifecycle.js";
 import { fieldPath, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
@@ -81,6 +82,7 @@ export default function PcrEditor({
   }, [schema]);
   const setPcr = useCallback((fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) })), [update]);
   const setSignatureNotes = useCallback((fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) })), [update]);
+  const setWorkersComp = useCallback((fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) })), [update]);
 
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -164,8 +166,8 @@ export default function PcrEditor({
   const deferredNemsis = useDeferredValue(report.nemsis || {});
   const check = useMemo(() => postIssues(schema, form, deferredNemsis, report.aiNarrative), [schema, deferredNemsis, form, report.aiNarrative]);
   const allSuggestions = useMemo(
-    () => documentationSuggestions(schema, deferredNemsis, { ...(form.vitalRanges ? { ranges: form.vitalRanges } : {}), signatureNotes: report.signatureNotes }),
-    [schema, deferredNemsis, form.vitalRanges, report.signatureNotes],
+    () => documentationSuggestions(schema, deferredNemsis, { ...(form.vitalRanges ? { ranges: form.vitalRanges } : {}), signatureNotes: report.signatureNotes, workersComp: report.workersComp }),
+    [schema, deferredNemsis, form.vitalRanges, report.signatureNotes, report.workersComp],
   );
   const suggestions = useMemo(() => openSuggestions(allSuggestions, report.qualityDismissed), [allSuggestions, report.qualityDismissed]);
   const dismissSuggestion = (id) => update((current) => ({ qualityDismissed: [...new Set([...(current.qualityDismissed || []), id])] }));
@@ -229,7 +231,8 @@ export default function PcrEditor({
     if (await doSave({ post: true })) onMessage(`${report.number} posted. The NEMSIS check runs on the server now.`);
   };
 
-  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly };
+  // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
+  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp };
   const step = STEPS.find((s) => s.id === stepId) || STEPS[0];
   const stepIndex = STEPS.indexOf(step);
   const stepSections = step.sections.filter((id) => shownIds.has(id)).map((id) => sections.find((s) => s.id === id));
@@ -373,6 +376,7 @@ export default function PcrEditor({
               {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} /> : null}
               {stepSections.map((section) => (
               <Fragment key={section.id}>
+                {section.id === "payment" ? <PcrWorkersComp ctx={ctx} notes={report.workersComp} setNotes={setWorkersComp} /> : null}
                 <PcrSectionCard section={section} layout={layouts[section.id]} ctx={ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
                 {section.id === "payment" ? (
                   <PcrBillingFiles departmentId={departmentId} report={report} editable={editable} online={online} actor={actor} onMessage={onMessage} onError={onError} />
