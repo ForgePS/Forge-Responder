@@ -30,7 +30,9 @@ const RELEASE_FOR_BILLING = "4513005";
 const TRANSFER_OF_CARE = "4513007";
 const PERMISSION_TO_TRANSPORT = "4513019";
 const REFUSALS = new Set(["4513009", "4513021"]);
-const SIGNED = new Set(["4515031", "4515033"]);
+const SIGNED_BY_PATIENT = "4515031";
+const SIGNED_NOT_PATIENT = "4515033";
+const SIGNED = new Set([SIGNED_BY_PATIENT, SIGNED_NOT_PATIENT]);
 export const PAPER_COPY = "4515027";
 
 /** Why a signature wasn't captured on the device (eOther.15), most common first. */
@@ -146,11 +148,25 @@ export function roleSignature(schema, pcr, roleId) {
   };
 }
 
-/** Change one field of the role's row (made if needed). A representative's relationship goes when the patient signs. */
+/** A "Signed" status that matches who signed: Signed for the patient, Signed-Not Patient for anyone else. */
+function matchSignedStatus(schema, pcr, at) {
+  const status = String(getValue(schema, pcr, "eOther.15", at) ?? "");
+  if (!SIGNED.has(status)) return pcr;
+  const expected = getValue(schema, pcr, "eOther.12", at) === PATIENT ? SIGNED_BY_PATIENT : SIGNED_NOT_PATIENT;
+  return status === expected ? pcr : setLeaf(schema, pcr, "eOther.15", expected, at);
+}
+
+/**
+ * Change one field of the role's row (made if needed). Changing who signed keeps a Signed status true to the new
+ * signer, and a representative's relationship goes when the patient signs.
+ */
 export function setRoleField(schema, pcr, roleId, el, value) {
   const { pcr: withRow, at } = ensureRoleRow(schema, pcr, roleId);
   let next = setLeaf(schema, withRow, el, value === "" ? undefined : value, at);
-  if (el === "eOther.12" && value !== REPRESENTATIVE) next = setLeaf(schema, next, "eOther.14", undefined, at);
+  if (el === "eOther.12") {
+    if (value !== REPRESENTATIVE) next = setLeaf(schema, next, "eOther.14", undefined, at);
+    next = matchSignedStatus(schema, next, at);
+  }
   return next;
 }
 
@@ -159,7 +175,7 @@ export function signRole(schema, pcr, roleId, { dataUrl, signedAt }) {
   const { pcr: withRow, at } = ensureRoleRow(schema, pcr, roleId);
   const status = getValue(schema, withRow, "eOther.15", at);
   const cleared = isUnableStatus(status) ? setLeaf(schema, withRow, "eOther.15", undefined, at) : withRow;
-  return setSignature(schema, cleared, at, { dataUrl, signedAt });
+  return matchSignedStatus(schema, setSignature(schema, cleared, at, { dataUrl, signedAt }), at);
 }
 
 /** Remove the role's drawn signature (who signed and the names stay). */

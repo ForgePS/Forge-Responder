@@ -91,6 +91,17 @@ test("signing, removing, and unable to sign replace each other", () => {
   assert.equal(roleSignature(schema, facility, "facility").status, "4515033", "Signed-Not Patient");
   assert.equal(roleSignature(schema, facility, "facility").lastName, "Rivera");
 
+  // Changing who signed after signing keeps the status true to the signer.
+  let switched = signRole(schema, {}, "patient", { dataUrl });
+  switched = setRoleField(schema, switched, "patient", "eOther.12", "4512017");
+  assert.equal(roleSignature(schema, switched, "patient").status, "4515033", "representative → Signed-Not Patient");
+  switched = setRoleField(schema, switched, "patient", "eOther.12", "4512015");
+  assert.equal(roleSignature(schema, switched, "patient").status, "4515031", "back to the patient → Signed");
+  const asRep = signRole(schema, setRoleField(schema, signRole(schema, {}, "patient", { dataUrl }), "patient", "eOther.12", "4512017"), "patient", { dataUrl });
+  assert.equal(roleSignature(schema, asRep, "patient").status, "4515033", "signing again keeps the right status");
+  const unsigned = setRoleUnable(schema, {}, "patient", "4515023");
+  assert.equal(roleSignature(schema, setRoleField(schema, unsigned, "patient", "eOther.12", "4512017"), "patient").status, "4515023", "an unable status is left alone");
+
   assert.equal(isUnableStatus("4515031"), false);
   assert.equal(isUnableStatus(PAPER_COPY), true);
   assert.equal(isUnableStatus(""), false);
