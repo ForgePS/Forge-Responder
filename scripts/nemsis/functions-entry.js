@@ -3,3 +3,4 @@ export { nemsisSchema, NEMSIS_VERSION } from "../../src/lib/nemsis/index.js";
 export { pcrXml, postCheck, pcrSummary } from "../../src/lib/nemsis/pcrModel.js";
 export { pcrNarrativeFacts } from "../../src/lib/nemsis/pcrNarrativeFacts.js";
 export { canonicalJson, contentHash, diffPcr } from "../../src/lib/pcr/pcrLifecycle.js";
+export { handoffHtml, handoffSummary } from "../../src/lib/pcr/pcrHandoff.js";

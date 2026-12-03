@@ -9,7 +9,7 @@ export const ENTRY = path.join(ROOT, "scripts", "nemsis", "functions-entry.js");
 export const OUT_FILE = path.join(ROOT, "functions", "lib", "nemsis", "generated", "nemsisCore.cjs");
 const SOURCE_DIRS = [path.join(ROOT, "src", "lib", "nemsis"), path.join(ROOT, "src", "data", "nemsis", "3.5.1")];
 /** Single files bundled from outside those folders. */
-const SOURCE_FILES = [path.join(ROOT, "src", "lib", "pcr", "pcrLifecycle.js")];
+const SOURCE_FILES = [path.join(ROOT, "src", "lib", "pcr", "pcrLifecycle.js"), path.join(ROOT, "src", "lib", "pcr", "pcrHandoff.js")];
 
 async function listFiles(dir) {
   const entries = await fs.readdir(dir, { withFileTypes: true });

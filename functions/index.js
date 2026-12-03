@@ -1315,6 +1315,61 @@ exports.draftPcrNarrative = onCall(
   }
 );
 
+// ---- Email the hospital handoff of a patient care report to the receiving facility. Built here from the saved
+// report; anyone who can read the report can send it (like printing it). PHI: never log the report or the page.
+const pcrHandoffEmail = require("./lib/pcrHandoffEmail");
+
+exports.emailPcrHandoff = onCall({ secrets: EMAIL_SECRETS, memory: "1GiB", timeoutSeconds: 60 }, async (request) => {
+  const db = admin.firestore();
+  const departmentId = String(request.data?.departmentId || "").trim();
+  const pcrId = String(request.data?.pcrId || "").trim();
+  await assertDepartmentAccess(db, departmentId, request.auth);
+  if (!pcrId || pcrId.includes("/")) throw new HttpsError("invalid-argument", "Save the report first.");
+  const recipients = pcrHandoffEmail.parseRecipients(request.data?.to);
+
+  const ent = await db.doc(`platformEntitlements/${departmentId}`).get();
+  const modules = ent.data()?.modules;
+  if (Array.isArray(modules) && !modules.includes("ems")) {
+    throw new HttpsError("permission-denied", "Patient care reports aren't included in your department's plan.");
+  }
+  const [snap, userSnap, settingsSnap, creator] = await Promise.all([
+    db.doc(`departments/${departmentId}/pcrs/${pcrId}`).get(),
+    db.doc(`departments/${departmentId}/users/${request.auth.uid}`).get(),
+    db.doc(`departments/${departmentId}/settings/ems`).get(),
+    isPlatformCreator(db, request.auth),
+  ]);
+  const denied = new HttpsError("not-found", "That report isn't available to you.");
+  if (!snap.exists) throw denied;
+  const pcr = snap.data();
+  const permissions = creator ? {} : await memberPermissions(db, departmentId, request.auth);
+  const isAdmin = invites.isAdminMembership(userSnap.data() || {});
+  if (!pcrCheck.canReadPcr(pcr, { uid: request.auth.uid, permissions, isAdmin, isCreator: creator })) throw denied;
+
+  const senderEmail = String(request.auth.token?.email || "").trim();
+  const result = await pcrHandoffEmail.sendHandoffEmail({
+    core: nemsisCore,
+    pcr,
+    to: recipients,
+    agencyName: settingsSnap.data()?.agencyName || "",
+    senderName: String(request.auth.token?.name || ""),
+    senderEmail,
+    timeZone: request.data?.timeZone,
+    demo: isDemoDepartment(departmentId),
+    sendTextEmail: require("./lib/mailer").sendTextEmail,
+    logDemo: logDemoOutbound,
+  });
+  await db.collection(`departments/${departmentId}/auditLogs`).add({
+    action: "pcr.handoff-email",
+    module: "EMS",
+    recordId: pcrId,
+    summary: `Emailed the handoff of patient care report ${String(pcr.number || pcrId)} to ${result.recipients.join(", ")}`,
+    actorUid: request.auth.uid,
+    actorName: senderEmail,
+    created_at: new Date().toISOString(),
+  }).catch(() => undefined);
+  return { ...result, demo: isDemoDepartment(departmentId) ? DEMO_OUTBOUND_MESSAGE : "" };
+});
+
 // ---- NERIS API connection. FORGE has one NERIS integration account; each
 // department enrolls FORGE's client ID in the NERIS portal, then saves its
 // NERIS ID here. Set the credentials with:
