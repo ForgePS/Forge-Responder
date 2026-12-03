@@ -1,0 +1,192 @@
+/**
+ * FORGE FIELD: patient and receiving facility signatures on the "Signatures and files" step. Each card has a
+ * signature box (tap to sign on a full-width pad), who signed, and an "unable to sign" section with a NEMSIS reason
+ * and written documentation. Works offline: everything is part of the encrypted report on the device.
+ */
+import { useState } from "react";
+import { CheckCircle2, PenLine, Trash2 } from "lucide-react";
+import { getValue, signatureImage } from "../../lib/nemsis/pcrModel.js";
+import {
+  PAPER_COPY,
+  PATIENT_SIGNERS,
+  REPRESENTATIVE_SIGNER,
+  SIGNATURE_ROLES,
+  SIGNATURE_ROLE_IDS,
+  clearRoleSignature,
+  roleSignature,
+  setRoleField,
+  setRoleUnable,
+  signRole,
+  signatureNote,
+  withSignatureNote,
+} from "../../lib/pcr/pcrSignatures.js";
+import { Chips, Confirm, Field, Section, Segmented, TextArea, TextInput, cx } from "../ui.jsx";
+import { DrawDialog } from "./SignaturePad.jsx";
+
+const codeOptions = (schema, el, codes) => codes.map((code) => ({ value: code, label: schema.codeLabel(el, code, "EMSDataSet") || code }));
+
+function formatTime(value) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+}
+
+/** ctx: { schema, pcr, setPcr, readOnly }; notes: report.signatureNotes; setNotes(fn) changes them. */
+export default function PcrSignatureCards({ ctx, notes, setNotes }) {
+  return (
+    <>
+      {SIGNATURE_ROLE_IDS.map((id) => <RoleCard key={id} roleId={id} ctx={ctx} notes={notes} setNotes={setNotes} />)}
+    </>
+  );
+}
+
+function RoleCard({ roleId, ctx, notes, setNotes }) {
+  const { schema, pcr, setPcr, readOnly } = ctx;
+  const role = SIGNATURE_ROLES[roleId];
+  const sig = roleSignature(schema, pcr, roleId);
+  const image = sig.at ? signatureImage(schema, pcr, sig.at) : null;
+  const [drawing, setDrawing] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [unableOpen, setUnableOpen] = useState(false);
+  const [error, setError] = useState("");
+  const unable = sig.unable || unableOpen;
+  const note = signatureNote({ signatureNotes: notes }, roleId);
+  const set = (el, value) => setPcr((current) => setRoleField(schema, current, roleId, el, value));
+  const representative = sig.signer === REPRESENTATIVE_SIGNER;
+  const patientName = [getValue(schema, pcr, "ePatient.03"), getValue(schema, pcr, "ePatient.02")].filter(Boolean).join(" ");
+  const facility = String(getValue(schema, pcr, "eDisposition.01") ?? "");
+
+  let status = "Not signed yet";
+  if (image) status = `Signed${sig.signedAt ? ` ${formatTime(sig.signedAt)}` : ""}`;
+  else if (sig.unable) status = sig.status === PAPER_COPY ? "Signed on paper" : "Unable to sign";
+
+  const save = (dataUrl) => {
+    try {
+      setPcr((current) => signRole(schema, current, roleId, { dataUrl }));
+      setDrawing(false);
+      setError("");
+    } catch {
+      setError("That signature couldn't be saved. Clear the pad and sign again.");
+    }
+  };
+
+  return (
+    <Section title={role.label} aside={<span className={cx("fa-sig-state", image && "is-signed", sig.unable && "is-unable")}>{image ? <CheckCircle2 size={16} /> : null}{status}</span>}>
+      <p className="fa-hint">
+        {roleId === "patient"
+          ? (patientName ? `Patient: ${patientName}` : "The patient's name isn't charted yet.")
+          : (facility ? `Receiving facility: ${facility}` : "No destination charted yet (Transport).")}
+      </p>
+
+      {roleId === "patient" ? (
+        <>
+          <Field label="Signed by">
+            {readOnly ? <p>{schema.codeLabel("eOther.12", sig.signer || PATIENT_SIGNERS[0], "EMSDataSet")}</p> : (
+              <Segmented ariaLabel="Signed by" value={sig.signer || PATIENT_SIGNERS[0]} options={codeOptions(schema, "eOther.12", PATIENT_SIGNERS)} onChange={(v) => set("eOther.12", v)} />
+            )}
+          </Field>
+          {representative ? (
+            <Field label="Relationship to the patient">
+              <select className="fa-input" disabled={readOnly} value={sig.relationship} onChange={(event) => set("eOther.14", event.target.value)}>
+                <option value="">Choose…</option>
+                {codeOptions(schema, "eOther.14", Object.keys(schema.codes("eOther.14", "EMSDataSet") ?? {})).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </Field>
+          ) : null}
+          <Field label="Signing for">
+            {readOnly ? <p>{sig.reasons.map((r) => schema.codeLabel("eOther.13", r, "EMSDataSet")).join(", ") || "—"}</p> : (
+              <Chips ariaLabel="Signing for" values={sig.reasons} options={codeOptions(schema, "eOther.13", role.reasonChoices)} onChange={(v) => set("eOther.13", v)} />
+            )}
+          </Field>
+        </>
+      ) : null}
+      {roleId === "facility" || representative ? (
+        <div className="fa-pcr-pair">
+          <Field label={roleId === "facility" ? "Staff first name" : "First name"}>
+            <TextInput value={sig.firstName} disabled={readOnly} autoComplete="off" onChange={(v) => set("eOther.21", v)} />
+          </Field>
+          <Field label={roleId === "facility" ? "Staff last name" : "Last name"}>
+            <TextInput value={sig.lastName} disabled={readOnly} autoComplete="off" onChange={(v) => set("eOther.20", v)} />
+          </Field>
+        </div>
+      ) : null}
+
+      {!unable ? (
+        <div className="fa-sig">
+          <button
+            type="button"
+            className={cx("fa-sig-box", image && "has-image")}
+            disabled={readOnly}
+            aria-label={image ? `${role.label}: sign again` : `${role.label}: tap to sign`}
+            onClick={() => setDrawing(true)}
+          >
+            {image ? <img className="fa-sig-image" src={image} alt={`${role.label} (captured)`} /> : <span><PenLine size={20} /> Tap to sign</span>}
+          </button>
+          {error ? <p className="fa-error-text" role="alert">{error}</p> : null}
+          {image && !readOnly ? (
+            <div className="fa-inline-actions">
+              <button type="button" className="fa-btn fa-btn-secondary" onClick={() => setDrawing(true)}><PenLine size={18} /> Sign again</button>
+              <button type="button" className="fa-btn fa-btn-ghost" onClick={() => setConfirmRemove(true)}><Trash2 size={18} /> Remove</button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {!readOnly && !sig.unable ? (
+        <label className="fa-sig-unable-toggle">
+          <input type="checkbox" checked={unableOpen} onChange={(event) => setUnableOpen(event.target.checked)} />
+          {roleId === "patient" ? "Patient unable to sign" : "Signature couldn't be obtained"}
+        </label>
+      ) : null}
+
+      {unable ? (
+        <fieldset className="fa-pcr-group fa-sig-unable">
+          <legend>{roleId === "patient" ? "Unable to sign" : "Signature not obtained"}</legend>
+          <Field label="Reason" required>
+            <select
+              className="fa-input"
+              disabled={readOnly}
+              value={sig.unable ? sig.status : ""}
+              onChange={(event) => setPcr((current) => setRoleUnable(schema, current, roleId, event.target.value))}
+            >
+              <option value="">Choose why…</option>
+              {codeOptions(schema, "eOther.15", role.unableStatuses).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </Field>
+          <Field
+            label="Documentation"
+            required={sig.status !== PAPER_COPY}
+            error={sig.unable && sig.status !== PAPER_COPY && !note.trim() ? "Write why a signature couldn't be obtained." : undefined}
+            hint={sig.status === PAPER_COPY ? "Optional: where the paper copy is kept." : "What happened, what was tried, and any witness."}
+          >
+            <TextArea value={note} rows={3} disabled={readOnly} onChange={(text) => setNotes((current) => withSignatureNote(current, roleId, text))} />
+          </Field>
+          {!readOnly ? (
+            <button
+              type="button"
+              className="fa-btn fa-btn-ghost"
+              onClick={() => {
+                setUnableOpen(false);
+                if (sig.unable) setPcr((current) => setRoleUnable(schema, current, roleId, ""));
+              }}
+            >
+              <PenLine size={18} /> Sign instead
+            </button>
+          ) : null}
+        </fieldset>
+      ) : null}
+
+      {drawing ? <DrawDialog title={role.label} onCancel={() => setDrawing(false)} onSave={save} /> : null}
+      <Confirm
+        open={confirmRemove}
+        title="Remove this signature?"
+        body="Who signed stays filled in."
+        confirmLabel="Remove"
+        onCancel={() => setConfirmRemove(false)}
+        onConfirm={() => {
+          setPcr((current) => clearRoleSignature(schema, current, roleId));
+          setConfirmRemove(false);
+        }}
+      />
+    </Section>
+  );
+}

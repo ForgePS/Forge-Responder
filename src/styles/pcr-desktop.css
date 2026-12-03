@@ -171,3 +171,21 @@
 .pcr-file-meta .nr-link { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
 .pcr-file-viewer { width: min(960px, 100%); }
 .pcr-file-viewer img { width: 100%; max-height: calc(100vh - 160px); object-fit: contain; border-radius: 8px; background: var(--nr-surface-2); }
+
+/* Patient and receiving facility signatures (PcrSignatureCards) */
+.pcr-sig-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.pcr-sig-card { display: grid; gap: 10px; align-content: start; padding: 14px; border: 1px solid var(--nr-border); border-radius: 10px; background: var(--nr-surface); }
+.pcr-sig-card.is-signed { border-color: color-mix(in srgb, var(--nr-ok) 55%, var(--nr-border)); }
+.pcr-sig-card.is-unable { border-color: color-mix(in srgb, var(--nr-warn) 55%, var(--nr-border)); }
+.pcr-sig-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pcr-sig-head h4 { margin: 0; font-size: 0.95rem; }
+.pcr-sig-status { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; color: var(--nr-muted); }
+.pcr-sig-card.is-signed .pcr-sig-status { color: var(--nr-ok); }
+.pcr-sig-card.is-unable .pcr-sig-status { color: var(--nr-warn); }
+.pcr-sig-box-wrap { display: grid; gap: 8px; }
+.pcr-sig-box { display: block; width: 100%; max-width: 480px; aspect-ratio: 3 / 1; background: #fff; border: 2px dashed var(--nr-border); border-radius: 10px; touch-action: none; cursor: crosshair; }
+.pcr-sig-box.is-empty { background: #fff linear-gradient(transparent calc(75% - 1px), #c8ccd2 calc(75% - 1px), #c8ccd2 75%, transparent 75%); }
+.pcr-sig-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pcr-sig-unable-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; cursor: pointer; }
+.pcr-sig-unable { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 8px; }
+.pcr-sig-unable legend { padding: 0 4px; font-weight: 600; font-size: 0.88rem; }

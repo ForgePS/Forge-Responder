@@ -39,6 +39,8 @@ import { applyFormDefaults, customizeLayout, normalizePcrForm, visibleSections, 
 import { Banner, Field, PickerButton, PickerSheet, Screen, Section, TextArea, TextInput, cx, formatWhen } from "../ui.jsx";
 import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
+import PcrSignatureCards from "./PcrSignatureCards.jsx";
+import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
 import PcrBillingPhotos from "./PcrBillingPhotos.jsx";
 
 /** The NEMSIS schema is large (≈1 MB of JSON): load it when a report is opened, not with the app. */
@@ -156,6 +158,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const readOnly = !caps.pcr || existingStatus === "syncing" || (posted && existingStatus === "synced");
   const setPcr = (fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) }));
   const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly };
+  const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
 
   const sectionIndex = sections.findIndex((s) => s.id === sectionId);
   const nextSection = sections[sectionIndex + 1];
@@ -242,6 +245,8 @@ function PcrEditor({ schema, params, dispatch = null }) {
         </Section>
       ) : null}
 
+      {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} /> : null}
+
       <Section title={sections[sectionIndex]?.label || PCR_SECTIONS.find((s) => s.id === sectionId)?.label}>
         <LayoutItems items={layout} ctx={ctx} at={{}} showAll={showAll || !hasEssential} />
         {hasEssential ? (
@@ -313,7 +318,11 @@ function LayoutItems({ items, ctx, at, showAll }) {
 function RepeatGroup({ item, ctx, at, showAll }) {
   const { schema, pcr, setPcr, readOnly } = ctx;
   const rows = groupRows(schema, pcr, item.name, at);
-  const shown = rows.length ? rows : item.required ? [{}] : [];
+  const signatures = item.name === SIGNATURE_GROUP;
+  // The patient and receiving facility signatures have their own cards (PcrSignatureCards); the rest are listed here.
+  const skip = signatures ? roleRowIndexes(schema, pcr) : [];
+  const shown = (rows.length ? rows : item.required ? [{}] : []).map((_, index) => index).filter((index) => !skip.includes(index));
+  const label = signatures ? "Other signature" : item.label;
   const add = () => setPcr((current) => {
     const prefill = PREFILL_NOW[item.name];
     const row = prefill ? { [prefill]: nemsisDateTime() } : {};
@@ -324,14 +333,14 @@ function RepeatGroup({ item, ctx, at, showAll }) {
   });
   return (
     <div className="fa-pcr-repeat">
-      {shown.map((_, index) => {
+      {shown.map((index, position) => {
         const here = { ...at, [item.name]: index };
         return (
           <fieldset key={index} className="fa-pcr-group">
             <legend>
-              {item.label} {shown.length > 1 ? index + 1 : ""}
+              {label} {shown.length > 1 ? position + 1 : ""}
               {!readOnly && rows.length ? (
-                <button type="button" className="fa-icon-btn" aria-label={`Remove ${item.label} ${index + 1}`} onClick={() => setPcr((current) => removeGroupRow(schema, current, item.name, index, at))}>
+                <button type="button" className="fa-icon-btn" aria-label={`Remove ${label} ${position + 1}`} onClick={() => setPcr((current) => removeGroupRow(schema, current, item.name, index, at))}>
                   <Trash2 size={18} />
                 </button>
               ) : null}
@@ -342,7 +351,7 @@ function RepeatGroup({ item, ctx, at, showAll }) {
         );
       })}
       {!readOnly ? (
-        <button type="button" className="fa-btn fa-btn-secondary" onClick={add}><Plus size={20} /> Add {item.label.toLowerCase()}</button>
+        <button type="button" className="fa-btn fa-btn-secondary" onClick={add}><Plus size={20} /> Add {label.toLowerCase()}</button>
       ) : null}
     </div>
   );

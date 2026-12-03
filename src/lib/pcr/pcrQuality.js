@@ -12,6 +12,7 @@
  * Vital-sign flags are informational reference ranges (adult / pediatric by age), not clinical decisions. Values far
  * outside what is physiologically possible are flagged as a likely typo.
  */
+import { roleRowIndex, signatureGaps } from "./pcrSignatures.js";
 import { fieldPath, getLeaf, groupRows } from "../nemsis/pcrModel.js";
 import { CODE_NAMES } from "../nemsis/pcrNarrativeFacts.js";
 import { readLeaf } from "../nemsis/schema.js";
@@ -157,7 +158,8 @@ function suggestion(code, message, { schema, el, at, key = "" }) {
 }
 
 /**
- * Documentation suggestions for a report. `options.ranges` overrides the vital reference ranges.
+ * Documentation suggestions for a report. `options.ranges` overrides the vital reference ranges;
+ * `options.signatureNotes` is the report's unable-to-sign documentation (report.signatureNotes).
  * @returns {Array<{id, kind: "suggestion", code, message, element, path, blocking: false}>}
  */
 export function documentationSuggestions(schema, pcr, options = {}) {
@@ -231,6 +233,12 @@ export function documentationSuggestions(schema, pcr, options = {}) {
   // Refusals
   if ((transport === REFUSED_TRANSPORT || REFUSED.has(careDisposition)) && !groupRows(schema, nemsis, SIGNATURES).length) {
     out.push(suggestion("refusal-no-signature", "A refusal is charted but no signature is recorded. Follow your department's refusal policy (patient or witness signature, or the reason one wasn't obtained).", { ...ctx, el: "eOther.12", at: { [SIGNATURES]: 0 } }));
+  }
+
+  // Patient and receiving facility signatures (src/lib/pcr/pcrSignatures.js)
+  for (const gap of signatureGaps(schema, nemsis, { notes: options.signatureNotes, transported })) {
+    const index = roleRowIndex(schema, nemsis, gap.role);
+    out.push(suggestion(gap.code, gap.message, { ...ctx, el: "eOther.15", at: { [SIGNATURES]: Math.max(index, 0) }, key: gap.role }));
   }
 
   // Narrative

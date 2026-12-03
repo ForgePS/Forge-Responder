@@ -2745,6 +2745,19 @@ a.fa-tile:visited {
 .fa-sig-dialog { max-width: 640px; }
 .fa-sig-canvas { display: block; width: 100%; aspect-ratio: 3 / 1; background: #fff; border: 2px dashed var(--fa-border); border-radius: 12px; touch-action: none; cursor: crosshair; margin: 8px 0 14px; }
 .fa-sig-canvas.is-empty { background: #fff linear-gradient(transparent calc(75% - 1px), #c8ccd2 calc(75% - 1px), #c8ccd2 75%, transparent 75%); }
+/* Patient and receiving facility signature cards (PcrSignatureCards) */
+.fa-sig-box { display: grid; place-items: center; width: 100%; max-width: 420px; aspect-ratio: 3 / 1; padding: 0; background: #fff linear-gradient(transparent calc(75% - 1px), #c8ccd2 calc(75% - 1px), #c8ccd2 75%, transparent 75%); border: 2px dashed var(--fa-border-strong); border-radius: 12px; color: #4a5260; font: inherit; font-weight: 600; cursor: pointer; }
+.fa-sig-box span { display: inline-flex; align-items: center; gap: 8px; }
+.fa-sig-box.has-image { background: #fff; border-style: solid; border-width: 1px; border-color: var(--fa-border); }
+.fa-sig-box.has-image .fa-sig-image { border: 0; }
+.fa-sig-box:disabled { cursor: default; }
+.fa-sig-state { display: inline-flex; align-items: center; gap: 4px; font-size: 0.85rem; color: var(--fa-muted); }
+.fa-sig-state.is-signed { color: var(--fa-ok); }
+.fa-sig-state.is-unable { color: var(--fa-warn); }
+.fa-sig-unable-toggle { display: flex; align-items: center; gap: 10px; min-height: var(--fa-tap, 44px); margin-top: 8px; font-weight: 600; }
+.fa-sig-unable-toggle input { width: 22px; height: 22px; }
+.fa-sig-unable { display: grid; gap: 10px; }
+.fa-pcr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
 
 /* ------------------------- ePCR billing documents ---------------------------- */
 

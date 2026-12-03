@@ -18,6 +18,8 @@ import {
   nemsisDateTime,
   removeGroupRow,
   setLeaf,
+  setSignature,
+  clearSignature,
   signatureImage,
   toLocalInput,
   notValueChoices,
@@ -25,6 +27,8 @@ import {
 } from "../../lib/nemsis/pcrModel.js";
 import { readLeaf } from "../../lib/nemsis/schema.js";
 import { countHidden } from "../../lib/pcr/pcrEditing.js";
+import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
+import { SignatureBox } from "./PcrSignatureCards.jsx";
 
 /** New rows of these groups start with the time filled in. */
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
@@ -82,7 +86,11 @@ function LayoutItems({ items, ctx, at, showAll }) {
 function RepeatGroup({ item, ctx, at, showAll }) {
   const { schema, pcr, setPcr, readOnly } = ctx;
   const rows = groupRows(schema, pcr, item.name, at);
-  const shown = rows.length ? rows : item.required ? [{}] : [];
+  const signatures = item.name === SIGNATURE_GROUP;
+  // The patient and receiving facility signatures have their own cards (PcrSignatureCards); the rest are listed here.
+  const skip = signatures ? roleRowIndexes(schema, pcr) : [];
+  const shown = (rows.length ? rows : item.required ? [{}] : []).map((_, index) => index).filter((index) => !skip.includes(index));
+  const label = signatures ? "Other signature" : item.label;
   const add = () => setPcr((current) => {
     const prefill = PREFILL_NOW[item.name];
     const row = prefill ? { [prefill]: nemsisDateTime() } : {};
@@ -92,14 +100,14 @@ function RepeatGroup({ item, ctx, at, showAll }) {
   });
   return (
     <div className="pcr-repeat nr-wide">
-      {shown.map((_, index) => {
+      {shown.map((index, position) => {
         const here = { ...at, [item.name]: index };
         return (
           <fieldset key={index} className="pcr-group">
             <legend>
-              <span>{item.label}{shown.length > 1 ? ` ${index + 1}` : ""}</span>
+              <span>{label}{shown.length > 1 ? ` ${position + 1}` : ""}</span>
               {!readOnly && rows.length ? (
-                <button type="button" className="nr-icon-btn" aria-label={`Remove ${item.label} ${index + 1}`} title="Remove" onClick={() => setPcr((current) => removeGroupRow(schema, current, item.name, index, at))}>
+                <button type="button" className="nr-icon-btn" aria-label={`Remove ${label} ${position + 1}`} title="Remove" onClick={() => setPcr((current) => removeGroupRow(schema, current, item.name, index, at))}>
                   <Trash2 size={15} />
                 </button>
               ) : null}
@@ -111,19 +119,25 @@ function RepeatGroup({ item, ctx, at, showAll }) {
           </fieldset>
         );
       })}
-      {!readOnly && item.name !== SIGNATURE_GROUP ? (
-        <button type="button" className="nr-btn nr-btn-soft pcr-add-row" onClick={add}><Plus size={15} /> Add {item.label.toLowerCase()}</button>
+      {!readOnly ? (
+        <button type="button" className="nr-btn nr-btn-soft pcr-add-row" onClick={add}><Plus size={15} /> Add {label.toLowerCase()}</button>
       ) : null}
     </div>
   );
 }
 
 function SignatureView({ ctx, at }) {
-  const image = signatureImage(ctx.schema, ctx.pcr, at);
+  const { schema, pcr, setPcr, readOnly } = ctx;
+  const image = signatureImage(schema, pcr, at);
   return (
     <div className="nr-field nr-wide">
       <span className="nr-label">Signature</span>
-      {image ? <img className="pcr-signature" src={image} alt="Captured signature" /> : <small className="nr-help">Signatures are captured on the crew's device in FORGE FIELD.</small>}
+      <SignatureBox
+        image={image}
+        readOnly={readOnly}
+        onSave={(dataUrl) => setPcr((current) => setSignature(schema, current, at, { dataUrl }))}
+        onRemove={() => setPcr((current) => clearSignature(schema, current, at))}
+      />
     </div>
   );
 }

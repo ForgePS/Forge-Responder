@@ -20,6 +20,7 @@ import PcrReview, { formatWhen, friendlyError } from "./PcrReview.jsx";
 import { PcrCadImportDialog } from "./PcrCadDialogs.jsx";
 import PcrVitalsTrend from "./PcrVitalsTrend.jsx";
 import PcrBillingFiles from "./PcrBillingFiles.jsx";
+import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import { documentationSuggestions, openSuggestions } from "../../lib/pcr/pcrQuality.js";
 import { qaStatus, reportStatus, submissionStatus } from "../../lib/pcr/pcrLifecycle.js";
 import { fieldPath, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
@@ -79,6 +80,7 @@ export default function PcrEditor({
     setSave((s) => (s.state === "conflict" ? s : { ...s, state: "dirty" }));
   }, [schema]);
   const setPcr = useCallback((fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) })), [update]);
+  const setSignatureNotes = useCallback((fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) })), [update]);
 
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -161,7 +163,10 @@ export default function PcrEditor({
   // ---- checks -------------------------------------------------------------------------------------------------
   const deferredNemsis = useDeferredValue(report.nemsis || {});
   const check = useMemo(() => postIssues(schema, form, deferredNemsis, report.aiNarrative), [schema, deferredNemsis, form, report.aiNarrative]);
-  const allSuggestions = useMemo(() => documentationSuggestions(schema, deferredNemsis, form.vitalRanges ? { ranges: form.vitalRanges } : {}), [schema, deferredNemsis, form.vitalRanges]);
+  const allSuggestions = useMemo(
+    () => documentationSuggestions(schema, deferredNemsis, { ...(form.vitalRanges ? { ranges: form.vitalRanges } : {}), signatureNotes: report.signatureNotes }),
+    [schema, deferredNemsis, form.vitalRanges, report.signatureNotes],
+  );
   const suggestions = useMemo(() => openSuggestions(allSuggestions, report.qualityDismissed), [allSuggestions, report.qualityDismissed]);
   const dismissSuggestion = (id) => update((current) => ({ qualityDismissed: [...new Set([...(current.qualityDismissed || []), id])] }));
   const progress = useMemo(() => sectionProgress(schema, deferredNemsis), [schema, deferredNemsis]);
@@ -365,6 +370,7 @@ export default function PcrEditor({
           ) : (
             <>
               {step.id === "vitals" ? <PcrVitalsTrend schema={schema} pcr={report.nemsis || {}} /> : null}
+              {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} /> : null}
               {stepSections.map((section) => (
               <Fragment key={section.id}>
                 <PcrSectionCard section={section} layout={layouts[section.id]} ctx={ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />

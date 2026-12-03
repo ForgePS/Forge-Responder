@@ -65,7 +65,7 @@ export default function SignaturePad({ ctx, at }) {
   );
 }
 
-function DrawDialog({ onCancel, onSave }) {
+export function DrawDialog({ onCancel, onSave, title = "Sign below" }) {
   const canvasRef = useRef(null);
   const last = useRef(null);
   const [empty, setEmpty] = useState(true);
@@ -142,7 +142,7 @@ function DrawDialog({ onCancel, onSave }) {
   return (
     <div className="fa-sheet-backdrop is-center" role="dialog" aria-modal="true" aria-label="Sign">
       <div className="fa-dialog fa-sig-dialog">
-        <h2>Sign below</h2>
+        <h2>{title}</h2>
         <canvas
           ref={canvasRef}
           className={cx("fa-sig-canvas", empty && "is-empty")}

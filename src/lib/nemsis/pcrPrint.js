@@ -29,6 +29,16 @@ function itemsHtml(items, when) {
   }).join("");
 }
 
+// Why a signature couldn't be obtained (report.signatureNotes, see src/lib/pcr/pcrSignatures.js).
+const SIGNATURE_NOTE_LABELS = { patient: "Patient signature", facility: "Receiving facility signature" };
+
+function signatureNotesHtml(notes) {
+  const rows = Object.entries(SIGNATURE_NOTE_LABELS)
+    .filter(([id]) => String(notes?.[id] ?? "").trim())
+    .map(([id, label]) => `<div class="f"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(notes[id])}</dd></div>`);
+  return rows.length ? `<section><h2>Signature documentation</h2><dl>${rows.join("")}</dl></section>` : "";
+}
+
 /**
  * @param {object} schema
  * @param {object} pcr server document ({ number, status, unit, incidentNumber, postedAt, postedByName, nemsis, ... })
@@ -79,6 +89,7 @@ export function pcrPrintHtml(schema, pcr, options = {}) {
 <h1>Patient care report ${escapeHtml(number)}</h1>
 <div class="facts">${facts.map(([k, v]) => `<span${k === "Status" && pcr?.status !== "posted" ? ' class="draft"' : ""}><b>${escapeHtml(k)}:</b> ${escapeHtml(v)}</span>`).join("")}</div>
 ${sections.map(({ section, items }) => `<section><h2>${escapeHtml(section.label)}</h2><dl>${itemsHtml(items, when)}</dl></section>`).join("\n")}
+${signatureNotesHtml(pcr?.signatureNotes)}
 ${sections.length ? "" : "<p>Nothing has been charted on this report.</p>"}
 <footer>${footer}</footer>
 </body></html>`;
