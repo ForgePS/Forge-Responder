@@ -12,7 +12,7 @@
  * report as report.workersComp, like the signature notes: in the RMS, FORGE FIELD and the printed report, not in the
  * NEMSIS export.
  */
-import { addGroupRow, getValue, groupRows, setLeaf } from "../nemsis/pcrModel.js";
+import { addGroupRow, getValue, groupRows, removeGroupRow, setLeaf } from "../nemsis/pcrModel.js";
 
 export const WORK_RELATED_EL = "eSituation.14";
 export const WORK_RELATED_YES = "9922005";
@@ -89,64 +89,107 @@ export function withWorkersCompNote(notes, key, value) {
   return next;
 }
 
-/** Index of the workers' comp insurance row (the patient is the insured's employee), or -1. */
-export function workersCompRowIndex(schema, pcr) {
-  return groupRows(schema, pcr, INSURANCE_GROUP).findIndex((_, i) => String(getValue(schema, pcr, RELATIONSHIP_EL, { [INSURANCE_GROUP]: i }) ?? "") === EMPLOYEE);
+/*
+ * Which insurance row is the workers' comp carrier. NEMSIS has no field that says so (payer type is one per report,
+ * and "Employee" is an ordinary relationship to the insured), and an extra key in a row fails the NEMSIS check, so
+ * the card remembers the row it created: report.workersComp.carrierRow. That row must still say "Employee", so an
+ * ordinary insurance row is never taken over. Removing an insurance row elsewhere keeps the pointer right
+ * (removeInsuranceRow).
+ */
+
+/** Index of the workers' comp insurance row, or -1. `notes` is report.workersComp. */
+export function workersCompRowIndex(schema, pcr, notes) {
+  const index = notes?.carrierRow;
+  if (!Number.isInteger(index) || index < 0) return -1;
+  if (index >= groupRows(schema, pcr, INSURANCE_GROUP).length) return -1;
+  return String(getValue(schema, pcr, RELATIONSHIP_EL, { [INSURANCE_GROUP]: index }) ?? "") === EMPLOYEE ? index : -1;
 }
 
-/** The workers' comp insurance row, added (relationship to the insured: Employee) when there isn't one. */
-export function ensureWorkersCompRow(schema, pcr) {
-  const existing = workersCompRowIndex(schema, pcr);
-  if (existing >= 0) return { pcr, index: existing };
-  return addGroupRow(schema, pcr, INSURANCE_GROUP, { [RELATIONSHIP_EL]: EMPLOYEE });
+/** The workers' comp row, added (relationship to the insured: Employee) when there isn't one. Returns { pcr, notes, index }. */
+export function ensureWorkersCompRow(schema, pcr, notes) {
+  const existing = workersCompRowIndex(schema, pcr, notes);
+  if (existing >= 0) return { pcr, notes: notes || {}, index: existing };
+  const added = addGroupRow(schema, pcr, INSURANCE_GROUP, { [RELATIONSHIP_EL]: EMPLOYEE });
+  return { pcr: added.pcr, notes: { ...(notes || {}), carrierRow: added.index }, index: added.index };
 }
 
-/** Set one field of the workers' comp insurance row (adding the row first if needed). */
-export function setWorkersCompInsurance(schema, pcr, el, value) {
-  const { pcr: withRow, index } = ensureWorkersCompRow(schema, pcr);
-  return setLeaf(schema, withRow, el, value, { [INSURANCE_GROUP]: index });
+/** Set one field of the workers' comp row (adding the row first if needed). Returns { pcr, notes }. */
+export function setWorkersCompInsurance(schema, pcr, notes, el, value) {
+  const row = ensureWorkersCompRow(schema, pcr, notes);
+  return { pcr: setLeaf(schema, row.pcr, el, value, { [INSURANCE_GROUP]: row.index }), notes: row.notes };
 }
 
 /**
  * Bill workers' comp first: primary method of payment "Workers Compensation", payer type "WC", and the workers' comp
  * row's billing priority Primary. Any other insurance row marked Primary becomes Secondary, so there is one primary.
+ * Returns { pcr, notes }.
  */
-export function billWorkersCompFirst(schema, pcr) {
-  const { pcr: withRow, index } = ensureWorkersCompRow(schema, pcr);
-  let next = setLeaf(schema, setLeaf(schema, withRow, PAYMENT_METHOD_EL, WORKERS_COMP_PAYMENT), PAYER_TYPE_EL, WORKERS_COMP_PAYER);
+export function billWorkersCompFirst(schema, pcr, notes) {
+  const row = ensureWorkersCompRow(schema, pcr, notes);
+  let next = setLeaf(schema, setLeaf(schema, row.pcr, PAYMENT_METHOD_EL, WORKERS_COMP_PAYMENT), PAYER_TYPE_EL, WORKERS_COMP_PAYER);
   groupRows(schema, next, INSURANCE_GROUP).forEach((_, i) => {
     const at = { [INSURANCE_GROUP]: i };
-    if (i === index) next = setLeaf(schema, next, PRIORITY_EL, PRIMARY, at);
+    if (i === row.index) next = setLeaf(schema, next, PRIORITY_EL, PRIMARY, at);
     else if (String(getValue(schema, next, PRIORITY_EL, at) ?? "") === PRIMARY) next = setLeaf(schema, next, PRIORITY_EL, SECONDARY, at);
   });
-  return next;
+  return { pcr: next, notes: row.notes };
+}
+
+/** Remove one insurance row, keeping the workers' comp pointer on the same row (or dropping it with that row). */
+export function removeInsuranceRow(schema, pcr, notes, index) {
+  const carrier = workersCompRowIndex(schema, pcr, notes);
+  const next = { ...(notes || {}) };
+  if (carrier === index || carrier < 0) delete next.carrierRow;
+  else if (carrier > index) next.carrierRow = carrier - 1;
+  return { pcr: removeGroupRow(schema, pcr, INSURANCE_GROUP, index), notes: next };
+}
+
+const CARRIER_NOTE_KEYS = WORKERS_COMP_NOTE_FIELDS.filter((f) => f.part === "carrier" || f.key.startsWith("adjuster")).map((f) => f.key);
+
+/**
+ * Undo the workers' comp insurance: remove its row, the Workers Compensation payment method and WC payer type (when
+ * set), and the claim number and adjuster. The employee information, supervisor and notes stay. Returns { pcr, notes }.
+ */
+export function removeWorkersCompInsurance(schema, pcr, notes) {
+  const carrier = workersCompRowIndex(schema, pcr, notes);
+  let next = carrier >= 0 ? removeInsuranceRow(schema, pcr, notes, carrier) : { pcr, notes: { ...(notes || {}) } };
+  let nemsis = next.pcr;
+  if (String(getValue(schema, nemsis, PAYMENT_METHOD_EL) ?? "") === WORKERS_COMP_PAYMENT) nemsis = setLeaf(schema, nemsis, PAYMENT_METHOD_EL, undefined);
+  if (String(getValue(schema, nemsis, PAYER_TYPE_EL) ?? "") === WORKERS_COMP_PAYER) nemsis = setLeaf(schema, nemsis, PAYER_TYPE_EL, undefined);
+  const kept = { ...next.notes };
+  for (const key of CARRIER_NOTE_KEYS) delete kept[key];
+  delete kept.carrierRow;
+  return { pcr: nemsis, notes: kept };
 }
 
 /** Where the report stands on workers' comp. */
 export function workersCompState(schema, pcr, notes) {
   const workRelated = String(getValue(schema, pcr, WORK_RELATED_EL) ?? "");
-  const rowIndex = workersCompRowIndex(schema, pcr);
+  const rowIndex = workersCompRowIndex(schema, pcr, notes);
   const billedFirst = String(getValue(schema, pcr, PAYMENT_METHOD_EL) ?? "") === WORKERS_COMP_PAYMENT;
-  const hasNotes = Object.keys(cleanWorkersComp(notes)).length > 0;
+  const clean = cleanWorkersComp(notes);
+  const hasDetails = WORKERS_COMP_NOTE_FIELDS.some((f) => f.part !== "employee" && clean[f.key]);
   return {
     workRelated,
     rowIndex,
     billedFirst,
-    // The claim, carrier and contacts are shown for a work-related injury, or when any of them is already filled in.
-    open: workRelated === WORK_RELATED_YES || billedFirst || rowIndex >= 0 || hasNotes,
+    // The carrier, claim and contacts are shown for a work-related injury, or while any of them is filled in.
+    open: workRelated === WORK_RELATED_YES || billedFirst || rowIndex >= 0 || hasDetails,
+    // Something the "Remove workers' comp insurance" button would undo.
+    removable: rowIndex >= 0 || billedFirst || CARRIER_NOTE_KEYS.some((key) => clean[key]),
   };
 }
 
 /**
  * What's missing for billing a work-related injury: [{ code, message, el, at }]. Empty unless it's work-related.
  */
-export function workersCompGaps(schema, pcr) {
+export function workersCompGaps(schema, pcr, notes) {
   if (String(getValue(schema, pcr, WORK_RELATED_EL) ?? "") !== WORK_RELATED_YES) return [];
   const gaps = [];
   if (!text(getValue(schema, pcr, "ePayment.33"))) {
     gaps.push({ code: "work-related-no-employer", el: "ePayment.33", at: {}, message: "The injury is work-related, but the employer isn't charted. Add it under Workers' compensation for billing." });
   }
-  const row = workersCompRowIndex(schema, pcr);
+  const row = workersCompRowIndex(schema, pcr, notes);
   if (row < 0 || !text(getValue(schema, pcr, "ePayment.10", { [INSURANCE_GROUP]: row }))) {
     gaps.push({ code: "work-related-no-carrier", el: "ePayment.10", at: { [INSURANCE_GROUP]: Math.max(row, 0) }, message: "The injury is work-related, but no workers' comp carrier is charted. Add it under Workers' compensation for billing." });
   }

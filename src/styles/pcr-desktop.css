@@ -199,6 +199,6 @@
 /* Workers' compensation card (PcrWorkersComp) */
 .pcr-wc > .nr-grid { margin-bottom: 10px; }
 .pcr-wc .pcr-group + .pcr-group { margin-top: 10px; }
-.pcr-wc-bill { margin-top: 10px; }
+.pcr-wc-bill { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pcr-wc-bill p { display: flex; gap: 6px; align-items: center; margin: 0; }
 .pcr-wc-closed { margin: 10px 0 0; }

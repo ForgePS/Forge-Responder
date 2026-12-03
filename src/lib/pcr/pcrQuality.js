@@ -160,7 +160,8 @@ function suggestion(code, message, { schema, el, at, key = "" }) {
 
 /**
  * Documentation suggestions for a report. `options.ranges` overrides the vital reference ranges;
- * `options.signatureNotes` is the report's unable-to-sign documentation (report.signatureNotes).
+ * `options.signatureNotes` is the report's unable-to-sign documentation (report.signatureNotes); `options.workersComp`
+ * is report.workersComp (which insurance row is the workers' comp carrier).
  * @returns {Array<{id, kind: "suggestion", code, message, element, path, blocking: false}>}
  */
 export function documentationSuggestions(schema, pcr, options = {}) {
@@ -243,7 +244,7 @@ export function documentationSuggestions(schema, pcr, options = {}) {
   }
 
   // Work-related injury: the employer and workers' comp carrier for billing (src/lib/pcr/pcrWorkersComp.js)
-  for (const gap of workersCompGaps(schema, nemsis)) {
+  for (const gap of workersCompGaps(schema, nemsis, options.workersComp)) {
     out.push(suggestion(gap.code, gap.message, { ...ctx, el: gap.el, at: gap.at }));
   }
 

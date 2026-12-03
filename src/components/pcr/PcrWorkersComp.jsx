@@ -4,7 +4,7 @@
  * the same field editor as the rest of the report; the claim number, date of injury and contacts are kept on the
  * report (report.workersComp). See src/lib/pcr/pcrWorkersComp.js.
  */
-import { BriefcaseMedical, CheckCircle2 } from "lucide-react";
+import { BriefcaseMedical, CheckCircle2, Trash2 } from "lucide-react";
 import { Field, TextArea, TextInput } from "../neris/NerisControls.jsx";
 import { fieldInput, groupRows } from "../../lib/nemsis/pcrModel.js";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
@@ -17,6 +17,7 @@ import {
   WORK_RELATED_EL,
   billWorkersCompFirst,
   ensureWorkersCompRow,
+  removeWorkersCompInsurance,
   withWorkersCompNote,
   workersCompState,
 } from "../../lib/pcr/pcrWorkersComp.js";
@@ -24,15 +25,26 @@ import { LeafEditor } from "./PcrFields.jsx";
 
 const NOTE_TYPES = { tel: "tel", email: "email", datetime: "datetime-local" };
 
-/** ctx: { schema, pcr, setPcr, issues, readOnly }; notes: report.workersComp; setNotes(fn) changes them. */
+/** ctx: { schema, pcr, setPcr, issues, readOnly, update }; notes: report.workersComp; setNotes(fn) changes them. */
 export default function PcrWorkersComp({ ctx, notes, setNotes }) {
-  const { schema, pcr, setPcr, readOnly } = ctx;
+  const { schema, pcr, readOnly, update } = ctx;
   const state = workersCompState(schema, pcr, notes);
   const field = (el, label) => ({ ...fieldInput(schema, el), label });
 
   // The carrier's fields write to the workers' comp insurance row, which is added on the first change.
   const rowAt = { [INSURANCE_GROUP]: state.rowIndex >= 0 ? state.rowIndex : groupRows(schema, pcr, INSURANCE_GROUP).length };
-  const carrierCtx = { ...ctx, setPcr: (fn) => setPcr((current) => fn(ensureWorkersCompRow(schema, current).pcr)) };
+  // The row is remembered in report.workersComp.carrierRow, so the row and the pointer change together.
+  const carrierCtx = {
+    ...ctx,
+    setPcr: (fn) => update((current) => {
+      const row = ensureWorkersCompRow(schema, current.nemsis || {}, current.workersComp);
+      return { nemsis: fn(row.pcr), workersComp: row.notes };
+    }),
+  };
+  const applyToReport = (change) => update((current) => {
+    const next = change(schema, current.nemsis || {}, current.workersComp);
+    return { nemsis: next.pcr, workersComp: next.notes };
+  });
 
   const note = (key) => {
     const def = WORKERS_COMP_NOTE_FIELDS.find((f) => f.key === key);
@@ -85,8 +97,19 @@ export default function PcrWorkersComp({ ctx, notes, setNotes }) {
               {state.billedFirst ? (
                 <p className="nr-muted"><CheckCircle2 size={14} /> Billed to workers&apos; comp first (primary method of payment: Workers Compensation).</p>
               ) : !readOnly ? (
-                <button type="button" className="nr-btn nr-btn-soft nr-small" onClick={() => setPcr((current) => billWorkersCompFirst(schema, current))}>
+                <button type="button" className="nr-btn nr-btn-soft nr-small" onClick={() => applyToReport(billWorkersCompFirst)}>
                   Bill workers&apos; comp first
+                </button>
+              ) : null}
+              {state.removable && !readOnly ? (
+                <button
+                  type="button"
+                  className="nr-btn nr-btn-ghost nr-small"
+                  onClick={() => {
+                    if (window.confirm("Remove the workers' comp insurance? This removes the carrier, claim number and adjuster, and the Workers Compensation payment method. The employee information stays.")) applyToReport(removeWorkersCompInsurance);
+                  }}
+                >
+                  <Trash2 size={14} /> Remove workers&apos; comp insurance
                 </button>
               ) : null}
             </div>

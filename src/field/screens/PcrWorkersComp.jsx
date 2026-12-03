@@ -4,7 +4,8 @@
  * src/lib/pcr/pcrWorkersComp.js. `Editor` is the form screen's NEMSIS field editor (passed in, so this file doesn't
  * import the screen that imports it).
  */
-import { BriefcaseMedical, CheckCircle2 } from "lucide-react";
+import { useState } from "react";
+import { BriefcaseMedical, CheckCircle2, Trash2 } from "lucide-react";
 import { fieldInput, groupRows } from "../../lib/nemsis/pcrModel.js";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import {
@@ -16,10 +17,11 @@ import {
   WORK_RELATED_EL,
   billWorkersCompFirst,
   ensureWorkersCompRow,
+  removeWorkersCompInsurance,
   withWorkersCompNote,
   workersCompState,
 } from "../../lib/pcr/pcrWorkersComp.js";
-import { Field, Section, TextArea, TextInput } from "../ui.jsx";
+import { Confirm, Field, Section, TextArea, TextInput } from "../ui.jsx";
 
 const NOTE_INPUT = {
   tel: { type: "tel", inputMode: "tel", autoComplete: "off" },
@@ -27,14 +29,26 @@ const NOTE_INPUT = {
   datetime: { type: "datetime-local" },
 };
 
-/** ctx: { schema, pcr, setPcr, issues, readOnly }; notes: report.workersComp; setNotes(fn) changes them. */
+/** ctx: { schema, pcr, setPcr, issues, readOnly, update }; notes: report.workersComp; setNotes(fn) changes them. */
 export default function PcrWorkersComp({ ctx, notes, setNotes, Editor }) {
-  const { schema, pcr, setPcr, readOnly } = ctx;
+  const { schema, pcr, readOnly, update } = ctx;
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const state = workersCompState(schema, pcr, notes);
   const field = (el, label) => ({ ...fieldInput(schema, el), label });
   const rowAt = { [INSURANCE_GROUP]: state.rowIndex >= 0 ? state.rowIndex : groupRows(schema, pcr, INSURANCE_GROUP).length };
   // The carrier's fields write to the workers' comp insurance row, which is added on the first change.
-  const carrierCtx = { ...ctx, setPcr: (fn) => setPcr((current) => fn(ensureWorkersCompRow(schema, current).pcr)) };
+  // The row is remembered in report.workersComp.carrierRow, so the row and the pointer change together.
+  const carrierCtx = {
+    ...ctx,
+    setPcr: (fn) => update((current) => {
+      const row = ensureWorkersCompRow(schema, current.nemsis || {}, current.workersComp);
+      return { nemsis: fn(row.pcr), workersComp: row.notes };
+    }),
+  };
+  const applyToReport = (change) => update((current) => {
+    const next = change(schema, current.nemsis || {}, current.workersComp);
+    return { nemsis: next.pcr, workersComp: next.notes };
+  });
 
   const notesFor = (part) => WORKERS_COMP_NOTE_FIELDS.filter((f) => f.part === part).map((def) => {
     const value = notes?.[def.key] ?? "";
@@ -69,10 +83,23 @@ export default function PcrWorkersComp({ ctx, notes, setNotes, Editor }) {
             {state.billedFirst ? (
               <p className="fa-hint"><CheckCircle2 size={16} /> Billed to workers&apos; comp first.</p>
             ) : !readOnly ? (
-              <button type="button" className="fa-btn fa-btn-secondary fa-btn-block" onClick={() => setPcr((current) => billWorkersCompFirst(schema, current))}>
+              <button type="button" className="fa-btn fa-btn-secondary fa-btn-block" onClick={() => applyToReport(billWorkersCompFirst)}>
                 Bill workers&apos; comp first
               </button>
             ) : null}
+            {state.removable && !readOnly ? (
+              <button type="button" className="fa-btn fa-btn-ghost fa-btn-block" onClick={() => setConfirmRemove(true)}>
+                <Trash2 size={18} /> Remove workers&apos; comp insurance
+              </button>
+            ) : null}
+            <Confirm
+              open={confirmRemove}
+              title="Remove the workers' comp insurance?"
+              body="This removes the carrier, claim number and adjuster, and the Workers Compensation payment method. The employee information stays."
+              confirmLabel="Remove"
+              onConfirm={() => { applyToReport(removeWorkersCompInsurance); setConfirmRemove(false); }}
+              onCancel={() => setConfirmRemove(false)}
+            />
           </fieldset>
 
           <fieldset className="fa-pcr-group">

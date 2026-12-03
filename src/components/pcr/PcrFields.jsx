@@ -30,7 +30,7 @@ import {
 import { readLeaf } from "../../lib/nemsis/schema.js";
 import { countHidden } from "../../lib/pcr/pcrEditing.js";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
-import { EMPLOYER_GROUP, INSURANCE_GROUP, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
+import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { SignatureBox } from "./PcrSignatureCards.jsx";
 import { useWeightPair } from "./useWeightPair.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
@@ -97,10 +97,17 @@ function RepeatGroup({ item, ctx, at, showAll }) {
   const signatures = item.name === SIGNATURE_GROUP;
   // The patient and receiving facility signatures have their own cards (PcrSignatureCards); the rest are listed here.
   // So are the workers' comp insurance row and the employer (the workers' comp card).
-  const workersCompRow = item.name === INSURANCE_GROUP ? workersCompRowIndex(schema, pcr) : -1;
+  const workersCompRow = item.name === INSURANCE_GROUP ? workersCompRowIndex(schema, pcr, ctx.workersComp) : -1;
   const skip = signatures ? roleRowIndexes(schema, pcr) : workersCompRow >= 0 ? [workersCompRow] : [];
   const shown = (rows.length ? rows : item.required ? [{}] : []).map((_, index) => index).filter((index) => !skip.includes(index));
   const label = signatures ? "Other signature" : item.label;
+  // An insurance row goes through removeInsuranceRow so the workers' comp row stays the one the card tracks.
+  const remove = (index) => (item.name === INSURANCE_GROUP && ctx.update
+    ? ctx.update((current) => {
+      const next = removeInsuranceRow(schema, current.nemsis || {}, current.workersComp, index);
+      return { nemsis: next.pcr, workersComp: next.notes };
+    })
+    : setPcr((current) => removeGroupRow(schema, current, item.name, index, at)));
   const add = () => setPcr((current) => {
     const prefill = PREFILL_NOW[item.name];
     const row = prefill ? { [prefill]: nemsisDateTime() } : {};
@@ -117,7 +124,7 @@ function RepeatGroup({ item, ctx, at, showAll }) {
             <legend>
               <span>{label}{shown.length > 1 ? ` ${position + 1}` : ""}</span>
               {!readOnly && rows.length ? (
-                <button type="button" className="nr-icon-btn" aria-label={`Remove ${label} ${position + 1}`} title="Remove" onClick={() => setPcr((current) => removeGroupRow(schema, current, item.name, index, at))}>
+                <button type="button" className="nr-icon-btn" aria-label={`Remove ${label} ${position + 1}`} title="Remove" onClick={() => remove(index)}>
                   <Trash2 size={15} />
                 </button>
               ) : null}

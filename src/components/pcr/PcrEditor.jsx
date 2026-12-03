@@ -166,8 +166,8 @@ export default function PcrEditor({
   const deferredNemsis = useDeferredValue(report.nemsis || {});
   const check = useMemo(() => postIssues(schema, form, deferredNemsis, report.aiNarrative), [schema, deferredNemsis, form, report.aiNarrative]);
   const allSuggestions = useMemo(
-    () => documentationSuggestions(schema, deferredNemsis, { ...(form.vitalRanges ? { ranges: form.vitalRanges } : {}), signatureNotes: report.signatureNotes }),
-    [schema, deferredNemsis, form.vitalRanges, report.signatureNotes],
+    () => documentationSuggestions(schema, deferredNemsis, { ...(form.vitalRanges ? { ranges: form.vitalRanges } : {}), signatureNotes: report.signatureNotes, workersComp: report.workersComp }),
+    [schema, deferredNemsis, form.vitalRanges, report.signatureNotes, report.workersComp],
   );
   const suggestions = useMemo(() => openSuggestions(allSuggestions, report.qualityDismissed), [allSuggestions, report.qualityDismissed]);
   const dismissSuggestion = (id) => update((current) => ({ qualityDismissed: [...new Set([...(current.qualityDismissed || []), id])] }));
@@ -231,7 +231,8 @@ export default function PcrEditor({
     if (await doSave({ post: true })) onMessage(`${report.number} posted. The NEMSIS check runs on the server now.`);
   };
 
-  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly };
+  // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
+  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp };
   const step = STEPS.find((s) => s.id === stepId) || STEPS[0];
   const stepIndex = STEPS.indexOf(step);
   const stepSections = step.sections.filter((id) => shownIds.has(id)).map((id) => sections.find((s) => s.id === id));

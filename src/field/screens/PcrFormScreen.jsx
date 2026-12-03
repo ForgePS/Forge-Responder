@@ -45,7 +45,7 @@ import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
-import { EMPLOYER_GROUP, INSURANCE_GROUP, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
+import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { useWeightPair } from "../../components/pcr/useWeightPair.js";
 import PcrBillingPhotos from "./PcrBillingPhotos.jsx";
@@ -164,7 +164,8 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const posted = data.status === "posted";
   const readOnly = !caps.pcr || existingStatus === "syncing" || (posted && existingStatus === "synced");
   const setPcr = (fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) }));
-  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly };
+  // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
+  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp };
   const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
   const setWorkersComp = (fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) }));
 
@@ -332,10 +333,17 @@ function RepeatGroup({ item, ctx, at, showAll }) {
   const signatures = item.name === SIGNATURE_GROUP;
   // The patient and receiving facility signatures have their own cards (PcrSignatureCards); the rest are listed here.
   // So are the workers' comp insurance row and the employer (the workers' comp card).
-  const workersCompRow = item.name === INSURANCE_GROUP ? workersCompRowIndex(schema, pcr) : -1;
+  const workersCompRow = item.name === INSURANCE_GROUP ? workersCompRowIndex(schema, pcr, ctx.workersComp) : -1;
   const skip = signatures ? roleRowIndexes(schema, pcr) : workersCompRow >= 0 ? [workersCompRow] : [];
   const shown = (rows.length ? rows : item.required ? [{}] : []).map((_, index) => index).filter((index) => !skip.includes(index));
   const label = signatures ? "Other signature" : item.label;
+  // An insurance row goes through removeInsuranceRow so the workers' comp row stays the one the card tracks.
+  const remove = (index) => (item.name === INSURANCE_GROUP && ctx.update
+    ? ctx.update((current) => {
+      const next = removeInsuranceRow(schema, current.nemsis || {}, current.workersComp, index);
+      return { nemsis: next.pcr, workersComp: next.notes };
+    })
+    : setPcr((current) => removeGroupRow(schema, current, item.name, index, at)));
   const add = () => setPcr((current) => {
     const prefill = PREFILL_NOW[item.name];
     const row = prefill ? { [prefill]: nemsisDateTime() } : {};
@@ -353,7 +361,7 @@ function RepeatGroup({ item, ctx, at, showAll }) {
             <legend>
               {label} {shown.length > 1 ? position + 1 : ""}
               {!readOnly && rows.length ? (
-                <button type="button" className="fa-icon-btn" aria-label={`Remove ${label} ${position + 1}`} onClick={() => setPcr((current) => removeGroupRow(schema, current, item.name, index, at))}>
+                <button type="button" className="fa-icon-btn" aria-label={`Remove ${label} ${position + 1}`} onClick={() => remove(index)}>
                   <Trash2 size={18} />
                 </button>
               ) : null}
