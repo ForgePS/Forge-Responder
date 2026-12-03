@@ -8,7 +8,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from "firebase/fi
 import { deleteObject, getBlob, getMetadata, ref, uploadBytes } from "firebase/storage";
 import { getFirebaseAuth, getFirebaseStorage, getFirestoreDb } from "./firebaseClient.js";
 import { writeAuditLog } from "./auditService.js";
-import { PCR_FILES_COLLECTION, newPcrFileId, pcrFileKindLabel, pcrFileProblem, pcrFileRecord, sortPcrFiles } from "./pcr/pcrFiles.js";
+import { PCR_FILES_COLLECTION, newPcrFileId, pcrFileExportRow, pcrFileKindLabel, pcrFileProblem, pcrFileRecord, sortPcrFiles } from "./pcr/pcrFiles.js";
 
 const AUDIT_MODULE = "EMS";
 
@@ -95,4 +95,15 @@ export async function removePcrFile(departmentId, pcr, file, actor = {}) {
     recordId: pcr.id,
     summary: `Removed a billing document (${pcrFileKindLabel(file.kind)}) from patient care report ${pcr.number || pcr.id}`,
   }).catch(() => null);
+}
+
+/**
+ * The report's billing documents as eOther.FileGroup rows for a NEMSIS export. A file that can't be read is left out
+ * and counted in `failed`, so one missing file never blocks the export.
+ * @returns {Promise<{rows: object[], failed: number}>}
+ */
+export async function pcrFilesForExport(departmentId, pcrId) {
+  const files = await listPcrFiles(departmentId, pcrId);
+  const results = await Promise.allSettled(files.map(async (file) => pcrFileExportRow(file, new Uint8Array(await (await readPcrFile(file)).arrayBuffer()))));
+  return { rows: results.filter((r) => r.status === "fulfilled").map((r) => r.value), failed: results.filter((r) => r.status === "rejected").length };
 }
