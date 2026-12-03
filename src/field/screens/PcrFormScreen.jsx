@@ -41,6 +41,8 @@ import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
+import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
+import { useWeightPair } from "../../components/pcr/useWeightPair.js";
 import PcrBillingPhotos from "./PcrBillingPhotos.jsx";
 
 /** The NEMSIS schema is large (≈1 MB of JSON): load it when a report is opened, not with the app. */
@@ -436,7 +438,9 @@ function LeafEditor({ field, ctx, at }) {
       input = <input className="fa-input" type="date" disabled={disabled} value={single.value ?? ""} onChange={(event) => setValue(event.target.value)} />;
       break;
     case "number":
-      input = <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
+      input = field.el === WEIGHT_EL
+        ? <WeightInputs disabled={disabled} value={single.value} onChange={setValue} />
+        : <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
       break;
     case "textarea":
       input = <TextArea disabled={disabled} value={single.value ?? ""} onChange={setValue} rows={field.el === "eNarrative.01" ? 10 : 3} />;
@@ -484,5 +488,22 @@ function LeafEditor({ field, ctx, at }) {
         </select>
       ) : null}
     </Field>
+  );
+}
+
+/** Patient weight in kilograms and pounds side by side: either one fills in the other (stored in kg, eExam.01). */
+function WeightInputs({ value, onChange, disabled }) {
+  const pair = useWeightPair(value, onChange);
+  return (
+    <div className="fa-pcr-weight">
+      <label className="fa-pcr-weight-unit">
+        <TextInput inputMode="decimal" disabled={disabled} value={pair.kg} aria-label="Weight in kilograms" onChange={pair.onKg} />
+        <span>kg</span>
+      </label>
+      <label className="fa-pcr-weight-unit">
+        <TextInput inputMode="decimal" disabled={disabled} value={pair.lb} aria-label="Weight in pounds" onChange={pair.onLb} />
+        <span>lb</span>
+      </label>
+    </div>
   );
 }

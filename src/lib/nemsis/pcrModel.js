@@ -16,6 +16,7 @@
 import { readLeaf, isEmptyLeaf, instancesOf, NV } from "./schema.js";
 import { validateNemsis, summarizeNemsisIssues } from "./validation.js";
 import { buildEmsDataSetXml } from "./xmlExport.js";
+import { WEIGHT_EL, weightText } from "./weight.js";
 
 const DATASET = "EMSDataSet";
 const PCR_ROOT = "PatientCareReport";
@@ -212,10 +213,12 @@ export function fieldInput(schema, name) {
   const repeating = isRepeating(node);
   const codes = schema.codes(name, DATASET);
   const label = (code) => ({ code, label: plainCodeLabel(schema.codeLabel(name, code, DATASET) ?? code) });
+  // Weight can be typed in kilograms or pounds (it is stored in kilograms), so its wording names neither.
+  const weight = name === WEIGHT_EL;
   return {
     el: name,
-    label: info.name ?? name,
-    definition: info.definition ?? "",
+    label: weight ? "Estimated Body Weight" : info.name ?? name,
+    definition: weight ? "The patient's body weight, measured or estimated. Type kilograms or pounds; the other fills in. Stored in kilograms." : info.definition ?? "",
     usage: info.usage ?? "Optional",
     national: Boolean(info.national),
     required: node.min > 0,
@@ -667,7 +670,10 @@ export function sectionReadout(schema, pcr, sectionId) {
   const walk = (items, at) => items.flatMap((item) => {
     if (item.type === "field") {
       const el = item.field.el;
-      const values = leafText(item.field, getLeaf(schema, pcr, el, at));
+      const raw = getLeaf(schema, pcr, el, at);
+      // Weight is stored in kilograms; show pounds with it.
+      const weight = el === WEIGHT_EL && readLeaf(raw).value !== undefined ? weightText(readLeaf(raw).value) : "";
+      const values = weight ? [weight] : leafText(item.field, raw);
       if (!values.length) return [];
       const image = GRAPHIC_FIELDS[el] ? graphicDataUrl(getValue(schema, pcr, GRAPHIC_FIELDS[el], at), getValue(schema, pcr, el, at)) : null;
       return [{ type: "field", el, label: item.field.label, kind: item.field.kind, values, ...(image ? { image } : {}) }];

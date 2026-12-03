@@ -29,6 +29,8 @@ import { readLeaf } from "../../lib/nemsis/schema.js";
 import { countHidden } from "../../lib/pcr/pcrEditing.js";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
 import { SignatureBox } from "./PcrSignatureCards.jsx";
+import { useWeightPair } from "./useWeightPair.js";
+import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 
 /** New rows of these groups start with the time filled in. */
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
@@ -206,7 +208,9 @@ function LeafEditor({ field, ctx, at }) {
       input = <TextInput type="date" disabled={disabled} value={single.value ?? ""} onChange={setValue} />;
       break;
     case "number":
-      input = <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
+      input = field.el === WEIGHT_EL
+        ? <WeightInputs disabled={disabled} value={single.value} onChange={setValue} />
+        : <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
       break;
     case "textarea":
       input = <TextArea disabled={disabled} value={single.value ?? ""} onChange={setValue} rows={field.el === "eNarrative.01" ? 12 : 3} />;
@@ -272,5 +276,22 @@ function LeafEditor({ field, ctx, at }) {
         <small className="nr-help">{[...field.nv, ...field.pn].find((o) => o.code === (notValue || pertinentNegative))?.label}</small>
       ) : null}
     </Field>
+  );
+}
+
+/** Patient weight in kilograms and pounds side by side: either one fills in the other (stored in kg, eExam.01). */
+function WeightInputs({ value, onChange, disabled }) {
+  const pair = useWeightPair(value, onChange);
+  return (
+    <div className="pcr-weight">
+      <label className="pcr-weight-unit">
+        <TextInput inputMode="decimal" disabled={disabled} value={pair.kg} aria-label="Weight in kilograms" onChange={pair.onKg} />
+        <span>kg</span>
+      </label>
+      <label className="pcr-weight-unit">
+        <TextInput inputMode="decimal" disabled={disabled} value={pair.lb} aria-label="Weight in pounds" onChange={pair.onLb} />
+        <span>lb</span>
+      </label>
+    </div>
   );
 }
