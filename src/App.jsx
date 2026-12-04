@@ -319,7 +319,7 @@ const navGroups = [
   },
 ];
 
-// Department pages (need Admin RMS access) and personal pages (My Work).
+// Department pages (need Admin RMS access) and personal pages (Responder Hub).
 const DEPARTMENT_PAGE_NAMES = new Set(
   navGroups
     .flatMap((group) => groupNavLeavesAsItems(group))
@@ -929,7 +929,7 @@ function AppShell() {
     [canViewInternalEmail, canViewDailyLog, canViewFieldApp, isModuleEnabled, academyConnected]
   );
   // One app: department pages for people with Admin RMS access, personal pages
-  // (My Work) for members of the portal. Each menu shows only what the role allows.
+  // (Responder Hub) for members of the portal. Each menu shows only what the role allows.
   const showAdminToggle = canAccessAdminRms(permissions, isCreator);
   const showEmployeeToggle = canAccessEmployeePortal(permissions);
   // Personal pages render in the Employee Portal page; everything else is a department page.
@@ -943,7 +943,7 @@ function AppShell() {
     const departmentNames = new Set(visibleNavGroups.flatMap((group) => groupNavLeavesAsItems(group)).map(([name]) => name));
     const mine = visibleEmployeeNavGroups.flatMap((group) => group.items).filter(([name]) => !departmentNames.has(name));
     if (!mine.length) return visibleNavGroups;
-    const myWork = { label: "My Work", description: "Your schedule, time, training and requests.", items: mine };
+    const myWork = { label: "Responder Hub", description: "Your schedule, time, training and requests.", items: mine };
     const at = visibleNavGroups.findIndex((group) => group.label === "Dashboard");
     return at < 0 ? [myWork, ...visibleNavGroups] : [...visibleNavGroups.slice(0, at + 1), myWork, ...visibleNavGroups.slice(at + 1)];
   }, [showAdminToggle, showEmployeeToggle, visibleNavGroups, visibleEmployeeNavGroups]);
