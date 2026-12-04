@@ -4,7 +4,7 @@ A department uploads an existing form (a PDF, or a PNG/JPG photo or scan of a pa
 into a list of fields, a form manager checks and corrects them, and once published, members fill the form in
 and save it in FORGE Responder.
 
-Nav: **Documents → Digital Forms** (`?page=digital-forms`). Tabs: **Forms**, **Submissions**, and, for form
+Nav: **Administration & Security → Digital Forms** (`?page=digital-forms`). Tabs: **Forms**, **Submissions**, and, for form
 managers, **Convert a form** and **Manage**.
 
 ## What existed, and what this reuses

@@ -79,7 +79,7 @@ export function EmsProtocolsScreen() {
       <DocumentList
         docs={docs}
         tone="blue"
-        empty={all.length ? "No protocol matches your search." : "No EMS protocols yet. Upload them in FORGE Responder → Documents → EMS Protocols."}
+        empty={all.length ? "No protocol matches your search." : "No EMS protocols yet. Upload them in FORGE Responder → EMS & ePCR → EMS Protocols."}
       />
     </Screen>
   );

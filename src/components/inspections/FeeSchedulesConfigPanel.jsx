@@ -116,7 +116,7 @@ export default function FeeSchedulesConfigPanel({
         </header>
         <div className="panel-body">
           <p className="occupancy-muted">
-            Schedule items seed default amounts for Prevention → Fees & Payments. Online payment
+            Schedule items seed default amounts for Occupancies & Fire Inspections → Fees & Payments. Online payment
             gateways are deferred; staff record cash/check/card payments in the fees board.
           </p>
           <div className="personnel-list">

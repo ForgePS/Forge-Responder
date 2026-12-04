@@ -107,6 +107,7 @@ import { getDepartmentPreplanFeatures } from "./lib/inspections/preplanFeatures.
 import { filterNavGroupsByPreplanFeatures, resolveEffectivePreplanFeatures } from "./lib/inspections/preplanNavFeatures.js";
 import { getDepartmentCodeLibraryAccess } from "./lib/codeLibrary/accessService.js";
 import {
+  PREPLAN_NAV_ITEMS,
   PREVENTION_NAV_TREE,
   findActiveNavBranchIds,
   isNavBranch,
@@ -232,10 +233,27 @@ import { isFleetPageVisible } from "./lib/fleet/fleetNavVisibility.js";
 // Optional second line under a nav label (shown when the sidebar is expanded).
 const NAV_SUBTITLES = { "Forge AI": "Public Safety Operations Intelligence" };
 
+// The program's modules, in order. `description` shows under an open section.
 const navGroups = [
-  { label: "", items: [["Dashboard", Home], ["Forge AI", Sparkles]] },
-  { label: "RMS", items: [["Personnel", Users], ["Certifications", FileCheck2], ["Training", BookOpen], ["Academy Class Schedule", GraduationCap, FORGE_ACADEMY_CLASS_SCHEDULE_URL], ["Scheduling", CalendarDays], ["Time Sheets", Clock3], ["Daily Log", ClipboardCheck]] },
-  { label: "Fleet", items: [
+  {
+    label: "Dashboard",
+    description: "Your department at a glance, messages and help.",
+    items: [["Dashboard", Home], ["Messages", Mail], ["Help Desk", LifeBuoy], ["Digital Dashboard", MonitorPlay]],
+  },
+  {
+    label: "Incident Reporting & NERIS",
+    description: "Incident documentation, AI narrative writing, reporting and NERIS integration.",
+    items: [["NERIS Fire Reports", FileText], ["Daily Log", ClipboardCheck]],
+  },
+  {
+    label: "EMS & ePCR",
+    description: "Patient care reporting, EMS management, medical supplies and narcotics accountability.",
+    items: [["Patient Care Reports", Ambulance], ["EMS Protocols", BookOpen], ["EMS Supply Inventory", Package], ["EMS Medications", Pill], ["EMS Equipment", Stethoscope], ["EMS Check-offs", ListChecks]],
+  },
+  {
+    label: "Apparatus & Equipment",
+    description: "Apparatus checkoffs, equipment inventories, deficiencies and maintenance tracking.",
+    items: [
     ["Readiness Board", ClipboardCheck],
     ["Maintenance Dashboard", Wrench],
     ["Fleet Defects", AlertTriangle],
@@ -260,19 +278,48 @@ const navGroups = [
     ["Vendor Portal", Store],
     ["Fleet Hardening", ShieldCheck],
   ] },
-  { label: "EMS", items: [["Patient Care Reports", Ambulance], ["EMS Protocols", BookOpen], ["EMS Supply Inventory", Package], ["EMS Medications", Pill], ["EMS Equipment", Stethoscope], ["EMS Check-offs", ListChecks]] },
   {
-    label: "Prevention",
+    label: "Occupancies & Fire Inspections",
+    description: "Occupancy records, inspections, violations and fire prevention workflows.",
     tree: PREVENTION_NAV_TREE,
     items: [],
   },
-  { label: "FIRE", items: [["NERIS Fire Reports", FileText], ["NERIS Analytics", BarChart3], ["Heat Zone Analytics", Flame]] },
-  { label: "Documents", items: [["SOGs / Policies", FileText], ["Forms", FileText], ["Digital Forms", ClipboardList], ["Uploads", Upload]] },
-  { label: "Communications", items: [["Messages", Mail], ["Digital Dashboard", MonitorPlay], ["Help Desk", LifeBuoy]] },
-  { label: "", items: [["Analytics", BarChart3], ["Creator Console", ShieldCheck], ["System Admin", Settings]] },
+  {
+    label: "Interactive Fire Preplans",
+    description: "Digital preplans, satellite imagery, building layouts and operational hazards.",
+    items: PREPLAN_NAV_ITEMS.map((leaf) => [leaf.name, leaf.icon]),
+  },
+  {
+    label: "Analytics & Heat Mapping",
+    description: "Incident trends, geographic call density and operational performance.",
+    items: [["Analytics", BarChart3], ["NERIS Analytics", BarChart3], ["Heat Zone Analytics", Flame]],
+  },
+  {
+    label: "Forge AI Assistant",
+    description: "Role-based intelligent assistance and operational information retrieval.",
+    items: [["Forge AI", Sparkles]],
+  },
+  {
+    label: "Administration & Security",
+    description: "Personnel management, agency configuration, permissions and audit logging.",
+    items: [
+      ["Personnel", Users],
+      ["Certifications", FileCheck2],
+      ["Training", BookOpen],
+      ["Academy Class Schedule", GraduationCap, FORGE_ACADEMY_CLASS_SCHEDULE_URL],
+      ["Scheduling", CalendarDays],
+      ["Time Sheets", Clock3],
+      ["SOGs / Policies", FileText],
+      ["Forms", FileText],
+      ["Digital Forms", ClipboardList],
+      ["Uploads", Upload],
+      ["System Admin", Settings],
+      ["Creator Console", ShieldCheck],
+    ],
+  },
 ];
 
-// Department pages (need Admin RMS access) and personal pages (My Work).
+// Department pages (need Admin RMS access) and personal pages (Responder Hub).
 const DEPARTMENT_PAGE_NAMES = new Set(
   navGroups
     .flatMap((group) => groupNavLeavesAsItems(group))
@@ -525,6 +572,7 @@ function SideNav({ current, collapsed, setCollapsed, onNavigate, groups = navGro
                   type="button"
                   className={`nav-section-toggle${sectionHasActive ? " has-active" : ""}`}
                   aria-expanded={!isSectionCollapsed}
+                  title={group.description || undefined}
                   onClick={() => toggleSection(key)}
                 >
                   <span className="nav-label">{title}</span>
@@ -532,6 +580,7 @@ function SideNav({ current, collapsed, setCollapsed, onNavigate, groups = navGro
                 </button>
               ) : null}
               <div className="nav-section-items" hidden={isSectionCollapsed && !collapsed}>
+                {group.description && !collapsed && showHeader ? <p className="nav-section-hint">{group.description}</p> : null}
                 {groupHasNavTree(group)
                   ? renderNavTree(group.tree, 0)
                   : group.items.map(([name, Icon, externalUrl]) => {
@@ -880,7 +929,7 @@ function AppShell() {
     [canViewInternalEmail, canViewDailyLog, canViewFieldApp, isModuleEnabled, academyConnected]
   );
   // One app: department pages for people with Admin RMS access, personal pages
-  // (My Work) for members of the portal. Each menu shows only what the role allows.
+  // (Responder Hub) for members of the portal. Each menu shows only what the role allows.
   const showAdminToggle = canAccessAdminRms(permissions, isCreator);
   const showEmployeeToggle = canAccessEmployeePortal(permissions);
   // Personal pages render in the Employee Portal page; everything else is a department page.
@@ -894,9 +943,9 @@ function AppShell() {
     const departmentNames = new Set(visibleNavGroups.flatMap((group) => groupNavLeavesAsItems(group)).map(([name]) => name));
     const mine = visibleEmployeeNavGroups.flatMap((group) => group.items).filter(([name]) => !departmentNames.has(name));
     if (!mine.length) return visibleNavGroups;
-    const myWork = { label: "My Work", items: mine };
-    const [first, ...rest] = visibleNavGroups;
-    return first && !first.label ? [first, myWork, ...rest] : [myWork, ...visibleNavGroups];
+    const myWork = { label: "Responder Hub", description: "Your schedule, time, training and requests.", items: mine };
+    const at = visibleNavGroups.findIndex((group) => group.label === "Dashboard");
+    return at < 0 ? [myWork, ...visibleNavGroups] : [...visibleNavGroups.slice(0, at + 1), myWork, ...visibleNavGroups.slice(at + 1)];
   }, [showAdminToggle, showEmployeeToggle, visibleNavGroups, visibleEmployeeNavGroups]);
   // Dashboard quick links may point at any page this person's menu offers.
   const dashboardQuickLinkOptions = useMemo(() => quickLinkOptions(menuGroups, groupNavLeavesAsItems), [menuGroups]);

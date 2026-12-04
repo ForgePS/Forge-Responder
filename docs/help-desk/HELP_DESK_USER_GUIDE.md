@@ -1,6 +1,6 @@
 # Help Desk — User Guide
 
-The Help Desk is where you report a problem, ask a question or request a feature. Open it from **Communications → Help Desk** in the menu (in My Work too).
+The Help Desk is where you report a problem, ask a question or request a feature. Open it from **Dashboard → Help Desk** in the menu (in Responder Hub too).
 
 ## Opening a help request
 

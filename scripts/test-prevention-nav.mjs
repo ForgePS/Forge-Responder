@@ -3,7 +3,7 @@
  * Run: node scripts/test-prevention-nav.mjs
  */
 import assert from "node:assert/strict";
-import { PREVENTION_NAV_TREE, filterNavTree, findActiveNavBranchIds, flattenNavLeaves, isNavBranch } from "../src/data/preventionNav.js";
+import { PREPLAN_NAV_ITEMS, PREVENTION_NAV_TREE, filterNavTree, findActiveNavBranchIds, flattenNavLeaves, isNavBranch } from "../src/data/preventionNav.js";
 import { filterNavGroupsTree, filterNavGroupsByModules, groupHasNavTree } from "../src/lib/navTree.js";
 import { canAccessNavItem, filterNavGroups } from "../src/lib/permissions.js";
 import { NAV_MODULE_MAP } from "../src/data/adminRegistry.js";
@@ -24,10 +24,17 @@ test("prevention tree has expected first-level groups only", () => {
     "Overview",
     "Inspections",
     "Code Enforcement",
-    "Preplans",
     "Hydrants",
     "Administration",
   ]);
+});
+
+test("preplans are their own module, with every page", () => {
+  const names = PREPLAN_NAV_ITEMS.map((leaf) => leaf.name);
+  assert.equal(names.length, 16);
+  assert.ok(names.includes("Preplan Dashboard"));
+  assert.ok(names.includes("Incident Preplans"));
+  assert.ok(!flattenNavLeaves(PREVENTION_NAV_TREE).some((leaf) => names.includes(leaf.name)));
 });
 
 test("Damage Reports and Water Utilities are third-level branches", () => {

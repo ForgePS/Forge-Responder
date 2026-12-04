@@ -1050,8 +1050,8 @@ export default function EmployeePortalPage({
         {quickLinksBlock}
         {approvalsBlock}
         {myPanels.length ? (
-          <section className={`dashboard-grid my-work-grid my-work-grid-${myPanels.length}`} aria-label="My work">
-            <h2 className="my-work-heading">My Work</h2>
+          <section className={`dashboard-grid my-work-grid my-work-grid-${myPanels.length}`} aria-label="Responder Hub">
+            <h2 className="my-work-heading">Responder Hub</h2>
             {myPanels.map(([key, panel]) => <div key={key} className="dashboard-column">{panel}</div>)}
           </section>
         ) : null}

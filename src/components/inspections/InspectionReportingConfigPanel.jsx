@@ -27,7 +27,7 @@ export default function InspectionReportingConfigPanel() {
         <div className="panel-body">
           <p className="occupancy-muted">
             KPI cards, charts, standard catalog runs, custom definitions, and schedule stubs live under
-            Prevention → Inspection Reports. Email delivery for schedules is deferred.
+            Occupancies & Fire Inspections → Inspection Reports. Email delivery for schedules is deferred.
           </p>
         </div>
       </section>
