@@ -113,6 +113,13 @@ select option, select optgroup { background-color: var(--rms-bg-input); color: v
   display: grid;
   gap: 1px;
 }
+.nav-section-hint {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  color: var(--rms-text-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.35;
+}
 .nav-section-toggle.has-active .nav-label {
   color: var(--rms-text-body);
   font-weight: 700;

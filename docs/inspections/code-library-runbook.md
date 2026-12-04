@@ -44,7 +44,7 @@ Outputs:
 npm run ifc:publish -- --in scripts/ifc/out/ifc-2024-preview.json
 ```
 
-In-app alternative: Prevention → Code Library → **Code Administration** → “Publish preview seed” or upload parsed JSON (Creator).
+In-app alternative: Occupancies & Fire Inspections → Code Enforcement → Code Library → **Code Administration** → “Publish preview seed” or upload parsed JSON (Creator).
 
 ## Enable for a department
 

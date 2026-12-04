@@ -49,7 +49,7 @@ export default function FireProtectionConfigPanel() {
         <div className="panel-body">
           <p className="occupancy-muted">
             System inventory, test reports, impairments, deficiencies, and contractors are managed
-            from Prevention → Fire Protection Systems. This tab lists the starter type and status
+            from Occupancies & Fire Inspections → Fire Protection Systems. This tab lists the starter type and status
             vocabulary used by that board.
           </p>
         </div>

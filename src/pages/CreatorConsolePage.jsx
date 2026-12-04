@@ -359,7 +359,7 @@ export default function CreatorConsolePage() {
         <Panel title="Department Messages" icon={Mail}>
           <p className="auth-help">
             Preview the inbox for <strong>{activeLabel}</strong>. Personnel use this inside the department portal under
-            Communications → Messages. Enable or disable the module under <strong>Department Modules</strong>.
+            Dashboard → Messages. Enable or disable the module under <strong>Department Modules</strong>.
           </p>
           <InternalEmailBoard compact onMessage={setMessage} />
         </Panel>

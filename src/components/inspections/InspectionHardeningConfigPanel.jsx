@@ -25,7 +25,7 @@ export default function InspectionHardeningConfigPanel() {
         <div className="panel-body">
           <p className="occupancy-muted">
             CSV import, reconciliation, readiness checks, load smoke, and cutover docs live under
-            Prevention → Import & Hardening.
+            Occupancies & Fire Inspections → Import & Data Quality.
           </p>
         </div>
       </section>

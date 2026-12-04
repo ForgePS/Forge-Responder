@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 
 /**
- * Nested Prevention sidebar hierarchy.
+ * Occupancies & Fire Inspections sidebar hierarchy (inspections, code
+ * enforcement, hydrants). Preplans are their own module: PREPLAN_NAV_ITEMS.
  * Leaf nodes use `name` as the App route key. Optional `label` overrides display text.
  * Branch nodes use `id` + `label` and are expand/collapse only (no navigation).
  */
@@ -81,29 +82,6 @@ export const PREVENTION_NAV_TREE = [
     ],
   },
   {
-    id: "prevention-preplans",
-    label: "Preplans",
-    icon: ShieldCheck,
-    children: [
-      { name: "Preplan Dashboard", icon: LayoutList },
-      { name: "New Preplan", icon: ShieldCheck },
-      { name: "Preplan Work Queue", icon: LayoutList },
-      { name: "All Preplans", icon: FileCheck2 },
-      { name: "My Preplans", icon: UserRound },
-      { name: "Field Surveys", icon: ClipboardCheck },
-      { name: "Draft Preplans", icon: FileText },
-      { name: "Awaiting Review", icon: ClipboardCheck },
-      { name: "Approved Preplans", icon: FileCheck2 },
-      { name: "Templates", icon: Settings2 },
-      { name: "Preplan Reports", icon: FileBarChart2 },
-      { name: "Nearby Preplans", icon: LayoutList },
-      { name: "Target Hazards", icon: ShieldCheck },
-      { name: "Incident Preplans", icon: Radio },
-      { name: "Preplan Offline", icon: LayoutList },
-      { name: "QR Scan", icon: LayoutList },
-    ],
-  },
-  {
     id: "prevention-hydrants",
     label: "Hydrants",
     icon: Activity,
@@ -145,6 +123,26 @@ export const PREVENTION_NAV_TREE = [
       { name: "Import & Data Quality", icon: ShieldCheck },
     ],
   },
+];
+
+/** Interactive Fire Preplans sidebar pages (a flat list; `name` is the App route key). */
+export const PREPLAN_NAV_ITEMS = [
+  { name: "Preplan Dashboard", icon: LayoutList },
+  { name: "New Preplan", icon: ShieldCheck },
+  { name: "Preplan Work Queue", icon: LayoutList },
+  { name: "All Preplans", icon: FileCheck2 },
+  { name: "My Preplans", icon: UserRound },
+  { name: "Field Surveys", icon: ClipboardCheck },
+  { name: "Draft Preplans", icon: FileText },
+  { name: "Awaiting Review", icon: ClipboardCheck },
+  { name: "Approved Preplans", icon: FileCheck2 },
+  { name: "Templates", icon: Settings2 },
+  { name: "Preplan Reports", icon: FileBarChart2 },
+  { name: "Nearby Preplans", icon: LayoutList },
+  { name: "Target Hazards", icon: ShieldCheck },
+  { name: "Incident Preplans", icon: Radio },
+  { name: "Preplan Offline", icon: LayoutList },
+  { name: "QR Scan", icon: LayoutList },
 ];
 
 /** Map renamed / overview aliases to the underlying module page key when needed. */

@@ -31,7 +31,7 @@ export default function InspectionAutomationConfigPanel() {
         <div className="panel-body">
           <p className="occupancy-muted">
             Configure rules, workflows, webhooks, calendar entries, NERIS mappings, and adapters (saved settings only; not connected yet) under
-            Prevention → Automation & Integrations. Email, SMS and webhook delivery isn't connected yet; matching actions are logged only.
+            Occupancies & Fire Inspections → Automation & Integrations. Email, SMS and webhook delivery isn't connected yet; matching actions are logged only.
           </p>
         </div>
       </section>
