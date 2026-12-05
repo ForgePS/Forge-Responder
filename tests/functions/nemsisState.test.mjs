@@ -306,6 +306,32 @@ describe("worker (S3)", () => {
     assert.match(s.attentionDetail, /address or organization changed/);
   });
 
+  it("a pending report with no request handle goes to review instead of waiting forever", async () => {
+    await loadProfile();
+    await connect();
+    const earlier = "2026-12-05T09:00:00.000Z";
+    const current = { stateCode: "10", environment: "onboarding", key: subs.targetKey({ stateCode: "10", environment: "onboarding", endpoint: ONBOARDING, organization: "T0001" }) };
+    await seedPcr("pcr-1", { stateSubmission: { status: "pending", requestHandle: "", submittedHash: "hash-1", submittedTo: { stateCode: "10", environment: "onboarding" }, lastAt: earlier } });
+    await seedPcr("pcr-2", { stateSubmission: { status: "pending", requestHandle: "", submittedHash: "hash-1", submittedTo: current, lastAt: earlier } });
+    const counts = await worker.runDepartment(db, bucket, D, { ...deps(), now: new Date() });
+    assert.equal(counts.held, 2);
+    assert.equal(stub.requests.filter((r) => r.op === "RetrieveStatus").length, 0);
+    assert.equal((await pcr("pcr-1")).stateSubmission.attentionReason, "target-changed", "unknown destination: held first");
+    const s = (await pcr("pcr-2")).stateSubmission;
+    assert.deepEqual([s.status, s.attentionReason], ["needs-attention", "no-handle"]);
+
+    // The report is amended and re-posted while a poll is looking at the old send: the queued amendment wins.
+    await seedPcr("pcr-3", { stateSubmission: { status: "pending", requestHandle: "", submittedHash: "hash-1", submittedTo: current, lastAt: earlier } });
+    const ctx = await store.connectionClient(db, bucket, D, deps());
+    const racing = Object.create(db);
+    racing.runTransaction = async (fn) => {
+      await db.doc(`departments/${D}/pcrs/pcr-3`).set({ postedHash: "hash-2", stateSubmission: { status: "queued" } }, { merge: true });
+      return db.runTransaction(fn);
+    };
+    await worker.pollReport(racing, D, "pcr-3", ctx, { now: new Date() });
+    assert.equal((await pcr("pcr-3")).stateSubmission.status, "queued", "the amendment stays queued");
+  });
+
   it("does nothing for departments that aren't turned on", async () => {
     await loadProfile();
     await connect({ operational: false });

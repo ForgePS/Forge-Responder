@@ -171,9 +171,31 @@ async function pollReport(db, departmentId, pcrId, ctx, { now = new Date(), trig
   const snap = await pcrRef(db, departmentId, pcrId).get();
   const report = snap.data();
   const previous = report?.stateSubmission || {};
-  if (previous.status !== "pending" || !previous.requestHandle) return null;
-  // The handle belongs to the state and environment the report went to. Never ask another endpoint about it.
+  if (previous.status !== "pending") return null;
+  // The handle belongs to the destination the report went to. Never ask another endpoint about it. (Checked
+  // first, so a summary with no handle and no known destination is held too.)
   if (heldByTargetChange(report, ctx.target)) return (await holdForTarget(db, departmentId, pcrId, ctx.target, { now })) || previous;
+  if (!previous.requestHandle) {
+    // "Pending" with no handle to ask about can never be checked: hand it to a person instead of waiting forever.
+    // Only while it's still that same pending send: a re-post in the meantime queues the amendment, which wins.
+    const ref = pcrRef(db, departmentId, pcrId);
+    const next = await db.runTransaction(async (tx) => {
+      const s = (await tx.get(ref)).data()?.stateSubmission || {};
+      if (s.status !== "pending" || s.requestHandle || s.submittedHash !== previous.submittedHash) return null;
+      const held = {
+        ...s,
+        status: "needs-attention",
+        attentionReason: "no-handle",
+        attentionDetail: "The state said it was processing this report but gave no request handle to check on. Ask the state, or use Send again now.",
+        lastAt: iso(now),
+      };
+      tx.set(ref, { stateSubmission: held }, { merge: true });
+      return held;
+    });
+    if (!next) return (await ref.get()).data()?.stateSubmission || null;
+    await audit(db, departmentId, "pcr.state-held", pcrId, "Not checked: the state gave no request handle for this submission");
+    return next;
+  }
   let result = null;
   let error = null;
   try {
@@ -346,7 +368,7 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
     const s = doc.data().stateSubmission || {};
     if (s.lastAt && now.getTime() - Date.parse(s.lastAt) < POLL_AFTER_MS) continue;
     const summary = await pollReport(db, departmentId, doc.id, ctx, { now });
-    if (summary?.attentionReason === "target-changed") {
+    if (summary?.attentionReason === "target-changed" || summary?.attentionReason === "no-handle") {
       counts.held += 1;
       continue;
     }
@@ -358,9 +380,9 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
   }
 
   let dem = ctx.connection.demStatus || {};
-  if (dem.status === "pending" && dem.targetKey && dem.targetKey !== ctx.target.key) {
+  if (dem.status === "pending" && dem.targetKey !== ctx.target.key) {
     // The agency's own data belongs with the current target too: send it there again instead of asking the new
-    // address about the old request.
+    // address about the old request (also when the old request has no fingerprint, so its destination is unknown).
     dem = { ...dem, status: "queued", requestHandle: "" };
     await store.updateConnection(db, departmentId, { demStatus: dem }, { deadlineDays: ctx.profile.version.deadlineDays });
     ctx.connection = { ...ctx.connection, demStatus: dem };

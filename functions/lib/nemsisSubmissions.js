@@ -157,20 +157,25 @@ function targetOf(record = {}) {
  */
 function targetChanged(summary = {}, target = {}) {
   const to = summary?.submittedTo;
-  if (!to || (!to.stateCode && !to.environment)) return false;
-  if (to.stateCode !== String(target?.stateCode || "") || to.environment !== String(target?.environment || "")) return true;
-  return Boolean(to.key && target?.key && to.key !== target.key);
+  // A summary with no fingerprint (saved before it was recorded) can't prove where it went: treat it as changed,
+  // so it waits for a person rather than being polled or resent somewhere it may not belong.
+  if (!to?.key || !target?.key) return true;
+  if (to.stateCode !== String(target.stateCode || "") || to.environment !== String(target.environment || "")) return true;
+  return to.key !== target.key;
 }
 
 /** The summary for a report held back because the connection's target changed. */
 function targetChangedSummary(previous = {}, target = {}, { now = new Date() } = {}) {
   const to = previous.submittedTo || {};
   const sameStateAndEnv = to.stateCode === target.stateCode && to.environment === target.environment;
+  const unknown = !to.key;
   return {
     ...previous,
     status: "needs-attention",
     attentionReason: "target-changed",
-    attentionDetail: sameStateAndEnv
+    attentionDetail: unknown
+      ? "FORGE can't confirm this version went to the connection set up now (it was sent before FORGE recorded the full destination). It won't be checked or resent on its own."
+      : sameStateAndEnv
       ? `The state ${to.stateCode} (${to.environment}) connection's address or organization changed after this version was sent. It won't be checked or resent on its own.`
       : `This version was sent to state ${to.stateCode} (${to.environment}); the connection now points to state ${target.stateCode || ""} (${target.environment || ""}). It won't be checked or resent on its own.`,
     requestHandle: "",

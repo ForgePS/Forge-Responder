@@ -177,8 +177,8 @@ describe("queueing and leases", () => {
   });
 
   it("holds a sent version back when the connection now points somewhere else", () => {
-    const to = { stateCode: "28", environment: "onboarding" };
-    const here = { stateCode: "28", environment: "onboarding" };
+    const to = { stateCode: "28", environment: "onboarding", key: "k28" };
+    const here = { stateCode: "28", environment: "onboarding", key: "k28" };
     const sub = (stateSubmission) => posted({ stateSubmission: { submittedHash: "h1", submittedTo: to, ...stateSubmission } });
     assert.equal(worker.heldByTargetChange(sub({ status: "pending" }), here), false);
     assert.equal(worker.heldByTargetChange(sub({ status: "pending" }), { ...here, environment: "production" }), true);
@@ -186,7 +186,8 @@ describe("queueing and leases", () => {
     assert.equal(worker.heldByTargetChange(sub({ status: "retrying" }), { ...here, stateCode: "10" }), true);
     assert.equal(worker.heldByTargetChange(sub({ status: "queued" }), { ...here, stateCode: "10" }), false, "a queued version goes to the current target");
     assert.equal(worker.heldByTargetChange(sub({ status: "retrying", submittedHash: "h0" }), { ...here, stateCode: "10" }), false, "an amendment was never sent anywhere");
-    assert.equal(worker.heldByTargetChange(posted({ stateSubmission: { status: "pending", submittedHash: "h1" } }), here), false, "older summaries without a target");
+    assert.equal(worker.heldByTargetChange(posted({ stateSubmission: { status: "pending", submittedHash: "h1" } }), here), true, "no recorded destination: unknown, so held");
+    assert.equal(worker.heldByTargetChange(posted({ stateSubmission: { status: "pending", submittedHash: "h1", submittedTo: { stateCode: "28", environment: "onboarding" } } }), here), true, "no fingerprint: unknown, so held");
     const keyed = (key) => posted({ stateSubmission: { status: "pending", submittedHash: "h1", submittedTo: { ...to, key } } });
     assert.equal(worker.heldByTargetChange(keyed("aaaa"), { ...here, key: "aaaa" }), false);
     assert.equal(worker.heldByTargetChange(keyed("aaaa"), { ...here, key: "bbbb" }), true, "the address or organization changed");
