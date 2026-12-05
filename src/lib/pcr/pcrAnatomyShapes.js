@@ -1,14 +1,19 @@
 /**
- * The drawings for the body diagram (pcrAnatomy.js): adult male and female, child and infant figures, front and back,
- * in a 200 × 424 box.
+ * The drawings for the body diagram (pcrAnatomy.js), front and back, in a 200 × 424 box.
  *
- * Each figure is a flat silhouette made of body parts (head, neck, torso, arms, hands, legs, feet). Each clickable
- * region is a band cut out of one or more of those parts (an SVG clip), so regions follow the body's outline and the
- * whole body can be tapped. Bands are placed from each figure's landmarks (the adults share theirs).
- * Parts and bands are drawn for the left of the picture and mirrored for the right. Front view: the patient faces
- * you, so their right is on the left of the picture. Back view: their left is on the left of the picture. Later
- * regions are drawn on top (and win the tap where they overlap).
+ * Adults (male, female) are licensed drawings (src/assets/anatomy/, drawn by BodyDiagram.jsx) whose outline was measured
+ * by scripts/anatomy/prepare-body-art.mjs (pcrAnatomyArt.js). The child and the infant are flat silhouettes drawn here
+ * from body parts (head, neck, torso, arms, hands, legs, feet).
+ *
+ * Each clickable region is a band (rect or polygon) cut out of one or more parts (an SVG clip), so regions follow the
+ * body. For the drawings, the parts are zones taken from the outline (where each arm and hand meets the body) and the
+ * diagram also clips every region to the drawing's outline. Bands are placed from each figure's landmarks. Parts and
+ * bands are drawn for the left of the picture and mirrored for the right. Front view: the patient faces you, so their
+ * right is on the left of the picture. Back view: their left is on the left of the picture. Later regions are drawn
+ * on top (and win the tap where they overlap).
  */
+import { ANATOMY_ART } from "./pcrAnatomyArt.js";
+
 export const ANATOMY_VIEWBOX = "0 0 200 424";
 const W = 200;
 
@@ -30,47 +35,6 @@ const ellipseCmds = (cx, cy, rx, ry) => {
 // ---------------------------------------------------------------------------------------------------------------
 // Silhouettes. Arms, hands, legs and feet are drawn for the left of the picture.
 // ---------------------------------------------------------------------------------------------------------------
-
-const MALE = {
-  side: 76,
-  head: [...ellipseCmds(100, 30, 15, 19), ...ellipseCmds(85.5, 32, 2.6, 5), ...ellipseCmds(114.5, 32, 2.6, 5)],
-  neck: [["M", 92, 44], ["C", 92, 54, 91, 60, 87, 67], ["L", 113, 67], ["C", 109, 60, 108, 54, 108, 44], ["Z"]],
-  torso: [
-    ["M", 88, 63], ["C", 74, 65, 62, 67, 57, 75], ["C", 53, 83, 58, 95, 64, 104], ["C", 67, 122, 69, 140, 70, 158],
-    ["C", 69, 172, 67, 186, 67, 200], ["C", 67, 210, 69, 218, 73, 224], ["C", 82, 229, 92, 232, 100, 234],
-    ["C", 108, 232, 118, 229, 127, 224], ["C", 131, 218, 133, 210, 133, 200], ["C", 133, 186, 131, 172, 130, 158],
-    ["C", 131, 140, 133, 122, 136, 104], ["C", 142, 95, 147, 83, 143, 75], ["C", 138, 67, 126, 65, 112, 63], ["Z"],
-  ],
-  arm: [["M", 62, 68], ["C", 52, 70, 47, 78, 47, 92], ["C", 46, 112, 45, 132, 45, 150], ["C", 44, 170, 43, 190, 43, 208],
-    ["L", 55, 209], ["C", 56, 190, 57, 170, 58, 152], ["C", 59, 134, 61, 116, 64, 102], ["Z"]],
-  hand: [["M", 43, 205], ["C", 40, 214, 39, 228, 41, 240], ["C", 42, 249, 52, 251, 54, 243], ["C", 56, 232, 56, 218, 55, 206], ["Z"],
-    ["M", 54, 212], ["C", 58, 216, 59, 224, 57, 230], ["C", 55, 233, 53, 228, 53, 222], ["Z"]],
-  leg: [["M", 67, 196], ["C", 65, 236, 68, 270, 72, 300], ["C", 70, 322, 72, 352, 77, 390], ["L", 90, 390],
-    ["C", 93, 352, 95, 323, 94, 300], ["C", 97, 270, 99, 240, 99, 214], ["Z"]],
-  foot: [["M", 77, 386], ["C", 74, 399, 67, 406, 68, 413], ["C", 70, 419, 88, 419, 91, 414], ["C", 93, 406, 91, 397, 90, 386], ["Z"]],
-};
-
-const FEMALE = {
-  side: 82,
-  // A bob of hair is part of the head, as in a silhouette.
-  head: [...ellipseCmds(100, 31, 14, 18),
-    ["M", 85, 30], ["C", 83, 14, 92, 9, 100, 9], ["C", 108, 9, 117, 14, 115, 30], ["C", 116, 40, 117, 49, 121, 54],
-    ["C", 116, 57, 110, 56, 106, 52], ["L", 94, 52], ["C", 90, 56, 84, 57, 79, 54], ["C", 83, 49, 84, 40, 85, 30], ["Z"]],
-  neck: [["M", 93, 46], ["C", 93, 55, 92, 61, 89, 67], ["L", 111, 67], ["C", 108, 61, 107, 55, 107, 46], ["Z"]],
-  torso: [
-    ["M", 90, 64], ["C", 78, 66, 68, 68, 63, 75], ["C", 59, 82, 62, 94, 66, 104], ["C", 68, 118, 71, 134, 74, 150],
-    ["C", 70, 166, 64, 180, 63, 198], ["C", 63, 210, 66, 220, 72, 226], ["C", 82, 231, 92, 233, 100, 235],
-    ["C", 108, 233, 118, 231, 128, 226], ["C", 134, 220, 137, 210, 137, 198], ["C", 136, 180, 130, 166, 126, 150],
-    ["C", 129, 134, 132, 118, 134, 104], ["C", 138, 94, 141, 82, 137, 75], ["C", 132, 68, 122, 66, 110, 64], ["Z"],
-  ],
-  arm: [["M", 64, 70], ["C", 56, 72, 52, 79, 52, 92], ["C", 51, 112, 50, 132, 49, 150], ["C", 48, 170, 47, 190, 47, 208],
-    ["L", 58, 209], ["C", 59, 190, 60, 170, 61, 152], ["C", 62, 134, 64, 118, 66, 104], ["Z"]],
-  hand: [["M", 47, 205], ["C", 44, 214, 43, 228, 45, 239], ["C", 46, 247, 55, 248, 57, 241], ["C", 59, 231, 59, 218, 58, 206], ["Z"],
-    ["M", 57, 212], ["C", 61, 216, 61, 223, 59, 228], ["C", 57, 231, 56, 226, 56, 221], ["Z"]],
-  leg: [["M", 64, 196], ["C", 62, 236, 68, 268, 73, 300], ["C", 71, 322, 73, 352, 78, 390], ["L", 89, 390],
-    ["C", 92, 352, 94, 323, 93, 300], ["C", 97, 270, 99, 242, 99, 216], ["Z"]],
-  foot: [["M", 78, 386], ["C", 75, 399, 70, 406, 71, 413], ["C", 73, 418, 87, 418, 90, 414], ["C", 92, 406, 91, 397, 89, 386], ["Z"]],
-};
 
 /** A child (about 2 to 11 years): a bigger head, a shorter body and limbs. */
 const CHILD = {
@@ -148,14 +112,46 @@ const mirrorBand = (b) => ({
 
 /**
  * Where each figure's bands fall: its landmarks (y, or x where named), so figures can have their own proportions.
- * Adults share one set; a child and an infant have bigger heads and shorter limbs.
+ * Read off the drawings (male, female: per view, as arms meet the body lower on the back) or drawn with the figure.
  */
-const ADULT = {
-  headEnd: 18, faceEnd: 60, neckTop: 38, neckEnd: 68,
-  shoulderTop: 56, shoulderX: 73, shoulderMarker: [57, 82], armpit: 98,
-  elbow: 150, elbowEnd: 165, wrist: 200, wristEnd: 212, handTop: 207, handEnd: 267,
-  chestEnd: 142, thoracicEnd: 150, navel: 172, abdomenMid: 170, waist: 197, pelvisEnd: 236, hipX: [72, 80],
-  legTop: 190, legX: [58, 102], knee: 296, kneeEnd: 320, ankle: 381, ankleEnd: 393, footTop: 386, footX: [50, 110],
+const MALE_ART = {
+  side: 76,
+  landmarks: {
+    front: {
+      headEnd: 22, faceEnd: 58, neckTop: 56, neckEnd: 78,
+      shoulderTop: 76, shoulderX: 66, armpit: 114,
+      elbow: 150, elbowEnd: 166, wrist: 200, wristEnd: 212, handTop: 208, handEnd: 250,
+      chestEnd: 136, thoracicEnd: 158, navel: 166, abdomenMid: 166, waist: 184, pelvisEnd: 224, hipX: [72, 82],
+      legTop: 196, legX: [56, 102], knee: 288, kneeEnd: 314, ankle: 362, ankleEnd: 376, footTop: 376, footX: [50, 110],
+    },
+    back: {
+      headEnd: 22, faceEnd: 54, neckTop: 50, neckEnd: 78,
+      shoulderTop: 76, shoulderX: 66, armpit: 120,
+      elbow: 150, elbowEnd: 166, wrist: 200, wristEnd: 212, handTop: 208, handEnd: 250,
+      chestEnd: 136, thoracicEnd: 158, navel: 166, abdomenMid: 166, waist: 192, pelvisEnd: 232, hipX: [72, 82],
+      legTop: 200, legX: [56, 102], knee: 290, kneeEnd: 314, ankle: 362, ankleEnd: 378, footTop: 378, footX: [50, 110],
+    },
+  },
+};
+
+const FEMALE_ART = {
+  side: 80,
+  landmarks: {
+    front: {
+      headEnd: 30, faceEnd: 74, neckTop: 70, neckEnd: 94,
+      shoulderTop: 92, shoulderX: 68, armpit: 126,
+      elbow: 160, elbowEnd: 174, wrist: 206, wristEnd: 216, handTop: 214, handEnd: 252,
+      chestEnd: 142, thoracicEnd: 168, navel: 176, abdomenMid: 174, waist: 198, pelvisEnd: 228, hipX: [72, 84],
+      legTop: 208, legX: [56, 102], knee: 290, kneeEnd: 312, ankle: 366, ankleEnd: 378, footTop: 378, footX: [50, 110],
+    },
+    back: {
+      headEnd: 30, faceEnd: 62, neckTop: 58, neckEnd: 94,
+      shoulderTop: 92, shoulderX: 68, armpit: 128,
+      elbow: 160, elbowEnd: 174, wrist: 206, wristEnd: 216, handTop: 214, handEnd: 252,
+      chestEnd: 142, thoracicEnd: 168, navel: 176, abdomenMid: 174, waist: 196, pelvisEnd: 230, hipX: [72, 84],
+      legTop: 208, legX: [56, 102], knee: 290, kneeEnd: 312, ankle: 366, ankleEnd: 380, footTop: 380, footX: [50, 110],
+    },
+  },
 };
 
 /** Arm and leg regions, left of the picture. */
@@ -249,52 +245,6 @@ const both = (...paths) => paths.flatMap((cmds) => [toD(cmds), toD(flip(cmds))])
 const one = (...paths) => paths.map(toD);
 const dot = (x, y) => ellipseCmds(x, y, 1.3, 1.3);
 
-const MALE_DETAILS = {
-  front: [
-    ...both(
-      [["M", 82, 72], ["C", 88, 76, 95, 75, 99, 72]], // collarbone
-      [["M", 76, 108], ["C", 82, 114, 92, 114, 97, 108]], // chest
-      dot(87, 106),
-      [["M", 47, 150], ["C", 49, 152, 50, 154, 50, 157]], // elbow
-      [["M", 78, 214], ["C", 86, 220, 94, 226, 99, 231]], // groin
-      [["M", 76, 300], ["C", 80, 304, 86, 304, 90, 300]], // knee
-    ),
-    toD(dot(100, 172)), // navel
-  ],
-  back: [
-    ...both(
-      [["M", 80, 86], ["C", 84, 98, 86, 106, 92, 108]], // shoulder blade
-      [["M", 47, 150], ["C", 49, 152, 50, 154, 50, 157]], // elbow
-      [["M", 80, 222], ["C", 86, 230, 94, 231, 99, 224]], // buttock
-      [["M", 77, 304], ["C", 81, 307, 86, 307, 90, 304]], // back of knee
-    ),
-    ...one([["M", 100, 100], ["L", 100, 176]], [["M", 100, 206], ["L", 100, 226]]), // spine, cleft
-  ],
-};
-
-const FEMALE_DETAILS = {
-  front: [
-    ...both(
-      [["M", 84, 73], ["C", 89, 76, 95, 75, 99, 72]], // collarbone
-      [["M", 74, 106], ["C", 74, 118, 86, 124, 96, 116]], // breast
-      dot(86, 112),
-      [["M", 52, 150], ["C", 54, 152, 55, 154, 55, 157]], // elbow
-      [["M", 76, 214], ["C", 85, 220, 94, 226, 99, 231]], // groin
-      [["M", 77, 300], ["C", 81, 304, 86, 304, 89, 300]], // knee
-    ),
-    toD(dot(100, 172)), // navel
-  ],
-  back: [
-    ...both(
-      [["M", 82, 88], ["C", 85, 98, 87, 104, 92, 106]], // shoulder blade
-      [["M", 52, 150], ["C", 54, 152, 55, 154, 55, 157]], // elbow
-      [["M", 70, 214], ["C", 76, 232, 92, 234, 99, 224]], // buttock
-      [["M", 78, 304], ["C", 82, 307, 86, 307, 89, 304]], // back of knee
-    ),
-    ...one([["M", 100, 100], ["L", 100, 182]], [["M", 100, 206], ["L", 100, 226]]), // spine, cleft
-  ],
-};
-
 /** Landmark lines for the child and infant, placed from their landmarks. */
 function youngDetails(L, armX, kneeX) {
   return {
@@ -319,30 +269,159 @@ function youngDetails(L, armX, kneeX) {
   };
 }
 
+/** A drawn figure (child, infant): its parts are the same in both views. */
 function buildFigure(shapes, details) {
-  const parts = partsOf(shapes);
-  const L = shapes.landmarks || ADULT;
-  const FRONT = frontRegions(L, shapes.side);
-  const BACK = backRegions(L, shapes.side);
-  const partBoxes = Object.fromEntries(Object.entries(parts).map(([id, cmds]) => [id, boxOf(cmds)]));
+  const cmds = partsOf(shapes);
+  const L = shapes.landmarks;
+  const lists = { front: frontRegions(L, shapes.side), back: backRegions(L, shapes.side) };
+  const partBoxes = Object.fromEntries(Object.entries(cmds).map(([id, c]) => [id, boxOf(c)]));
+  const parts = Object.freeze(Object.fromEntries(Object.entries(cmds).map(([id, c]) => [id, toD(c)])));
   const regions = (list) => list.map(([id, b]) => [id, b.d ?? toD(b.cmds), b.parts]);
   const markers = (list) => Object.fromEntries(list.map(([id, b]) => [id, markerFor(b, partBoxes)]));
   return Object.freeze({
-    /** Body part id → SVG path. */
-    parts: Object.freeze(Object.fromEntries(Object.entries(parts).map(([id, cmds]) => [id, toD(cmds)]))),
+    /** Per view: body part id → SVG path. */
+    parts: Object.freeze({ front: parts, back: parts }),
     /** Per view, in drawing order: [regionId, SVG path, parts it is cut from ([] = drawn as is)]. */
-    shapes: Object.freeze({ front: regions(FRONT), back: regions(BACK) }),
+    shapes: Object.freeze({ front: regions(lists.front), back: regions(lists.back) }),
     /** Per view: region id → [x, y] of its marker dot. */
-    markers: Object.freeze({ front: markers(FRONT), back: markers(BACK) }),
+    markers: Object.freeze({ front: markers(lists.front), back: markers(lists.back) }),
     /** Per view: landmark lines. */
     details: Object.freeze(details),
+    /** Per view: the licensed drawing under the regions (null: the parts are the drawing). */
+    art: null,
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The licensed drawings: zones from their measured outline.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The outline as rows: [{ y, spans: [[from, to]] }]. */
+const outlineRows = (outline) => outline.rows.map((flat, i) => {
+  const spans = [];
+  for (let k = 0; k < flat.length; k += 2) spans.push([flat[k], flat[k + 1]]);
+  return { y: i * 2, spans };
+});
+
+/** Whether a point is on the drawing (within its outline). */
+export function onOutline(rows, x, y) {
+  const row = rows[Math.round(y / 2)];
+  return Boolean(row && row.spans.some(([a, b]) => x >= a && x <= b));
+}
+
+/**
+ * Where the arm (down to the fingertips) meets the body, on the left of the picture (or, mirrored, the right), from
+ * `from` to `to`: [[y, x]]. On each row, the middle of the widest gap near the side of the body; where the arm
+ * touches the body (no gap), the last gap found.
+ */
+function armDivider(rows, from, to, mirrored) {
+  const out = [];
+  let last = null;
+  for (const { y, spans } of rows) {
+    if (y < from || y > to) continue;
+    const half = spans
+      .map(([a, b]) => (mirrored ? [W - b, W - a] : [a, b]))
+      .filter(([a]) => a < W / 2)
+      .sort((p, q) => p[0] - q[0]);
+    let best = null;
+    for (let k = 1; k < half.length; k += 1) {
+      const gap = half[k][0] - half[k - 1][1];
+      const mid = (half[k][0] + half[k - 1][1]) / 2;
+      if (mid > 30 && mid < 85 && gap > 0.5 && (!best || gap > best.gap)) best = { gap, mid };
+    }
+    if (best) last = best.mid;
+    out.push([y, best ? best.mid : last]);
+  }
+  // Rows above the first gap (where the arm still touches the body) take the first gap found.
+  const first = out.find(([, x]) => x != null)?.[1] ?? 60;
+  return out.map(([y, x]) => [y, n(mirrored ? W - (x ?? first) : (x ?? first))]);
+}
+
+const pointsD = (points) => toD(polyCmds(points));
+
+/** Zones for one view of a drawing: the parts its regions are cut from. */
+function artParts(rows, L) {
+  const from = L.shoulderTop;
+  const to = L.handEnd;
+  const left = armDivider(rows, from, to, false);
+  const right = armDivider(rows, from, to, true);
+  const pts = (divider) => divider.map(([y, x]) => [x, y]);
+  const all = [[0, 0], [W, 424]];
+  const box = pointsD([[all[0][0], all[0][1]], [W, 0], [W, 424], [0, 424]]);
+  const legLeft = left.filter(([y]) => y >= L.legTop);
+  const legRight = right.filter(([y]) => y >= L.legTop);
+  return {
+    head: box,
+    neck: box,
+    "arm-pl": pointsD([[0, from], ...pts(left), [0, to]]),
+    "arm-pr": pointsD([[W, from], ...pts(right), [W, to]]),
+    "hand-pl": pointsD([[0, from], ...pts(left), [0, to]]),
+    "hand-pr": pointsD([[W, from], ...pts(right), [W, to]]),
+    torso: pointsD([[0, 0], [W, 0], [W, from], ...pts(right), [W, to], [W, 424], [0, 424], [0, to], ...pts(left).reverse(), [0, from]]),
+    "leg-pl": pointsD([[W / 2, L.legTop], [W / 2, 424], [0, 424], [0, to], ...pts(legLeft).reverse()]),
+    "leg-pr": pointsD([[W / 2, L.legTop], [W / 2, 424], [W, 424], [W, to], ...pts(legRight).reverse()]),
+    "foot-pl": pointsD([[0, 0], [W / 2, 0], [W / 2, 424], [0, 424]]),
+    "foot-pr": pointsD([[W / 2, 0], [W, 0], [W, 424], [W / 2, 424]]),
+  };
+}
+
+/** The corners of a polygon path made of M/L commands. */
+const corners = (d) => [...d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+function inPolygon(points, x, y) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const [xi, yi] = points[i];
+    const [xj, yj] = points[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Where a region's dot goes on a drawing: the middle of the body inside its band and parts (kept on the body). */
+function artMarker(b, rows, partCorners) {
+  if (b.marker) return b.marker;
+  const band = corners(toD(b.cmds));
+  const zones = b.parts.map((part) => partCorners[part]);
+  const samples = [];
+  for (const { y, spans } of rows) {
+    for (const [a, c] of spans) {
+      for (let x = a; x <= c; x += 1) {
+        if (inPolygon(band, x, y) && zones.some((z) => inPolygon(z, x, y))) samples.push([x, y]);
+      }
+    }
+  }
+  if (!samples.length) return null;
+  const cx = samples.reduce((t, [x]) => t + x, 0) / samples.length;
+  const cy = samples.reduce((t, [, y]) => t + y, 0) / samples.length;
+  if (samples.some(([x, y]) => Math.abs(x - cx) < 1 && Math.abs(y - cy) < 2)) return [n(cx), n(cy)];
+  const near = samples.reduce((best, p) => (Math.hypot(p[0] - cx, p[1] - cy) < Math.hypot(best[0] - cx, best[1] - cy) ? p : best));
+  return [n(near[0]), n(near[1])];
+}
+
+/** A figure on a licensed drawing (art: ANATOMY_ART[figure]). */
+function buildArtFigure(name, spec) {
+  const views = ["front", "back"];
+  const out = { parts: {}, shapes: {}, markers: {}, details: {}, art: {} };
+  for (const view of views) {
+    const outline = ANATOMY_ART[name][view];
+    const rows = outlineRows(outline);
+    const L = spec.landmarks[view];
+    const parts = artParts(rows, L);
+    const partCorners = Object.fromEntries(Object.entries(parts).map(([id, d]) => [id, corners(d)]));
+    const list = view === "front" ? frontRegions(L, spec.side) : backRegions(L, spec.side);
+    out.parts[view] = Object.freeze(parts);
+    out.shapes[view] = list.map(([id, b]) => [id, b.d ?? toD(b.cmds), b.parts]);
+    out.markers[view] = Object.fromEntries(list.map(([id, b]) => [id, artMarker(b, rows, partCorners)]));
+    out.details[view] = [];
+    out.art[view] = Object.freeze({ s: outline.s, tx: outline.tx, ty: outline.ty, rows });
+  }
+  return Object.freeze(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Object.freeze(v)])));
 }
 
 /** The figures crews can chart on. */
 export const ANATOMY_FIGURES = Object.freeze({
-  male: buildFigure(MALE, MALE_DETAILS),
-  female: buildFigure(FEMALE, FEMALE_DETAILS),
+  male: buildArtFigure("male", MALE_ART),
+  female: buildArtFigure("female", FEMALE_ART),
   child: buildFigure(CHILD, youngDetails(CHILD.landmarks, 54, 76)),
   infant: buildFigure(INFANT, youngDetails(INFANT.landmarks, 47, 70)),
 });

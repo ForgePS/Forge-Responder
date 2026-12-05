@@ -22,7 +22,7 @@ import {
   setTargetFindings,
   targetFindings,
 } from "../../src/lib/pcr/pcrAnatomy.js";
-import { ANATOMY_FIGURES, FIGURE_OPTIONS } from "../../src/lib/pcr/pcrAnatomyShapes.js";
+import { ANATOMY_FIGURES, FIGURE_OPTIONS, onOutline } from "../../src/lib/pcr/pcrAnatomyShapes.js";
 import { closeUpDrawing } from "../../src/lib/pcr/pcrAnatomyCloseUps.js";
 
 const schema = loadNemsisSchema();
@@ -68,16 +68,18 @@ test("regions: unique ids, a shape for each, and every target is a real location
       assert.deepEqual(new Set(shapeIds), new Set(ANATOMY_REGIONS.filter((r) => r.view === view).map((r) => r.id)), `${name} ${view}: one shape per region`);
       for (const [id, d, parts] of figure.shapes[view]) {
         assert.match(d, /^M[-\d.,]+.*Z$/);
-        for (const part of parts) assert.ok(figure.parts[part], `${name} ${id}: part ${part}`);
-        // The dot for a charted region sits on one of its parts.
+        for (const part of parts) assert.ok(figure.parts[view][part], `${name} ${id}: part ${part}`);
+        // The dot for a charted region sits on one of its parts, and on the drawing's outline where there is one.
         const [x, y] = figure.markers[view][id];
         const inside = parts.length === 0 || parts.some((part) => {
-          const [x1, y1, x2, y2] = box(figure.parts[part]);
+          const [x1, y1, x2, y2] = box(figure.parts[view][part]);
           return x >= x1 && x <= x2 && y >= y1 && y <= y2;
         });
         assert.ok(inside, `${name} ${id} marker at ${x},${y}`);
+        if (figure.art) assert.ok(onOutline(figure.art[view].rows, x, y), `${name} ${id} marker at ${x},${y} is on the drawing`);
       }
-      assert.ok(figure.details[view].length);
+      // Drawn figures have landmark lines; the licensed drawings have their own.
+      assert.ok(figure.art || figure.details[view].length);
     }
   }
   for (const region of ANATOMY_REGIONS) {
@@ -99,6 +101,23 @@ test("sides: the front shows the patient's right on the viewer's left; the back 
   // Deprecated chest-posterior codes are read on the back but never offered.
   assert.ok(anatomyRegion("back-thoracic-l").targets.includes("chest:3524003"));
   assert.ok(!regionTargets(schema, "back-thoracic-l").some((t) => t.deprecated));
+});
+
+test("adults are the licensed drawings, with each region's dot on the drawing and both sides measured", () => {
+  for (const name of ["male", "female"]) {
+    const figure = ANATOMY_FIGURES[name];
+    for (const view of ["front", "back"]) {
+      const art = figure.art[view];
+      assert.ok(art.s > 0 && art.rows.length > 200, `${name} ${view} outline`);
+      // Each arm's dot is on its own side of the picture, on the arm and not the body.
+      const m = figure.markers[view];
+      const [leftSide, rightSide] = view === "front" ? ["r", "l"] : ["l", "r"];
+      for (const part of ["upperarm", "forearm", "hand", "knee", "foot"]) {
+        assert.ok(m[`${view}-${part}-${leftSide}`][0] < 100 && m[`${view}-${part}-${rightSide}`][0] > 100, `${name} ${view} ${part}`);
+      }
+      assert.ok(m[`${view}-forearm-${leftSide}`][0] < 60, `${name} ${view} forearm on the arm`);
+    }
+  }
 });
 
 test("hands and feet open a close-up where each digit and surface is its own location", () => {
