@@ -171,9 +171,23 @@ async function pollReport(db, departmentId, pcrId, ctx, { now = new Date(), trig
   const snap = await pcrRef(db, departmentId, pcrId).get();
   const report = snap.data();
   const previous = report?.stateSubmission || {};
-  if (previous.status !== "pending" || !previous.requestHandle) return null;
-  // The handle belongs to the state and environment the report went to. Never ask another endpoint about it.
+  if (previous.status !== "pending") return null;
+  // The handle belongs to the destination the report went to. Never ask another endpoint about it. (Checked
+  // first, so a summary with no handle and no known destination is held too.)
   if (heldByTargetChange(report, ctx.target)) return (await holdForTarget(db, departmentId, pcrId, ctx.target, { now })) || previous;
+  if (!previous.requestHandle) {
+    // "Pending" with no handle to ask about can never be checked: hand it to a person instead of waiting forever.
+    const next = {
+      ...previous,
+      status: "needs-attention",
+      attentionReason: "no-handle",
+      attentionDetail: "The state said it was processing this report but gave no request handle to check on. Ask the state, or use Send again now.",
+      lastAt: iso(now),
+    };
+    await pcrRef(db, departmentId, pcrId).set({ stateSubmission: next }, { merge: true });
+    await audit(db, departmentId, "pcr.state-held", pcrId, "Not checked: the state gave no request handle for this submission");
+    return next;
+  }
   let result = null;
   let error = null;
   try {
@@ -346,7 +360,7 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
     const s = doc.data().stateSubmission || {};
     if (s.lastAt && now.getTime() - Date.parse(s.lastAt) < POLL_AFTER_MS) continue;
     const summary = await pollReport(db, departmentId, doc.id, ctx, { now });
-    if (summary?.attentionReason === "target-changed") {
+    if (summary?.attentionReason === "target-changed" || summary?.attentionReason === "no-handle") {
       counts.held += 1;
       continue;
     }
