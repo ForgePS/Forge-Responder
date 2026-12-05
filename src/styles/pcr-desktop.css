@@ -259,11 +259,11 @@
 button.pcr-anatomy-item { cursor: pointer; }
 button.pcr-anatomy-item:hover { border-color: var(--nr-accent); }
 .pcr-anatomy-item span { color: var(--nr-muted); font-size: 12px; }
-.pcr-anatomy .pcr-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 16px 12px 10px; border-radius: 14px; background: #fbf8f6; border: 1px solid #efe6e0; }
+.pcr-anatomy .pcr-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 16px 12px 10px; border-radius: 14px; background: transparent; border: 0; }
 .pcr-anatomy .pcr-body-view { margin: 0; text-align: center; min-width: 0; }
 .pcr-anatomy .pcr-body-view svg { display: block; width: 100%; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; overflow: visible; }
-.pcr-anatomy .pcr-body-view figcaption { margin-top: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8a7e78; }
-.pcr-anatomy .pcr-body-side { font-size: 12px; font-weight: 700; fill: #a89b94; }
+.pcr-anatomy .pcr-body-view figcaption { margin-top: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--nr-muted); }
+.pcr-anatomy .pcr-body-side { font-size: 12px; font-weight: 700; fill: var(--nr-muted); }
 .pcr-anatomy .pcr-body-outline path { fill: none; stroke: none; }
 .pcr-anatomy .pcr-body-skin path { fill: #f4ab8a; }
 .pcr-anatomy .pcr-body-region { fill: transparent; stroke: none; transition: fill 0.12s; }
@@ -279,7 +279,7 @@ button.pcr-anatomy-item:hover { border-color: var(--nr-accent); }
 .pcr-anatomy .pcr-body-marker { fill: #fff; stroke: #1d4ed8; stroke-width: 2; }
 .pcr-anatomy .pcr-body-marker.is-charted { fill: #16a34a; stroke: #fff; stroke-width: 1.8; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
 /* Close-up of a hand or foot (BodyCloseUp.jsx). */
-.pcr-anatomy .pcr-closeup { display: grid; gap: 8px; justify-items: center; padding: 10px; border-radius: 12px; background: #fbf8f6; border: 1px solid #efe6e0; }
+.pcr-anatomy .pcr-closeup { display: grid; gap: 8px; justify-items: center; padding: 10px; border-radius: 12px; background: transparent; border: 0; }
 .pcr-anatomy .pcr-closeup svg { display: block; width: 100%; max-width: 220px; height: auto; user-select: none; overflow: visible; }
 .pcr-anatomy .pcr-closeup .pcr-body-skin path { stroke: #d6825f; stroke-width: 1; }
 .pcr-anatomy .pcr-closeup-switch { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--nr-border); border-radius: 9px; background: var(--nr-surface); }
