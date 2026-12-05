@@ -177,14 +177,22 @@ async function pollReport(db, departmentId, pcrId, ctx, { now = new Date(), trig
   if (heldByTargetChange(report, ctx.target)) return (await holdForTarget(db, departmentId, pcrId, ctx.target, { now })) || previous;
   if (!previous.requestHandle) {
     // "Pending" with no handle to ask about can never be checked: hand it to a person instead of waiting forever.
-    const next = {
-      ...previous,
-      status: "needs-attention",
-      attentionReason: "no-handle",
-      attentionDetail: "The state said it was processing this report but gave no request handle to check on. Ask the state, or use Send again now.",
-      lastAt: iso(now),
-    };
-    await pcrRef(db, departmentId, pcrId).set({ stateSubmission: next }, { merge: true });
+    // Only while it's still that same pending send: a re-post in the meantime queues the amendment, which wins.
+    const ref = pcrRef(db, departmentId, pcrId);
+    const next = await db.runTransaction(async (tx) => {
+      const s = (await tx.get(ref)).data()?.stateSubmission || {};
+      if (s.status !== "pending" || s.requestHandle || s.submittedHash !== previous.submittedHash) return null;
+      const held = {
+        ...s,
+        status: "needs-attention",
+        attentionReason: "no-handle",
+        attentionDetail: "The state said it was processing this report but gave no request handle to check on. Ask the state, or use Send again now.",
+        lastAt: iso(now),
+      };
+      tx.set(ref, { stateSubmission: held }, { merge: true });
+      return held;
+    });
+    if (!next) return (await ref.get()).data()?.stateSubmission || null;
     await audit(db, departmentId, "pcr.state-held", pcrId, "Not checked: the state gave no request handle for this submission");
     return next;
   }

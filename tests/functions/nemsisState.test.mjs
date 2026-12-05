@@ -319,6 +319,17 @@ describe("worker (S3)", () => {
     assert.equal((await pcr("pcr-1")).stateSubmission.attentionReason, "target-changed", "unknown destination: held first");
     const s = (await pcr("pcr-2")).stateSubmission;
     assert.deepEqual([s.status, s.attentionReason], ["needs-attention", "no-handle"]);
+
+    // The report is amended and re-posted while a poll is looking at the old send: the queued amendment wins.
+    await seedPcr("pcr-3", { stateSubmission: { status: "pending", requestHandle: "", submittedHash: "hash-1", submittedTo: current, lastAt: earlier } });
+    const ctx = await store.connectionClient(db, bucket, D, deps());
+    const racing = Object.create(db);
+    racing.runTransaction = async (fn) => {
+      await db.doc(`departments/${D}/pcrs/pcr-3`).set({ postedHash: "hash-2", stateSubmission: { status: "queued" } }, { merge: true });
+      return db.runTransaction(fn);
+    };
+    await worker.pollReport(racing, D, "pcr-3", ctx, { now: new Date() });
+    assert.equal((await pcr("pcr-3")).stateSubmission.status, "queued", "the amendment stays queued");
   });
 
   it("does nothing for departments that aren't turned on", async () => {
