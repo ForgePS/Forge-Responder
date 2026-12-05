@@ -40,6 +40,17 @@ const SUMMARY_STATUSES = Object.freeze([
 // Kept on a record at most; a larger report is cut and marked, so one record stays well under Firestore's 1 MiB.
 const MAX_REPORT_CHARS = 400_000;
 
+// Problems on FORGE's side of the call, in plain words. (Error messages themselves aren't stored: keep them generic.)
+const ERROR_MEANINGS = {
+  unavailable: "FORGE couldn't reach the state's server.",
+  http: "The state's server answered with an HTTP error.",
+  fault: "The state's server reported an internal error.",
+  "bad-response": "The state's answer couldn't be read.",
+  "too-large": "The file is larger than the state accepts.",
+  config: "The state connection isn't set up correctly.",
+  "build-failed": "FORGE couldn't build the NEMSIS file.",
+};
+
 function iso(value) {
   const d = value instanceof Date ? value : new Date(value ?? Date.now());
   return d.toISOString();
@@ -73,15 +84,18 @@ function submissionRecord({
   let statusClass;
   let statusCode = null;
   let retry = false;
+  let meaning;
   if (result) {
     const c = result.classification || classifyStatus(result.statusCode, operation);
     statusClass = c.statusClass;
     statusCode = c.code;
     retry = c.retry;
+    meaning = c.meaning;
   } else {
     // No answer from the state: a network problem or an unreadable answer.
     statusClass = error?.code === "config" || error?.code === "too-large" ? "request-error" : "transport-error";
     retry = Boolean(error?.retry ?? statusClass === "transport-error");
+    meaning = ERROR_MEANINGS[error?.code] || "FORGE couldn't get an answer from the state.";
   }
   let reportXml = result?.reportXml || "";
   let reportTruncated = false;
@@ -104,6 +118,7 @@ function submissionRecord({
     requestHandle: String(result?.requestHandle || requestHandle || ""),
     statusCode,
     statusClass,
+    meaning,
     retry,
     errorCode: result ? "" : String(error?.code || "error"),
     counts: result?.counts || { xmlErrors: 0, fatal: 0, error: 0, warning: 0, serverError: false },

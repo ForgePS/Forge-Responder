@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, Building2, CirclePlus, CalendarRange, Layers, LifeBuoy, Mail, MailCheck, ScrollText, Settings, ShieldCheck } from "lucide-react";
+import { BarChart3, Building2, CirclePlus, CalendarRange, Layers, LifeBuoy, Mail, MailCheck, ScrollText, Send, Settings, ShieldCheck } from "lucide-react";
 import PlatformUsagePanel from "../components/platform/PlatformUsagePanel.jsx";
 import PlatformAuditLogPanel from "../components/platform/PlatformAuditLogPanel.jsx";
 import PlatformSecurityPanel from "../components/platform/PlatformSecurityPanel.jsx";
+import NemsisStatePanel from "../components/platform/NemsisStatePanel.jsx";
 import CreateDepartmentPanel from "../components/CreateDepartmentPanel.jsx";
 import DepartmentBranchesPanel from "../components/DepartmentBranchesPanel.jsx";
 import ArchivedDepartmentsPanel from "../components/ArchivedDepartmentsPanel.jsx";
@@ -48,6 +49,7 @@ const PLATFORM_TABS = [
   ["usage", "Usage", BarChart3],
   ["audit", "Audit Log", ScrollText],
   ["security", "Security", ShieldCheck],
+  ["nemsisState", "State NEMSIS", Send],
   ["helpDesk", "Help Desk", LifeBuoy],
   ["internalEmail", "Messages", Mail]
 ];
@@ -167,8 +169,8 @@ export default function CreatorConsolePage() {
     : (activeDepartment?.shortName || activeDepartment?.name || workspaceId);
   const visibleTabs = (inPlatformWorkspace
     ? PLATFORM_TABS.filter(([id]) => id !== "internalEmail")
-    : PLATFORM_TABS.filter(([id]) => !["platform", "subscriptions", "usage", "audit", "security"].includes(id))
-  ).filter(([id]) => isCreator || !["subscriptions", "usage", "audit", "security", "helpDesk"].includes(id));
+    : PLATFORM_TABS.filter(([id]) => !["platform", "subscriptions", "usage", "audit", "security", "nemsisState"].includes(id))
+  ).filter(([id]) => isCreator || !["subscriptions", "usage", "audit", "security", "nemsisState", "helpDesk"].includes(id));
 
   return (
     <div className="module-page platform-admin-page">
@@ -330,6 +332,12 @@ export default function CreatorConsolePage() {
       {tab === "security" && inPlatformWorkspace && isCreator && (
         <Panel title="Two-factor login" icon={ShieldCheck}>
           <PlatformSecurityPanel />
+        </Panel>
+      )}
+
+      {tab === "nemsisState" && inPlatformWorkspace && isCreator && (
+        <Panel title="State NEMSIS submission" icon={Send}>
+          <NemsisStatePanel departments={departments} />
         </Panel>
       )}
 

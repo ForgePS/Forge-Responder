@@ -635,6 +635,18 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(["subscription"]);
     }
 
+    // State NEMSIS profiles and the worker's list of departments: server only (functions/lib/nemsisStateProfiles.js).
+    match /platformNemsisStates/{stateCode}/{document=**} {
+      allow read, write: if false;
+    }
+    match /platformNemsisConnections/{departmentId} {
+      allow read, write: if false;
+    }
+    // A state's form configuration (required and custom elements from its StateDataSet). No secrets, no PHI.
+    match /nemsisStateConfigs/{stateCode} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
     match /platformCreators/{userId} {
       allow read: if isAuthenticated() && request.auth.uid == userId;
       allow write: if false;
@@ -866,7 +878,7 @@ service cloud.firestore {
         "inspectionNoticeDeliveries", "inspectionNotices", "inspectionPayments", "inspectionReinspections",
         "inspectionReportRuns", "inspectionSavedReports", "inspectionScheduledReports", "inspectionSettings",
         "inspectionTemplateVersions", "inspectionTemplates", "inspectionTypes", "inspectionWebhooks",
-        "inspectionWorkflows", "inspections", "integrations", "lists",
+        "inspectionWorkflows", "inspections", "integrationStatus", "integrations", "lists",
         "localAmendments", "notifications", "occupancies", "people",
         "preplanBuildings", "preplanDiagrams", "preplanDropdownLibraries", "preplanDropdownOptions",
         "preplanFiles", "preplanQrTokens", "preplanRevisions", "preplanSymbolLibraries",
@@ -2133,6 +2145,11 @@ service cloud.firestore {
       }
       match /integrations/{integrationId} {
         allow read, write: if false;
+      }
+      // Status of server-held integrations (state NEMSIS submission), without secrets or endpoints. Server writes.
+      match /integrationStatus/{integrationId} {
+        allow read: if canAccessDepartment(departmentId);
+        allow write: if false;
       }
       // Academy Integration Hub — callable / Admin SDK only (no client writes).
       match /academyIntegrations/{connectionId} {

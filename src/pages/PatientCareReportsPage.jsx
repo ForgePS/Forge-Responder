@@ -20,7 +20,8 @@ import PcrEditor from "../components/pcr/PcrEditor.jsx";
 import PcrFormSettings from "../components/pcr/PcrFormSettings.jsx";
 import { PcrStartDialog } from "../components/pcr/PcrCadDialogs.jsx";
 import PcrAnalytics from "../components/pcr/PcrAnalytics.jsx";
-import { qaStatus, reportStatus } from "../lib/pcr/pcrLifecycle.js";
+import { qaStatus, reportStatus, submissionStatus } from "../lib/pcr/pcrLifecycle.js";
+import { watchStateConnection } from "../lib/nemsisStateService.js";
 import { formatWhen, friendlyError, needsReview } from "../components/pcr/PcrReview.jsx";
 import {
   createPcr, getPcr, listPcrs, loadCadRecords, loadEmsSettings, loadPcrForm, rmsPcrNumber, saveEmsSettings, savePcrForm,
@@ -69,9 +70,18 @@ const GROUPS = [
   { id: "qa", label: "Awaiting QA", supervisors: true },
   { id: "returned", label: "Returned" },
   { id: "posted", label: "Posted" },
+  { id: "state", label: "State: needs action", stateOnly: true },
+  { id: "stateAccepted", label: "State: accepted today", stateOnly: true },
 ];
-function inGroup(report, group) {
+// State submission states someone has to act on (or that are late).
+const STATE_ACTION = new Set(["rejected", "partially-accepted", "needs-attention", "overdue", "retrying", "not-submitted"]);
+function inGroup(report, group, stateConnection = null) {
   if (group === "all") return true;
+  if (group === "state") return report.status === "posted" && STATE_ACTION.has(submissionStatus(report, stateConnection).id);
+  if (group === "stateAccepted") {
+    const s = report.stateSubmission || {};
+    return ["accepted", "accepted-with-warnings"].includes(s.status) && String(s.lastAt || "").slice(0, 10) === new Date().toISOString().slice(0, 10);
+  }
   if (group === "review") return needsReview(report);
   if (group === "posted") return report.status === "posted" && !needsReview(report);
   if (group === "overdue") return reportStatus(report).id === "overdue";
@@ -105,6 +115,9 @@ export default function PatientCareReportsPage({
   const [starting, setStarting] = useState(false);
   const [startBusy, setStartBusy] = useState(false);
   const [cad, setCad] = useState({ records: [], loading: false, start: [] });
+  const [stateConnection, setStateConnection] = useState(null);
+  useEffect(() => watchStateConnection(departmentId, setStateConnection), [departmentId]);
+  const stateOn = Boolean(stateConnection?.configured);
 
   const say = (text) => { setMessage(text); setError(""); };
   const fail = (text) => { setError(text); setMessage(""); };
@@ -171,11 +184,11 @@ export default function PatientCareReportsPage({
 
   const needle = `${query} ${search}`.trim().toLowerCase();
   const visible = summaries
-    .filter(({ report }) => inGroup(report, group))
+    .filter(({ report }) => inGroup(report, group, stateConnection))
     .filter(({ report, summary }) => !needle || [report.number, report.unit, report.incidentNumber, summary.patient, summary.complaint, report.cad?.description]
       .join(" ").toLowerCase().includes(needle));
-  const groups = GROUPS.filter((g) => !g.supervisors || canViewAll || canReview);
-  const counts = Object.fromEntries(GROUPS.map((g) => [g.id, reports.filter((r) => inGroup(r, g.id)).length]));
+  const groups = GROUPS.filter((g) => (!g.supervisors || canViewAll || canReview) && (!g.stateOnly || stateOn));
+  const counts = Object.fromEntries(GROUPS.map((g) => [g.id, reports.filter((r) => inGroup(r, g.id, stateConnection)).length]));
   const missingAgency = missingEmsSettings(settings);
 
   const open = async (id) => {
@@ -393,6 +406,10 @@ export default function PatientCareReportsPage({
                     <span className="nr-report-side">
                       {report.aiNarrative?.generated && !report.aiNarrative?.reviewedAt ? <span className="nr-pill nr-pill-warn nr-hide-sm"><Sparkles size={11} /> AI draft to review</span> : null}
                       {qaStatus(report).id !== "none" ? <span className={`nr-status nr-status-${TONES[qaStatus(report).tone]} nr-hide-sm`}>{qaStatus(report).label}</span> : null}
+                      {stateOn && report.status === "posted" ? (() => {
+                        const sub = submissionStatus(report, stateConnection);
+                        return <span className={`nr-status nr-status-${TONES[sub.tone] || "draft"} nr-hide-sm`} title={sub.detail}>{sub.label}</span>;
+                      })() : null}
                       <span className={`nr-status nr-status-${status.tone}`}>{status.label}</span>
                       <ProgressRing percent={percent} size={38} stroke={4} />
                       <ChevronRight size={18} className="nr-chevron" />

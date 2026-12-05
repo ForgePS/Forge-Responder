@@ -1037,6 +1037,27 @@ const pcrCheck = require("./lib/nemsis/pcrCheck");
 const nemsisCore = require("./lib/nemsis/generated/nemsisCore.cjs");
 const { memberPermissions } = require("./lib/access");
 
+const nemsisStateProfiles = require("./lib/nemsisStateProfiles");
+const nemsisStateStore = require("./lib/nemsisStateStore");
+const nemsisStateWorker = require("./lib/nemsisStateWorker");
+
+/**
+ * The department's state NEMSIS connection and its state's active Schematron, so the check on post matches what
+ * the state will run (NEMSIS requires state Schematron to be loaded at runtime). Without a connection, or if the
+ * profile can't be loaded, the national rules alone apply (logged, never silently claimed as a state check).
+ */
+async function stateCheckContext(db, departmentId) {
+  try {
+    const connection = await nemsisStateStore.loadConnection(db, departmentId);
+    if (!connection?.stateCode) return { connection: null, extraSchematron: [] };
+    const profile = await nemsisStateProfiles.loadActiveProfile(db, admin.storage().bucket(), connection.stateCode);
+    return { connection, extraSchematron: nemsisStateProfiles.extraSchematronFrom(profile, "EMSDataSet") };
+  } catch (error) {
+    console.error("state profile unavailable", departmentId, error?.code || error?.name || "");
+    return { connection: null, extraSchematron: [] };
+  }
+}
+
 exports.checkPcr = onCall({ memory: "1GiB", timeoutSeconds: 120 }, async (request) => {
   const db = admin.firestore();
   const departmentId = String(request.data?.departmentId || "").trim();
@@ -1071,7 +1092,8 @@ exports.checkPcr = onCall({ memory: "1GiB", timeoutSeconds: 120 }, async (reques
 
   let result;
   try {
-    result = await pcrCheck.runPcrCheck({ pcr, settings: settingsSnap.data() || {} });
+    const state = await stateCheckContext(db, departmentId);
+    result = await pcrCheck.runPcrCheck({ pcr, settings: settingsSnap.data() || {}, extraSchematron: state.extraSchematron });
   } catch (error) {
     console.error("checkPcr failed", error?.code || "", departmentId, pcrId);
     throw new HttpsError("internal", "The NEMSIS check couldn't run. Try again.");
@@ -1134,15 +1156,21 @@ exports.checkPcrOnPost = onDocumentWritten(
     }
     try {
       const settingsSnap = await db.doc(`departments/${departmentId}/settings/ems`).get();
-      const result = await pcrCheck.runPcrCheck({ pcr: after, settings: settingsSnap.data() || {} });
-      const stamp = pcrCheck.checkStamp(result, { at: new Date().toISOString(), trigger: "post", postedAt: after.postedAt || "" });
-      // Only if it is still the same posting (an unlock in between makes this result stale).
+      const state = await stateCheckContext(db, departmentId);
+      const result = await pcrCheck.runPcrCheck({ pcr: after, settings: settingsSnap.data() || {}, extraSchematron: state.extraSchematron });
+      const stamp = {
+        ...pcrCheck.checkStamp(result, { at: new Date().toISOString(), trigger: "post", postedAt: after.postedAt || "" }),
+        stateRules: state.extraSchematron.length,
+      };
+      // Only if it is still the same posting (an unlock in between makes this result stale). A checked report on an
+      // operational state connection is queued for the state in the same write.
       await db.runTransaction(async (tx) => {
         const ref = db.doc(`departments/${departmentId}/pcrs/${pcrId}`);
         const now = await tx.get(ref);
         const current = now.data() || {};
         if (current.status !== "posted" || (current.postedAt || "") !== (after.postedAt || "")) return;
-        tx.set(ref, { nemsisCheck: stamp }, { merge: true });
+        const queued = nemsisStateWorker.queuePatch({ ...current, nemsisCheck: stamp }, state.connection);
+        tx.set(ref, { nemsisCheck: stamp, ...(queued || {}) }, { merge: true });
       });
     } catch (error) {
       // No report contents in logs (PHI).
@@ -1151,6 +1179,39 @@ exports.checkPcrOnPost = onDocumentWritten(
     return null;
   },
 );
+
+// ---- State NEMSIS submission (functions/lib/nemsisState*.js). Profiles and connections are managed by FORGE staff;
+// departments see status and can send or check a posted report. Credentials live in Secret Manager.
+const nemsisStateCallables = require("./lib/nemsisStateCallables");
+const { getSecretStore } = require("./lib/secretStore");
+
+exports.nemsisStateAdmin = onCall({ memory: "1GiB", timeoutSeconds: 300 }, async (request) =>
+  nemsisStateCallables.handleAdmin(admin.firestore(), admin.storage().bucket(), request, { secrets: getSecretStore() }));
+
+exports.nemsisStatePcrAction = onCall({ memory: "1GiB", timeoutSeconds: 120 }, async (request) =>
+  nemsisStateCallables.handlePcrAction(admin.firestore(), admin.storage().bucket(), request, { secrets: getSecretStore() }));
+
+// Sends queued reports, polls reports the state is still processing, and sends the agency DEMDataSet.
+exports.nemsisStateWorker = onSchedule(
+  { schedule: "every 10 minutes", memory: "1GiB", timeoutSeconds: 540 },
+  async () => {
+    const results = await nemsisStateWorker.runWorker(admin.firestore(), admin.storage().bucket(), { secrets: getSecretStore() });
+    // Counts and ids only.
+    console.info("nemsis-state worker", JSON.stringify(results));
+  },
+);
+
+// The agency's DEMDataSet is sent again whenever its EMS settings change.
+exports.nemsisStateDemOnSettings = onDocumentWritten("departments/{departmentId}/settings/{docId}", async (event) => {
+  if (!["ems", "emsDem"].includes(event.params.docId)) return null;
+  const db = admin.firestore();
+  const connection = await nemsisStateStore.loadConnection(db, event.params.departmentId);
+  if (!connection?.operational || connection.demStatus?.status === "queued") return null;
+  await nemsisStateStore.updateConnection(db, event.params.departmentId, {
+    demStatus: { ...(connection.demStatus || {}), status: "queued", at: new Date().toISOString(), trigger: "settings-changed" },
+  });
+  return null;
+});
 
 // ---- AI narrative drafts for NERIS reports (Claude). Set the key with:
 // firebase functions:secrets:set ANTHROPIC_API_KEY

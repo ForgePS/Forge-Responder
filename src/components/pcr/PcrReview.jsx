@@ -14,6 +14,7 @@ import { FEEDBACK_KINDS, feedbackKind } from "../../lib/pcr/pcrQuality.js";
 import { HANDOFF_PRINT_ID, handoffHtml, handoffRecipientProblem, handoffRecipients, handoffSummary } from "../../lib/pcr/pcrHandoff.js";
 import { verifyPosted } from "../../lib/pcr/pcrLifecycle.js";
 import PcrQaPanel from "./PcrQaPanel.jsx";
+import PcrStateSubmissionPanel from "./PcrStateSubmissionPanel.jsx";
 
 /** Which of the three kinds of feedback an issue is: NEMSIS, department, or a suggestion. */
 export function KindTag({ kind }) {
@@ -49,7 +50,7 @@ function downloadText(filename, text, type) {
 export const needsReview = (report) => report.status === "posted" && report.nemsisCheck?.ok === false;
 
 export default function PcrReview({
-  schema, report, check, settings, departmentId, actor, uid, canUnlock, canExport, canReview = false,
+  schema, report, check, settings, departmentId, actor, uid, canUnlock, canExport, canReview = false, stateConnection = null,
   suggestions = [], dismissedCount = 0, onDismiss = null, onSaveFirst = null, onChange, onMessage, onError, onGoTo,
 }) {
   const [busy, setBusy] = useState("");
@@ -288,6 +289,17 @@ export default function PcrReview({
         ) : null}
         {serverCheck ? <ServerCheckResult result={serverCheck} /> : null}
       </section>
+
+      {posted ? (
+        <PcrStateSubmissionPanel
+          report={report}
+          departmentId={departmentId}
+          stateConnection={stateConnection}
+          canExport={canExport}
+          onMessage={onMessage}
+          onError={onError}
+        />
+      ) : null}
 
       <PcrQaPanel
         schema={schema}
