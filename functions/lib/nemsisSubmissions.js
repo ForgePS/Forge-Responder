@@ -6,8 +6,8 @@
  * `stateSubmission`, that src/lib/pcr/pcrLifecycle.js submissionStatus() turns into the badge:
  *
  *   stateSubmission: {
- *     status,          // queued | sending | pending | accepted | accepted-with-warnings | rejected | retrying |
- *                      // needs-attention | status-lost
+ *     status,          // queued | sending | pending | accepted | accepted-with-warnings | partially-accepted |
+ *                      // rejected | retrying | needs-attention | status-lost
  *     lastStatusCode,  // the state's last code, or null after a network failure
  *     lastStatusClass, // nemsisWsStatus.classifyStatus class, or "transport-error"
  *     lastAt,
@@ -31,6 +31,7 @@ const SUMMARY_STATUSES = Object.freeze([
   "pending",
   "accepted",
   "accepted-with-warnings",
+  "partially-accepted",
   "rejected",
   "retrying",
   "needs-attention",
@@ -121,28 +122,37 @@ function applyRecord(previous = {}, record) {
   const attempts = sending ? (sameVersion ? Number(prev.attempts) || 0 : 0) + 1 : Number(prev.attempts) || 0;
   const reached = record.statusClass !== "transport-error";
   const failures = reached ? 0 : (Number(prev.failures) || 0) + 1;
+  // The version this answer is about: the one sent now, or for a status check the one sent earlier. Never the
+  // report's current version, which may have been amended while the state was still processing the earlier one.
+  const versionHash = sending ? record.postedHash : prev.submittedHash || record.postedHash;
   const base = {
     lastStatusCode: record.statusCode,
     lastStatusClass: record.statusClass,
     lastAt: record.at,
-    submittedHash: sending ? record.postedHash : prev.submittedHash || record.postedHash,
+    submittedHash: versionHash,
     acceptedHash: prev.acceptedHash || "",
     attempts,
     failures,
     requestHandle: "",
     nextAttemptAt: "",
   };
-  const accepted = (status) => ({ ...base, status, acceptedHash: record.postedHash || base.submittedHash });
+  const accepted = (status) => ({ ...base, status, acceptedHash: versionHash });
   switch (record.statusClass) {
     case "accepted":
       return accepted("accepted");
     case "accepted-with-warnings":
       return accepted("accepted-with-warnings");
+    case "partial":
+      // Partly imported: the state is missing part of this version. Not accepted; someone has to review it.
+      return { ...base, status: "partially-accepted" };
     case "duplicate":
-      // The state already has this exact file. If it's the version FORGE sent before, that send got through.
-      return record.postedHash && (record.postedHash === prev.submittedHash || record.postedHash === prev.acceptedHash)
-        ? accepted(prev.status === "accepted-with-warnings" ? "accepted-with-warnings" : "accepted")
-        : { ...base, status: "rejected" };
+      // The state already has this exact file. If it's the version FORGE sent before, that send got through (as
+      // far as it got: a version the state only partly imported stays partly imported).
+      if (versionHash && versionHash === prev.acceptedHash) return accepted(prev.status === "accepted-with-warnings" ? "accepted-with-warnings" : "accepted");
+      if (versionHash && versionHash === prev.submittedHash) {
+        return prev.status === "partially-accepted" ? { ...base, status: "partially-accepted" } : accepted(prev.status === "accepted-with-warnings" ? "accepted-with-warnings" : "accepted");
+      }
+      return { ...base, status: "rejected" };
     case "pending":
       return { ...base, status: "pending", requestHandle: record.requestHandle };
     case "rejected":
