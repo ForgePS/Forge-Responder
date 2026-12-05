@@ -72,7 +72,7 @@ function prepareProfileVersion(input = {}, { now = new Date() } = {}) {
   const schemaVersion = String(input.schemaVersion || "3.5.1").trim();
   // The sender builds every file from the bundled NEMSIS 3.5.1 schema and checks it with the 3.5.1 Schematron. A 3.5.0
   // state would need its own schema and check path (EPCR_STATUS.md row 3–4), so it is refused until then.
-  if (schemaVersion !== "3.5.1") throw new StateProfileError("FORGE sends NEMSIS 3.5.1 only. States that take 3.5.0 aren't supported yet.");
+  assertSupportedSchemaVersion(schemaVersion);
   const endpoints = {
     onboarding: normalizeEndpoint(input.endpoints?.onboarding, "The onboarding (test) address"),
     production: normalizeEndpoint(input.endpoints?.production, "The production address"),
@@ -169,6 +169,15 @@ async function saveProfileVersion(db, bucket, input, { uid = "", now = new Date(
 }
 
 /** Make a version the one used for checks and submissions, and publish its form configuration. */
+const SUPPORTED_SCHEMA_VERSION = "3.5.1";
+
+/** Profiles stored before the 3.5.1-only rule may say 3.5.0: refuse them wherever they'd be used. */
+function assertSupportedSchemaVersion(schemaVersion) {
+  if (String(schemaVersion || "") !== SUPPORTED_SCHEMA_VERSION) {
+    throw new StateProfileError("FORGE sends NEMSIS 3.5.1 only. States that take 3.5.0 aren't supported yet.", "unsupported-version");
+  }
+}
+
 async function activateProfileVersion(db, stateCode, versionId, { uid = "", now = new Date() } = {}) {
   const code = normalizeStateCode(stateCode);
   const stateRef = db.doc(`platformNemsisStates/${code}`);
@@ -178,6 +187,7 @@ async function activateProfileVersion(db, stateCode, versionId, { uid = "", now 
   if (!version.endpoints?.onboarding && !version.endpoints?.production) {
     throw new StateProfileError("Add the state's onboarding or production web service address before turning this version on.");
   }
+  assertSupportedSchemaVersion(version.schemaVersion);
   const at = now.toISOString();
   const stateSnap = await stateRef.get();
   const summary = version.stateDataSet?.summary || {};
@@ -260,6 +270,8 @@ function clearProfileCache() {
 }
 
 module.exports = {
+  SUPPORTED_SCHEMA_VERSION,
+  assertSupportedSchemaVersion,
   DEFAULT_DEADLINE_DAYS,
   StateProfileError,
   normalizeStateCode,

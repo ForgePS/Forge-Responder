@@ -13,7 +13,7 @@
  *     lastAt,
  *     requestHandle,   // while the state is still processing
  *     submittedHash,   // postedHash of the version last sent
- *     submittedTo,     // { stateCode, environment } it was sent to
+ *     submittedTo,     // { stateCode, environment, key } it was sent to (key: targetKey fingerprint)
  *     acceptedHash,    // postedHash of the version the state accepted
  *     attempts,        // sends of the current version
  *     failures,        // sends in a row that failed to reach the state
@@ -24,6 +24,7 @@
  * record only, never in logs or audit summaries.
  */
 
+const crypto = require("node:crypto");
 const { classifyStatus, retryDelayMs, ALERT_AFTER_FAILURES } = require("./nemsisWsStatus");
 
 const SUMMARY_STATUSES = Object.freeze([
@@ -75,6 +76,7 @@ function submissionRecord({
   attempt = 1,
   environment = "",
   stateCode = "",
+  targetKey = "",
   schemaVersion = "3.5.1",
   requestDataSchema = 61,
   trigger = "",
@@ -113,6 +115,7 @@ function submissionRecord({
     byUid: String(byUid || ""),
     environment: String(environment || ""),
     stateCode: String(stateCode || ""),
+    targetKey: String(targetKey || ""),
     schemaVersion: String(schemaVersion || ""),
     requestDataSchema: Number(requestDataSchema) || 61,
     postedHash: String(pcr.postedHash || ""),
@@ -130,30 +133,46 @@ function submissionRecord({
   };
 }
 
-/** The state and environment a record went to. */
+/**
+ * A short fingerprint of exactly where a connection sends: state, environment, web service address and the
+ * agency's organization. The address and organization stay out of the report (department members can read it);
+ * the fingerprint is enough to tell that they changed.
+ */
+function targetKey({ stateCode = "", environment = "", endpoint = "", organization = "" } = {}) {
+  return crypto.createHash("sha256").update([stateCode, environment, endpoint, organization].map(String).join("\n")).digest("hex").slice(0, 16);
+}
+
+/** The target a record went to. */
 function targetOf(record = {}) {
-  return { stateCode: String(record.stateCode || ""), environment: String(record.environment || "") };
+  return { stateCode: String(record.stateCode || ""), environment: String(record.environment || ""), key: String(record.targetKey || "") };
 }
 
 /**
- * Has the department pointed its connection somewhere else since this summary's version was sent? Then the
- * state's request handle, and the version itself, belong to the old target: polling the new one with that handle,
- * or resending on its own, could send the report to the wrong state.
+ * Has the department pointed its connection somewhere else since this summary's version was sent (another state,
+ * environment, address or organization)? Then the state's request handle, and the version itself, belong to the
+ * old target: polling the new one with that handle, or resending on its own, could send the report to the wrong
+ * place.
+ * @param {object} summary the report's stateSubmission
+ * @param {{ stateCode, environment, key }} target where the connection sends now (nemsisStateStore.connectionClient)
  */
-function targetChanged(summary = {}, connection = {}) {
+function targetChanged(summary = {}, target = {}) {
   const to = summary?.submittedTo;
   if (!to || (!to.stateCode && !to.environment)) return false;
-  return to.stateCode !== String(connection?.stateCode || "") || to.environment !== String(connection?.environment || "");
+  if (to.stateCode !== String(target?.stateCode || "") || to.environment !== String(target?.environment || "")) return true;
+  return Boolean(to.key && target?.key && to.key !== target.key);
 }
 
 /** The summary for a report held back because the connection's target changed. */
-function targetChangedSummary(previous = {}, connection = {}, { now = new Date() } = {}) {
+function targetChangedSummary(previous = {}, target = {}, { now = new Date() } = {}) {
   const to = previous.submittedTo || {};
+  const sameStateAndEnv = to.stateCode === target.stateCode && to.environment === target.environment;
   return {
     ...previous,
     status: "needs-attention",
     attentionReason: "target-changed",
-    attentionDetail: `This version was sent to state ${to.stateCode} (${to.environment}); the connection now points to state ${connection.stateCode || ""} (${connection.environment || ""}). It won't be checked or resent on its own.`,
+    attentionDetail: sameStateAndEnv
+      ? `The state ${to.stateCode} (${to.environment}) connection's address or organization changed after this version was sent. It won't be checked or resent on its own.`
+      : `This version was sent to state ${to.stateCode} (${to.environment}); the connection now points to state ${target.stateCode || ""} (${target.environment || ""}). It won't be checked or resent on its own.`,
     requestHandle: "",
     nextAttemptAt: "",
     leaseUntil: "",
@@ -259,6 +278,7 @@ module.exports = {
   MAX_REPORT_CHARS,
   submissionRecord,
   applyRecord,
+  targetKey,
   targetOf,
   targetChanged,
   targetChangedSummary,
