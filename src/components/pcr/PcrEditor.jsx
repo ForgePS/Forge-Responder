@@ -21,6 +21,7 @@ import { PcrCadImportDialog } from "./PcrCadDialogs.jsx";
 import PcrVitalsTrend from "./PcrVitalsTrend.jsx";
 import PcrBillingFiles from "./PcrBillingFiles.jsx";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
+import PcrRefusalCard from "./PcrRefusalCard.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import { documentationSuggestions, openSuggestions } from "../../lib/pcr/pcrQuality.js";
 import { qaStatus, reportStatus, submissionStatus } from "../../lib/pcr/pcrLifecycle.js";
@@ -83,6 +84,7 @@ export default function PcrEditor({
   const setPcr = useCallback((fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) })), [update]);
   const setSignatureNotes = useCallback((fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) })), [update]);
   const setWorkersComp = useCallback((fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) })), [update]);
+  const setRefusal = useCallback((fn) => update((current) => ({ refusal: fn(current.refusal || {}) })), [update]);
 
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -96,7 +98,7 @@ export default function PcrEditor({
     const mine = reportRef.current;
     setSave((s) => ({ ...s, state: "saving" }));
     // Posting re-checks the merged chart, which can include changes saved elsewhere since this screen checked it.
-    const postGate = post ? (record) => postIssues(schema, form, record.nemsis || {}, record.aiNarrative).blocking : undefined;
+    const postGate = post ? (record) => postIssues(schema, form, record.nemsis || {}, record.aiNarrative, record).blocking : undefined;
     const run = savePcr(departmentId, { base: baseRef.current, mine, mergePaths, actor, post, keepMine, postGate });
     saving.current = run;
     try {
@@ -164,10 +166,13 @@ export default function PcrEditor({
 
   // ---- checks -------------------------------------------------------------------------------------------------
   const deferredNemsis = useDeferredValue(report.nemsis || {});
-  const check = useMemo(() => postIssues(schema, form, deferredNemsis, report.aiNarrative), [schema, deferredNemsis, form, report.aiNarrative]);
+  const check = useMemo(
+    () => postIssues(schema, form, deferredNemsis, report.aiNarrative, { signatureNotes: report.signatureNotes, refusal: report.refusal }),
+    [schema, deferredNemsis, form, report.aiNarrative, report.signatureNotes, report.refusal],
+  );
   const allSuggestions = useMemo(
-    () => documentationSuggestions(schema, deferredNemsis, { ...(form.vitalRanges ? { ranges: form.vitalRanges } : {}), signatureNotes: report.signatureNotes, workersComp: report.workersComp }),
-    [schema, deferredNemsis, form.vitalRanges, report.signatureNotes, report.workersComp],
+    () => documentationSuggestions(schema, deferredNemsis, { ...(form.vitalRanges ? { ranges: form.vitalRanges } : {}), signatureNotes: report.signatureNotes, workersComp: report.workersComp, refusal: report.refusal }),
+    [schema, deferredNemsis, form.vitalRanges, report.signatureNotes, report.workersComp, report.refusal],
   );
   const suggestions = useMemo(() => openSuggestions(allSuggestions, report.qualityDismissed), [allSuggestions, report.qualityDismissed]);
   const dismissSuggestion = (id) => update((current) => ({ qualityDismissed: [...new Set([...(current.qualityDismissed || []), id])] }));
@@ -373,11 +378,12 @@ export default function PcrEditor({
           ) : (
             <>
               {step.id === "vitals" ? <PcrVitalsTrend schema={schema} pcr={report.nemsis || {}} /> : null}
-              {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} /> : null}
+              {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} required={form.requiredSignatures} /> : null}
               {stepSections.map((section) => (
               <Fragment key={section.id}>
                 {section.id === "payment" ? <PcrWorkersComp ctx={ctx} notes={report.workersComp} setNotes={setWorkersComp} /> : null}
                 <PcrSectionCard section={section} layout={layouts[section.id]} ctx={ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
+                {section.id === "disposition" ? <PcrRefusalCard ctx={ctx} report={report} setRefusal={setRefusal} setNotes={setSignatureNotes} form={form} /> : null}
                 {section.id === "payment" ? (
                   <PcrBillingFiles departmentId={departmentId} report={report} editable={editable} online={online} actor={actor} onMessage={onMessage} onError={onError} />
                 ) : null}

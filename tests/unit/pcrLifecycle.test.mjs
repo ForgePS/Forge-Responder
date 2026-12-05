@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { loadNemsisSchema, ROOT } from "./helpers/nemsisSchema.mjs";
-import { addGroupRow, getValue, setLeaf } from "../../src/lib/nemsis/pcrModel.js";
+import { addGroupRow, getValue, sectionForPath, setLeaf } from "../../src/lib/nemsis/pcrModel.js";
 import {
   ageBand, documentationSuggestions, feedbackKind, openSuggestions, vitalFlags, vitalTrend,
 } from "../../src/lib/pcr/pcrQuality.js";
@@ -24,11 +24,13 @@ const SIGNATURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAA
 const VITALS = "eVitals.VitalGroup";
 const codes = (s) => s.map((x) => x.code);
 
+const signAll = (pcr) => ["patient", "facility", "crew"].reduce((next, role) => signRole(schema, next, role, { dataUrl: SIGNATURE }), pcr);
+
 test("a complete chest pain report has no suggestions", () => {
-  const signed = signRole(schema, signRole(schema, fixture.data, "patient", { dataUrl: SIGNATURE }), "facility", { dataUrl: SIGNATURE });
+  const signed = signAll(fixture.data);
   assert.deepEqual(documentationSuggestions(schema, signed), []);
-  // Without them, both are suggested (and only those).
-  assert.deepEqual(documentationSuggestions(schema, fixture.data).map((s) => s.code), ["transport-no-patient-signature", "transport-no-facility-signature"]);
+  // Without them, the patient, facility and crew signatures are suggested (and only those).
+  assert.deepEqual(documentationSuggestions(schema, fixture.data).map((s) => s.code), ["transport-no-patient-signature", "transport-no-facility-signature", "no-crew-signature"]);
 });
 
 test("suggestions point at what's missing, and never block", () => {
@@ -58,14 +60,17 @@ test("one vital set for a transported patient, and times out of order", () => {
 test("refusal without a signature, and no transport with a destination", () => {
   let pcr = setLeaf(schema, fixture.data, "eDisposition.30", "4230009");
   const s = documentationSuggestions(schema, pcr);
-  assert.ok(codes(s).includes("refusal-no-signature"));
+  for (const code of ["refusal-no-patient-signature", "refusal-no-witness-signature", "refusal-no-reason", "refusal-capacity-unanswered", "refusal-risks-not-attested"]) {
+    assert.ok(codes(s).includes(code), code);
+  }
   assert.ok(codes(s).includes("no-transport-destination"));
+  assert.ok(s.filter((x) => x.code.startsWith("refusal-")).every((x) => sectionForPath(x.path) === "disposition"), "refusal suggestions open the disposition");
   pcr = setLeaf(schema, pcr, "eDisposition.30", "4230013");
-  assert.ok(!codes(documentationSuggestions(schema, pcr)).includes("refusal-no-signature"));
+  assert.ok(!codes(documentationSuggestions(schema, pcr)).some((c) => c.startsWith("refusal-")));
 });
 
 test("dismissed suggestions stay hidden; feedback kinds stay apart", () => {
-  const signed = signRole(schema, signRole(schema, fixture.data, "patient", { dataUrl: SIGNATURE }), "facility", { dataUrl: SIGNATURE });
+  const signed = signAll(fixture.data);
   const pcr = setLeaf(schema, signed, "eNarrative.01", "");
   const s = documentationSuggestions(schema, pcr);
   assert.deepEqual(codes(s), ["no-narrative"]);

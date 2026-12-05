@@ -13,7 +13,8 @@
  * outside what is physiologically possible are flagged as a likely typo.
  */
 import { workersCompGaps } from "./pcrWorkersComp.js";
-import { roleRowIndex, signatureGaps } from "./pcrSignatures.js";
+import { rolePath, signatureContext, signatureGaps } from "./pcrSignatures.js";
+import { refusalGaps } from "./pcrRefusal.js";
 import { fieldPath, getLeaf, groupRows } from "../nemsis/pcrModel.js";
 import { CODE_NAMES } from "../nemsis/pcrNarrativeFacts.js";
 import { readLeaf } from "../nemsis/schema.js";
@@ -27,14 +28,11 @@ export const FEEDBACK_KINDS = Object.freeze({
 const VITALS = "eVitals.VitalGroup";
 const MEDS = "eMedications.MedicationGroup";
 const PROCS = "eProcedures.ProcedureGroup";
-const SIGNATURES = "eOther.SignatureGroup";
 
 // NEMSIS 3.5.1 codes (eDisposition.27 / .28 / .30, eArrest.01), from the official enumerations.
 const CONTACT_MADE = "4227001";
 const TRANSPORT_BY_THIS_UNIT = new Set(["4230001", "4230003"]);
 const NO_TRANSPORT = new Set(["4230009", "4230013"]);
-const REFUSED = new Set(["4228003", "4228007"]);
-const REFUSED_TRANSPORT = "4230009";
 const ARREST_NO = "3001001";
 
 const value = (schema, pcr, el, at) => {
@@ -161,7 +159,8 @@ function suggestion(code, message, { schema, el, at, key = "" }) {
 /**
  * Documentation suggestions for a report. `options.ranges` overrides the vital reference ranges;
  * `options.signatureNotes` is the report's unable-to-sign documentation (report.signatureNotes); `options.workersComp`
- * is report.workersComp (which insurance row is the workers' comp carrier).
+ * is report.workersComp (which insurance row is the workers' comp carrier); `options.refusal` is report.refusal (the
+ * refusal checklist, pcrRefusal.js).
  * @returns {Array<{id, kind: "suggestion", code, message, element, path, blocking: false}>}
  */
 export function documentationSuggestions(schema, pcr, options = {}) {
@@ -232,15 +231,14 @@ export function documentationSuggestions(schema, pcr, options = {}) {
     out.push(suggestion("transport-no-arrival", "Transported, but the time the patient arrived at the destination is blank.", { ...ctx, el: "eTimes.11" }));
   }
 
-  // Refusals
-  if ((transport === REFUSED_TRANSPORT || REFUSED.has(careDisposition)) && !groupRows(schema, nemsis, SIGNATURES).length) {
-    out.push(suggestion("refusal-no-signature", "A refusal is charted but no signature is recorded. Follow your department's refusal policy (patient or witness signature, or the reason one wasn't obtained).", { ...ctx, el: "eOther.12", at: { [SIGNATURES]: 0 } }));
+  // Refusals: reason, capacity checklist, risks explained (src/lib/pcr/pcrRefusal.js)
+  for (const gap of refusalGaps(schema, nemsis, options.refusal)) {
+    out.push(suggestion(gap.code, gap.message, { ...ctx, el: gap.el }));
   }
 
-  // Patient and receiving facility signatures (src/lib/pcr/pcrSignatures.js)
-  for (const gap of signatureGaps(schema, nemsis, { notes: options.signatureNotes, transported })) {
-    const index = roleRowIndex(schema, nemsis, gap.role);
-    out.push(suggestion(gap.code, gap.message, { ...ctx, el: "eOther.15", at: { [SIGNATURES]: Math.max(index, 0) }, key: gap.role }));
+  // Signatures the report needs: patient, facility, crew, driver, witness, refusal (src/lib/pcr/pcrSignatures.js)
+  for (const gap of signatureGaps(schema, nemsis, { notes: options.signatureNotes, context: signatureContext(schema, nemsis) })) {
+    out.push({ ...suggestion(gap.code, gap.message, { ...ctx, key: gap.role }), element: "eOther.15", path: rolePath(schema, nemsis, gap.role) });
   }
 
   // Work-related injury: the employer and workers' comp carrier for billing (src/lib/pcr/pcrWorkersComp.js)

@@ -17,7 +17,7 @@ export const PCR_COLLECTION = "pcrs";
 /** Fields merged one by one when the server copy changed too. NEMSIS sections merge as a whole. */
 export function pcrMergePaths(schema) {
   const sections = schema.node("EMSDataSet", "PatientCareReport").ch.map((c) => `nemsis.${c.n}`);
-  return ["status", "crewUids", "incidentNumber", "unit", "signatureNotes", "workersComp", ...sections];
+  return ["status", "crewUids", "incidentNumber", "unit", "signatureNotes", "workersComp", "refusal", ...sections];
 }
 
 /** Number for a report started on a device: never clashes with another device or the RMS. */
@@ -74,6 +74,7 @@ export function pcrBase(doc) {
     unit: doc.unit ?? "",
     signatureNotes: doc.signatureNotes ?? {},
     workersComp: doc.workersComp ?? {},
+    refusal: doc.refusal ?? {},
     nemsis: doc.nemsis ?? {},
     updatedAt: doc.updatedAt ?? "",
   };
@@ -91,6 +92,7 @@ export function pcrDeviceData(doc) {
     unit: doc.unit ?? "",
     signatureNotes: doc.signatureNotes ?? {},
     workersComp: doc.workersComp ?? {},
+    refusal: doc.refusal ?? {},
     nemsis: doc.nemsis ?? {},
   };
 }

@@ -4,6 +4,8 @@
  */
 import { PCR_SECTIONS, pcrSummary, sectionReadout } from "./pcrModel.js";
 import { workersCompNoteRows } from "../pcr/pcrWorkersComp.js";
+import { SIGNATURE_ROLES, SIGNATURE_ROLE_IDS } from "../pcr/pcrSignatures.js";
+import { refusalNoteRows } from "../pcr/pcrRefusal.js";
 
 const escapeHtml = (value) => String(value ?? "")
   .replace(/&/g, "&amp;")
@@ -31,13 +33,17 @@ function itemsHtml(items, when) {
 }
 
 // Why a signature couldn't be obtained (report.signatureNotes, see src/lib/pcr/pcrSignatures.js).
-const SIGNATURE_NOTE_LABELS = { patient: "Patient signature", facility: "Receiving facility signature" };
-
 function signatureNotesHtml(notes) {
-  const rows = Object.entries(SIGNATURE_NOTE_LABELS)
-    .filter(([id]) => String(notes?.[id] ?? "").trim())
-    .map(([id, label]) => `<div class="f"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(notes[id])}</dd></div>`);
+  const rows = SIGNATURE_ROLE_IDS
+    .filter((id) => String(notes?.[id] ?? "").trim())
+    .map((id) => `<div class="f"><dt>${escapeHtml(SIGNATURE_ROLES[id].label)}</dt><dd>${escapeHtml(notes[id])}</dd></div>`);
   return rows.length ? `<section><h2>Signature documentation</h2><dl>${rows.join("")}</dl></section>` : "";
+}
+
+// The refusal checklist NEMSIS doesn't have (report.refusal, see src/lib/pcr/pcrRefusal.js).
+function refusalHtml(refusal) {
+  const rows = refusalNoteRows(refusal).map(({ label, value }) => `<div class="f"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`);
+  return rows.length ? `<section><h2>Refusal: capacity and risks explained</h2><dl>${rows.join("")}</dl></section>` : "";
 }
 
 // Workers' comp details NEMSIS doesn't have (report.workersComp, see src/lib/pcr/pcrWorkersComp.js).
@@ -97,6 +103,7 @@ export function pcrPrintHtml(schema, pcr, options = {}) {
 <div class="facts">${facts.map(([k, v]) => `<span${k === "Status" && pcr?.status !== "posted" ? ' class="draft"' : ""}><b>${escapeHtml(k)}:</b> ${escapeHtml(v)}</span>`).join("")}</div>
 ${sections.map(({ section, items }) => `<section><h2>${escapeHtml(section.label)}</h2><dl>${itemsHtml(items, when)}</dl></section>`).join("\n")}
 ${workersCompHtml(pcr?.workersComp)}
+${refusalHtml(pcr?.refusal)}
 ${signatureNotesHtml(pcr?.signatureNotes)}
 ${sections.length ? "" : "<p>Nothing has been charted on this report.</p>"}
 <footer>${footer}</footer>
