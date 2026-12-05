@@ -1244,6 +1244,27 @@ describe("patient care reports (PHI)", () => {
     await assertFails(deleteDoc(doc(adminA().firestore(), attempt)));
   });
 
+  it("state NEMSIS profiles, connections and secrets stay on the server; members see only the status", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "platformNemsisStates/28"), { stateCode: "28", activeVersionId: "v1" });
+      await setDoc(doc(db, "platformNemsisStates/28/versions/v1"), { endpoints: { onboarding: "https://x" } });
+      await setDoc(doc(db, `platformNemsisConnections/${A}`), { operational: true });
+      await setDoc(doc(db, "nemsisStateConfigs/28"), { requiredElements: ["eRecord.01"] });
+      await setDoc(doc(db, `departments/${A}/integrations/nemsisState`), { secretName: "nemsis-state-a", organization: "ORG" });
+      await setDoc(doc(db, `departments/${A}/integrationStatus/nemsisState`), { configured: true, operational: true });
+    });
+    for (const path of ["platformNemsisStates/28", "platformNemsisStates/28/versions/v1", `platformNemsisConnections/${A}`, `departments/${A}/integrations/nemsisState`]) {
+      await assertFails(getDoc(doc(adminA().firestore(), path)), path);
+      await assertFails(setDoc(doc(adminA().firestore(), path), { changed: true }), path);
+    }
+    await assertSucceeds(getDoc(doc(memberA().firestore(), `departments/${A}/integrationStatus/nemsisState`)));
+    await assertFails(getDoc(doc(memberB().firestore(), `departments/${A}/integrationStatus/nemsisState`)));
+    await assertFails(setDoc(doc(adminA().firestore(), `departments/${A}/integrationStatus/nemsisState`), { operational: false }));
+    await assertSucceeds(getDoc(doc(memberB().firestore(), "nemsisStateConfigs/28")));
+    await assertFails(setDoc(doc(adminA().firestore(), "nemsisStateConfigs/28"), { requiredElements: [] }));
+  });
+
   it("EMS agency settings (settings/ems) are changed by admins only", async () => {
     const settings = { stateAgencyId: "351-T0001", agencyNumber: "T0001", agencyName: "Test EMS", state: "37" };
     await seed({ grants: { "editor-a": { viewAllPcrs: true, unlockPcrs: true, exportPcrs: true } } });

@@ -34,6 +34,7 @@ import { postIssues, rebaseEdits } from "../../lib/pcr/pcrEditing.js";
 import { customizeLayout, visibleSections, withDepartmentIssues } from "../../lib/pcr/pcrForm.js";
 import { applyCadChanges, cadLink, cadRefresh } from "../../lib/pcr/pcrCad.js";
 import { requestPcrNarrative, savePcr } from "../../lib/pcrService.js";
+import { watchStateConnection } from "../../lib/nemsisStateService.js";
 
 export const STEPS = [
   { id: "call", label: "Incident", description: "Dispatch, response, crew, times and scene", icon: Radio, sections: ["dispatch", "response", "crew", "times", "scene"] },
@@ -61,9 +62,13 @@ export default function PcrEditor({
   const [save, setSave] = useState({ state: "saved", at: initial.updatedAt || "" });
   const [stepId, setStepId] = useState(initial.status === "posted" ? "review" : "call");
   const [cadOpen, setCadOpen] = useState(false);
+  const [stateConnection, setStateConnection] = useState(null);
   const revision = useRef(0);
   const savedRevision = useRef(0);
   const saving = useRef(null);
+
+  // The department's state NEMSIS connection status (no secrets), for the submission badge.
+  useEffect(() => watchStateConnection(departmentId, setStateConnection), [departmentId]);
 
   const mergePaths = useMemo(() => [...pcrMergePaths(schema), "cad", "aiNarrative", "qualityDismissed"], [schema]);
   const posted = report.status === "posted";
@@ -275,7 +280,7 @@ export default function PcrEditor({
           </p>
         </div>
         <div className="nr-editor-status">
-          <StatusChips report={report} check={check} online={online} />
+          <StatusChips report={report} check={check} online={online} stateConnection={stateConnection} />
           <SaveState save={save} readOnly={readOnly} onRetry={() => doSave()} />
           {!readOnly ? (
             <button type="button" className={`nr-btn ${check.ok ? "nr-btn-primary" : "nr-btn-soft"}`} onClick={post} disabled={save.state === "saving" || save.state === "conflict"} title={check.ok ? "Post the report" : "Go to the first thing left to do"}>
@@ -423,6 +428,7 @@ export default function PcrEditor({
               canUnlock={canUnlock}
               canExport={canExport}
               canReview={canReview}
+              stateConnection={stateConnection}
               uid={uid}
               suggestions={suggestions}
               onSaveFirst={() => doSave()}
@@ -508,10 +514,10 @@ export default function PcrEditor({
 }
 
 /** Report, QA and submission status, kept apart (src/lib/pcr/pcrLifecycle.js), plus online/offline. */
-function StatusChips({ report, check, online }) {
+function StatusChips({ report, check, online, stateConnection }) {
   const r = reportStatus(report);
   const qa = qaStatus(report);
-  const sub = submissionStatus(report);
+  const sub = submissionStatus(report, stateConnection);
   const tone = (t) => (t === "good" ? "nr-status-done" : t === "bad" ? "nr-status-returned" : t === "warn" ? "nr-status-review" : "nr-status-draft");
   return (
     <span className="pcr-status-chips">
