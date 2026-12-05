@@ -64,27 +64,27 @@ function claimable(report, now) {
  * department pointed the connection at another state or environment? Those wait for an administrator.
  * A version that's simply queued goes to whatever the connection points to now.
  */
-function heldByTargetChange(report, connection) {
+function heldByTargetChange(report, target) {
   const s = report?.stateSubmission || {};
   if (!s.status || s.status === "queued") return false;
   if (s.status !== "pending" && s.submittedHash !== report.postedHash) return false;
-  return subs.targetChanged(s, connection);
+  return subs.targetChanged(s, target);
 }
 
 /** Mark a report held after a target change (if it still is). Returns the summary, or null. */
-async function holdForTarget(db, departmentId, pcrId, connection, { now = new Date() } = {}) {
+async function holdForTarget(db, departmentId, pcrId, target, { now = new Date() } = {}) {
   const ref = pcrRef(db, departmentId, pcrId);
   const summary = await db.runTransaction(async (tx) => {
     const report = (await tx.get(ref)).data();
-    if (!report || !heldByTargetChange(report, connection)) return null;
+    if (!report || !heldByTargetChange(report, target)) return null;
     const s = report.stateSubmission || {};
     if (s.status === "sending" && s.leaseUntil && Date.parse(s.leaseUntil) > now.getTime()) return null;
-    const next = subs.targetChangedSummary(s, connection, { now });
+    const next = subs.targetChangedSummary(s, target, { now });
     tx.set(ref, { stateSubmission: next }, { merge: true });
     return next;
   });
   if (summary) {
-    await audit(db, departmentId, "pcr.state-held", pcrId, `Not checked or resent: sent to state ${summary.submittedTo?.stateCode} (${summary.submittedTo?.environment}), connection now ${connection.stateCode} (${connection.environment})`);
+    await audit(db, departmentId, "pcr.state-held", pcrId, `Not checked or resent: sent to state ${summary.submittedTo?.stateCode} (${summary.submittedTo?.environment}); the connection's target has changed since (now ${target.stateCode} ${target.environment})`);
   }
   return summary;
 }
@@ -154,7 +154,7 @@ async function sendClaimed(db, departmentId, pcrId, report, ctx, { now = new Dat
     error,
     attempt,
     environment: ctx.connection.environment,
-    stateCode: ctx.connection.stateCode,
+    stateCode: ctx.connection.stateCode, targetKey: ctx.target?.key,
     schemaVersion: ctx.profile.version.schemaVersion,
     requestDataSchema: 61,
     trigger,
@@ -173,7 +173,7 @@ async function pollReport(db, departmentId, pcrId, ctx, { now = new Date(), trig
   const previous = report?.stateSubmission || {};
   if (previous.status !== "pending" || !previous.requestHandle) return null;
   // The handle belongs to the state and environment the report went to. Never ask another endpoint about it.
-  if (heldByTargetChange(report, ctx.connection)) return (await holdForTarget(db, departmentId, pcrId, ctx.connection, { now })) || previous;
+  if (heldByTargetChange(report, ctx.target)) return (await holdForTarget(db, departmentId, pcrId, ctx.target, { now })) || previous;
   let result = null;
   let error = null;
   try {
@@ -192,7 +192,7 @@ async function pollReport(db, departmentId, pcrId, ctx, { now = new Date(), trig
     error,
     attempt: Number(previous.attempts) || 1,
     environment: ctx.connection.environment,
-    stateCode: ctx.connection.stateCode,
+    stateCode: ctx.connection.stateCode, targetKey: ctx.target?.key,
     schemaVersion: ctx.profile.version.schemaVersion,
     requestHandle: previous.requestHandle,
     trigger,
@@ -270,7 +270,7 @@ async function sendDem(db, departmentId, ctx, { now = new Date(), trigger = "wor
   const attempt = (Number(prev.attempts) || 0) + 1;
   const record = subs.submissionRecord({
     operation: "SubmitData", pcr: {}, result, error, attempt, environment: ctx.connection.environment,
-    stateCode: ctx.connection.stateCode, schemaVersion: ctx.profile.version.schemaVersion, requestDataSchema: 62, trigger, now,
+    stateCode: ctx.connection.stateCode, targetKey: ctx.target?.key, schemaVersion: ctx.profile.version.schemaVersion, requestDataSchema: 62, trigger, now,
   });
   return storeDem(db, departmentId, ctx, prev, record, attempt);
 }
@@ -285,7 +285,7 @@ async function pollDem(db, departmentId, ctx, { now = new Date() } = {}) {
   }
   const record = subs.submissionRecord({
     operation: "RetrieveStatus", pcr: {}, result, attempt: Number(prev.attempts) || 1, environment: ctx.connection.environment,
-    stateCode: ctx.connection.stateCode, schemaVersion: ctx.profile.version.schemaVersion, requestDataSchema: 62,
+    stateCode: ctx.connection.stateCode, targetKey: ctx.target?.key, schemaVersion: ctx.profile.version.schemaVersion, requestDataSchema: 62,
     requestHandle: prev.requestHandle, trigger: "worker", now,
   });
   return storeDem(db, departmentId, ctx, prev, record, Number(prev.attempts) || 1);
@@ -302,6 +302,7 @@ async function storeDem(db, departmentId, ctx, prev, record, attempts) {
     lastStatusClass: record.statusClass,
     at: record.at,
     requestHandle: summary.requestHandle || "",
+    targetKey: record.targetKey || "",
     attempts,
     nextAttemptAt: summary.nextAttemptAt || "",
     counts: record.counts,
@@ -329,8 +330,8 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
   for (const doc of candidates.docs) {
     if (counts.sent >= MAX_SENDS_PER_RUN) break;
     if (!claimable(doc.data(), now)) continue;
-    if (heldByTargetChange(doc.data(), connection)) {
-      if (await holdForTarget(db, departmentId, doc.id, connection, { now })) counts.held += 1;
+    if (heldByTargetChange(doc.data(), ctx.target)) {
+      if (await holdForTarget(db, departmentId, doc.id, ctx.target, { now })) counts.held += 1;
       continue;
     }
     const report = await claim(db, departmentId, doc.id, { now });
@@ -356,7 +357,14 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
     }
   }
 
-  const dem = ctx.connection.demStatus || {};
+  let dem = ctx.connection.demStatus || {};
+  if (dem.status === "pending" && dem.targetKey && dem.targetKey !== ctx.target.key) {
+    // The agency's own data belongs with the current target too: send it there again instead of asking the new
+    // address about the old request.
+    dem = { ...dem, status: "queued", requestHandle: "" };
+    await store.updateConnection(db, departmentId, { demStatus: dem }, { deadlineDays: ctx.profile.version.deadlineDays });
+    ctx.connection = { ...ctx.connection, demStatus: dem };
+  }
   const demDue = dem.status === "queued" || dem.status === "status-lost"
     || (dem.status === "retrying" && (!dem.nextAttemptAt || Date.parse(dem.nextAttemptAt) <= now.getTime()));
   if (demDue) counts.dem = (await sendDem(db, departmentId, ctx, { now })).status;

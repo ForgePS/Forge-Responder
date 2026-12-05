@@ -187,6 +187,9 @@ describe("queueing and leases", () => {
     assert.equal(worker.heldByTargetChange(sub({ status: "queued" }), { ...here, stateCode: "10" }), false, "a queued version goes to the current target");
     assert.equal(worker.heldByTargetChange(sub({ status: "retrying", submittedHash: "h0" }), { ...here, stateCode: "10" }), false, "an amendment was never sent anywhere");
     assert.equal(worker.heldByTargetChange(posted({ stateSubmission: { status: "pending", submittedHash: "h1" } }), here), false, "older summaries without a target");
+    const keyed = (key) => posted({ stateSubmission: { status: "pending", submittedHash: "h1", submittedTo: { ...to, key } } });
+    assert.equal(worker.heldByTargetChange(keyed("aaaa"), { ...here, key: "aaaa" }), false);
+    assert.equal(worker.heldByTargetChange(keyed("aaaa"), { ...here, key: "bbbb" }), true, "the address or organization changed");
   });
 });
 

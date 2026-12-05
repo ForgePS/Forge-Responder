@@ -18,6 +18,7 @@ const callables = require("./lib/nemsisStateCallables.js");
 const pcrCheck = require("./lib/nemsis/pcrCheck.js");
 const { createNemsisWsClient } = require("./lib/nemsisWsClient.js");
 const { memorySecretStore } = require("./lib/secretStore.js");
+const subs = require("./lib/nemsisSubmissions.js");
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TAC = path.join(ROOT, "tests", "fixtures", "nemsis", "tac-2026-pretesting");
@@ -126,6 +127,16 @@ describe("state profiles (S2)", () => {
     const list = await profiles.listProfiles(db);
     assert.equal(list[0].versions.length, 1);
     assert.doesNotMatch(JSON.stringify(list), /<sch:|StateDataSet>/);
+  });
+
+  it("a 3.5.0 version stored before the 3.5.1-only rule can't be turned on or used to send", async () => {
+    const version = await loadProfile();
+    await connect({ operational: false });
+    const versionRef = db.doc(`platformNemsisStates/10/versions/${version.versionId}`);
+    await versionRef.set({ schemaVersion: "3.5.0" }, { merge: true });
+    await assert.rejects(profiles.activateProfileVersion(db, "10", version.versionId), /3\.5\.1 only/);
+    profiles.clearProfileCache();
+    await assert.rejects(store.connectionClient(db, bucket, D, deps()), { code: "unsupported-version" });
   });
 
   it("notices a Schematron file changed in Storage after it was loaded", async () => {
@@ -268,15 +279,31 @@ describe("worker (S3)", () => {
       assert.equal(s.attentionReason, "target-changed");
       assert.deepEqual(s.submittedTo, oldTarget, "still says where it went");
     }
+    const current = { stateCode: "10", environment: "onboarding", key: subs.targetKey({ stateCode: "10", environment: "onboarding", endpoint: ONBOARDING, organization: "T0001" }) };
     const resent = (await pcr("pcr-3")).stateSubmission;
-    assert.deepEqual(resent.submittedTo, { stateCode: "10", environment: "onboarding" });
+    assert.deepEqual(resent.submittedTo, current, "the send records the state, environment and address fingerprint");
+    assert.doesNotMatch(JSON.stringify(resent), /T0001|https:/, "but not the address or organization themselves");
     await assert.rejects(worker.checkNow(db, bucket, D, "pcr-1", deps()), { code: "not-pending" });
 
     // A person sends it again on purpose: it goes to the current connection and the hold clears.
     const summary = await worker.sendNow(db, bucket, D, "pcr-2", { ...deps(), byUid: "admin" });
     assert.equal(summary.status, "accepted");
     assert.equal(summary.attentionReason, "");
-    assert.deepEqual(summary.submittedTo, { stateCode: "10", environment: "onboarding" });
+    assert.deepEqual(summary.submittedTo, current);
+  });
+
+  it("same state and environment, but a new address or organization: also held for review", async () => {
+    await loadProfile();
+    await connect();
+    const earlier = "2026-12-05T09:00:00.000Z";
+    const oldKey = subs.targetKey({ stateCode: "10", environment: "onboarding", endpoint: "https://old.state.example.gov/nemsisWs", organization: "T0001" });
+    await seedPcr("pcr-1", { stateSubmission: { status: "pending", requestHandle: "old-handle", submittedHash: "hash-1", submittedTo: { stateCode: "10", environment: "onboarding", key: oldKey }, lastAt: earlier } });
+    const counts = await worker.runDepartment(db, bucket, D, { ...deps(), now: new Date() });
+    assert.equal(counts.held, 1);
+    assert.equal(stub.requests.filter((r) => r.op === "RetrieveStatus").length, 0);
+    const s = (await pcr("pcr-1")).stateSubmission;
+    assert.equal(s.status, "needs-attention");
+    assert.match(s.attentionDetail, /address or organization changed/);
   });
 
   it("does nothing for departments that aren't turned on", async () => {

@@ -14,7 +14,8 @@
  */
 const { createNemsisWsClient, NemsisWsError } = require("./nemsisWsClient");
 const { secretIdFor } = require("./secretStore");
-const { loadActiveProfile, normalizeStateCode, DEFAULT_DEADLINE_DAYS } = require("./nemsisStateProfiles");
+const { targetKey } = require("./nemsisSubmissions");
+const { loadActiveProfile, normalizeStateCode, DEFAULT_DEADLINE_DAYS, SUPPORTED_SCHEMA_VERSION } = require("./nemsisStateProfiles");
 
 const ENVIRONMENTS = ["onboarding", "production"];
 
@@ -105,6 +106,10 @@ async function loadConnection(db, departmentId) {
 async function profileFor(db, bucket, stateCode) {
   const profile = await loadActiveProfile(db, bucket, stateCode);
   if (!profile) throw new StateConnectionError("That state has no active NEMSIS profile yet. Load and turn on a profile first.", "no-profile");
+  // An active version saved before the 3.5.1-only rule: never send with it.
+  if (profile.version?.schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
+    throw new StateConnectionError("The state's active profile is for NEMSIS 3.5.0, which FORGE doesn't send. Turn on a 3.5.1 profile version.", "unsupported-version");
+  }
   return profile;
 }
 
@@ -134,7 +139,13 @@ async function connectionClient(db, bucket, departmentId, { secrets, clientFacto
     credentials: { username: stored.username, password: stored.password, organization: connection.organization },
     log: (entry) => console.info("nemsis-state", departmentId, JSON.stringify(entry)),
   });
-  return { connection, profile, client };
+  // Where this connection sends: each submission records it, so a later change never redirects an earlier send.
+  const target = {
+    stateCode: String(connection.stateCode || ""),
+    environment: String(connection.environment || ""),
+    key: targetKey({ stateCode: connection.stateCode, environment: connection.environment, endpoint, organization: connection.organization }),
+  };
+  return { connection, profile, client, target };
 }
 
 /** QueryLimit: a cheap credential and reachability check. Returns the fields to merge into the connection. */
