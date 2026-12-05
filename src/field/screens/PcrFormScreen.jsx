@@ -44,6 +44,7 @@ import SignaturePad from "./SignaturePad.jsx";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
+import PcrAnatomy from "./PcrAnatomy.jsx";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
 import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
@@ -254,6 +255,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
         </Section>
       ) : null}
 
+      {sectionId === "exam" ? <PcrAnatomy ctx={ctx} /> : null}
       {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
       {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} /> : null}
 

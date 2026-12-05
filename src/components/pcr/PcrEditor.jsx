@@ -22,6 +22,7 @@ import PcrVitalsTrend from "./PcrVitalsTrend.jsx";
 import PcrBillingFiles from "./PcrBillingFiles.jsx";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
+import PcrAnatomy from "./PcrAnatomy.jsx";
 import { documentationSuggestions, openSuggestions } from "../../lib/pcr/pcrQuality.js";
 import { qaStatus, reportStatus, submissionStatus } from "../../lib/pcr/pcrLifecycle.js";
 import { fieldPath, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
@@ -376,6 +377,7 @@ export default function PcrEditor({
               {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} /> : null}
               {stepSections.map((section) => (
               <Fragment key={section.id}>
+                {section.id === "exam" ? <PcrAnatomy ctx={ctx} /> : null}
                 {section.id === "payment" ? <PcrWorkersComp ctx={ctx} notes={report.workersComp} setNotes={setWorkersComp} /> : null}
                 <PcrSectionCard section={section} layout={layouts[section.id]} ctx={ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
                 {section.id === "payment" ? (
