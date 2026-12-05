@@ -358,9 +358,9 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
   }
 
   let dem = ctx.connection.demStatus || {};
-  if (dem.status === "pending" && dem.targetKey && dem.targetKey !== ctx.target.key) {
+  if (dem.status === "pending" && dem.targetKey !== ctx.target.key) {
     // The agency's own data belongs with the current target too: send it there again instead of asking the new
-    // address about the old request.
+    // address about the old request (also when the old request has no fingerprint, so its destination is unknown).
     dem = { ...dem, status: "queued", requestHandle: "" };
     await store.updateConnection(db, departmentId, { demStatus: dem }, { deadlineDays: ctx.profile.version.deadlineDays });
     ctx.connection = { ...ctx.connection, demStatus: dem };
