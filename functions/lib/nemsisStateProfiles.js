@@ -70,7 +70,9 @@ function prepareProfileVersion(input = {}, { now = new Date() } = {}) {
   const deadlineDays = Number(input.deadlineDays ?? DEFAULT_DEADLINE_DAYS);
   if (!Number.isInteger(deadlineDays) || deadlineDays < 1 || deadlineDays > 365) throw new StateProfileError("The submission deadline must be 1 to 365 days.");
   const schemaVersion = String(input.schemaVersion || "3.5.1").trim();
-  if (!/^3\.5\.[01]$/.test(schemaVersion)) throw new StateProfileError("FORGE sends NEMSIS 3.5.0 or 3.5.1.");
+  // The sender builds every file from the bundled NEMSIS 3.5.1 schema and checks it with the 3.5.1 Schematron. A 3.5.0
+  // state would need its own schema and check path (EPCR_STATUS.md row 3–4), so it is refused until then.
+  if (schemaVersion !== "3.5.1") throw new StateProfileError("FORGE sends NEMSIS 3.5.1 only. States that take 3.5.0 aren't supported yet.");
   const endpoints = {
     onboarding: normalizeEndpoint(input.endpoints?.onboarding, "The onboarding (test) address"),
     production: normalizeEndpoint(input.endpoints?.production, "The production address"),

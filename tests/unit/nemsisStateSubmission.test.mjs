@@ -339,6 +339,9 @@ describe("submission badge (submissionStatus)", () => {
     assert.equal(rej.tone, "bad");
     assert.match(rej.detail, /state code -14/);
     assert.equal(submissionStatus(posted({ status: "needs-attention" }), conn, { now }).label, "State connection problem");
+    const held = submissionStatus(posted({ status: "needs-attention", attentionReason: "target-changed" }), conn, { now });
+    assert.deepEqual([held.id, held.label, held.tone], ["needs-attention", "State connection changed", "bad"]);
+    assert.match(held.detail, /Send again now/);
     const partial = submissionStatus(posted({ status: "partially-accepted", lastStatusCode: 6 }), conn, { now });
     assert.deepEqual([partial.label, partial.tone], ["Partly accepted by state", "warn"]);
     assert.match(partial.detail, /only part.*state code 6/);

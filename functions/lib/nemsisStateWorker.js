@@ -59,6 +59,36 @@ function claimable(report, now) {
   return false;
 }
 
+/**
+ * Would this report re-use an earlier send (its request handle, or a resend of the same version) after the
+ * department pointed the connection at another state or environment? Those wait for an administrator.
+ * A version that's simply queued goes to whatever the connection points to now.
+ */
+function heldByTargetChange(report, connection) {
+  const s = report?.stateSubmission || {};
+  if (!s.status || s.status === "queued") return false;
+  if (s.status !== "pending" && s.submittedHash !== report.postedHash) return false;
+  return subs.targetChanged(s, connection);
+}
+
+/** Mark a report held after a target change (if it still is). Returns the summary, or null. */
+async function holdForTarget(db, departmentId, pcrId, connection, { now = new Date() } = {}) {
+  const ref = pcrRef(db, departmentId, pcrId);
+  const summary = await db.runTransaction(async (tx) => {
+    const report = (await tx.get(ref)).data();
+    if (!report || !heldByTargetChange(report, connection)) return null;
+    const s = report.stateSubmission || {};
+    if (s.status === "sending" && s.leaseUntil && Date.parse(s.leaseUntil) > now.getTime()) return null;
+    const next = subs.targetChangedSummary(s, connection, { now });
+    tx.set(ref, { stateSubmission: next }, { merge: true });
+    return next;
+  });
+  if (summary) {
+    await audit(db, departmentId, "pcr.state-held", pcrId, `Not checked or resent: sent to state ${summary.submittedTo?.stateCode} (${summary.submittedTo?.environment}), connection now ${connection.stateCode} (${connection.environment})`);
+  }
+  return summary;
+}
+
 /** Take the lease on a report. Returns the report as it was, or null when someone else has it. */
 async function claim(db, departmentId, pcrId, { now = new Date(), force = false } = {}) {
   const ref = pcrRef(db, departmentId, pcrId);
@@ -142,6 +172,8 @@ async function pollReport(db, departmentId, pcrId, ctx, { now = new Date(), trig
   const report = snap.data();
   const previous = report?.stateSubmission || {};
   if (previous.status !== "pending" || !previous.requestHandle) return null;
+  // The handle belongs to the state and environment the report went to. Never ask another endpoint about it.
+  if (heldByTargetChange(report, ctx.connection)) return (await holdForTarget(db, departmentId, pcrId, ctx.connection, { now })) || previous;
   let result = null;
   let error = null;
   try {
@@ -286,7 +318,7 @@ async function storeDem(db, departmentId, ctx, prev, record, attempts) {
 
 /** One department's run. Returns counts for the log. */
 async function runDepartment(db, bucket, departmentId, { secrets, clientFactory, now = new Date() } = {}) {
-  const counts = { sent: 0, polled: 0, dem: "", skipped: "" };
+  const counts = { sent: 0, polled: 0, held: 0, dem: "", skipped: "" };
   const connection = await store.loadConnection(db, departmentId);
   if (!connection?.operational) return { ...counts, skipped: "off" };
   if (connection.queuePaused) return { ...counts, skipped: "paused" };
@@ -297,6 +329,10 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
   for (const doc of candidates.docs) {
     if (counts.sent >= MAX_SENDS_PER_RUN) break;
     if (!claimable(doc.data(), now)) continue;
+    if (heldByTargetChange(doc.data(), connection)) {
+      if (await holdForTarget(db, departmentId, doc.id, connection, { now })) counts.held += 1;
+      continue;
+    }
     const report = await claim(db, departmentId, doc.id, { now });
     if (!report) continue;
     const { summary, record } = await sendClaimed(db, departmentId, doc.id, report, ctx, { now });
@@ -309,6 +345,10 @@ async function runDepartment(db, bucket, departmentId, { secrets, clientFactory,
     const s = doc.data().stateSubmission || {};
     if (s.lastAt && now.getTime() - Date.parse(s.lastAt) < POLL_AFTER_MS) continue;
     const summary = await pollReport(db, departmentId, doc.id, ctx, { now });
+    if (summary?.attentionReason === "target-changed") {
+      counts.held += 1;
+      continue;
+    }
     counts.polled += 1;
     if (summary && summary.lastStatusClass === "credential-error") {
       await afterResult(db, departmentId, summary, { statusClass: "credential-error", statusCode: summary.lastStatusCode, at: iso(now) }, ctx);
@@ -343,7 +383,10 @@ async function runWorker(db, bucket, { secrets, clientFactory, now = new Date() 
   return results;
 }
 
-/** "Send now" / "Resend": send this report immediately, whatever its queue state (posted and checked only). */
+/**
+ * "Send now" / "Resend": send this report immediately, whatever its queue state (posted and checked only). This is
+ * also how a report held after a target change goes out: a person chose to send it to the current connection.
+ */
 async function sendNow(db, bucket, departmentId, pcrId, { secrets, clientFactory, byUid = "", now = new Date() } = {}) {
   const connection = await store.loadConnection(db, departmentId);
   if (!connection?.operational) throw new store.StateConnectionError("State submission isn't turned on for this department.", "not-operational");
@@ -372,6 +415,7 @@ module.exports = {
   LEASE_MS,
   queuePatch,
   claimable,
+  heldByTargetChange,
   claim,
   sendClaimed,
   pollReport,

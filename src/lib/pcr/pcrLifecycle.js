@@ -85,7 +85,10 @@ export function submissionStatus(report = {}, stateConnection = null, { now = ne
 
   const known = STATE_SUBMISSION_STATUSES[s.status];
   const base = known ? { id: s.status, ...known } : { id: "not-submitted", label: "Not submitted", tone: "muted", detail: "Not sent to the state yet" };
-  if (known && typeof s.lastStatusCode === "number") {
+  if (s.status === "needs-attention" && s.attentionReason === "target-changed") {
+    base.label = "State connection changed";
+    base.detail = "It went to a different state or environment than the one set up now, so it won't be checked or resent on its own. Check where it belongs, then use Send again now";
+  } else if (known && typeof s.lastStatusCode === "number") {
     base.detail = base.detail ? `${base.detail} (state code ${s.lastStatusCode})` : `State code ${s.lastStatusCode}`;
   }
   if (ACCEPTED.has(base.id)) return base;

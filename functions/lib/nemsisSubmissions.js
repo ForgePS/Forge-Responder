@@ -13,6 +13,7 @@
  *     lastAt,
  *     requestHandle,   // while the state is still processing
  *     submittedHash,   // postedHash of the version last sent
+ *     submittedTo,     // { stateCode, environment } it was sent to
  *     acceptedHash,    // postedHash of the version the state accepted
  *     attempts,        // sends of the current version
  *     failures,        // sends in a row that failed to reach the state
@@ -129,6 +130,38 @@ function submissionRecord({
   };
 }
 
+/** The state and environment a record went to. */
+function targetOf(record = {}) {
+  return { stateCode: String(record.stateCode || ""), environment: String(record.environment || "") };
+}
+
+/**
+ * Has the department pointed its connection somewhere else since this summary's version was sent? Then the
+ * state's request handle, and the version itself, belong to the old target: polling the new one with that handle,
+ * or resending on its own, could send the report to the wrong state.
+ */
+function targetChanged(summary = {}, connection = {}) {
+  const to = summary?.submittedTo;
+  if (!to || (!to.stateCode && !to.environment)) return false;
+  return to.stateCode !== String(connection?.stateCode || "") || to.environment !== String(connection?.environment || "");
+}
+
+/** The summary for a report held back because the connection's target changed. */
+function targetChangedSummary(previous = {}, connection = {}, { now = new Date() } = {}) {
+  const to = previous.submittedTo || {};
+  return {
+    ...previous,
+    status: "needs-attention",
+    attentionReason: "target-changed",
+    attentionDetail: `This version was sent to state ${to.stateCode} (${to.environment}); the connection now points to state ${connection.stateCode || ""} (${connection.environment || ""}). It won't be checked or resent on its own.`,
+    requestHandle: "",
+    nextAttemptAt: "",
+    leaseUntil: "",
+    sendingSince: "",
+    lastAt: iso(now),
+  };
+}
+
 /** The PCR summary after a record. `previous` is the report's current stateSubmission (or empty). */
 function applyRecord(previous = {}, record) {
   const prev = previous || {};
@@ -145,11 +178,15 @@ function applyRecord(previous = {}, record) {
     lastStatusClass: record.statusClass,
     lastAt: record.at,
     submittedHash: versionHash,
+    // Where that version went. Status checks and resends of it must go to the same state and environment.
+    submittedTo: sending || !prev.submittedTo ? targetOf(record) : prev.submittedTo,
     acceptedHash: prev.acceptedHash || "",
     attempts,
     failures,
     requestHandle: "",
     nextAttemptAt: "",
+    attentionReason: "",
+    attentionDetail: "",
   };
   const accepted = (status) => ({ ...base, status, acceptedHash: versionHash });
   switch (record.statusClass) {
@@ -222,6 +259,9 @@ module.exports = {
   MAX_REPORT_CHARS,
   submissionRecord,
   applyRecord,
+  targetOf,
+  targetChanged,
+  targetChangedSummary,
   needsAlert,
   shouldQueue,
   queuedSummary,
