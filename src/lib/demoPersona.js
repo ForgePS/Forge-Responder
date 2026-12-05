@@ -27,7 +27,33 @@ export const DEMO_PERSONAS = [
     name: "Firefighter B. Specimen", shift: "C Shift", station: "Station 1",
     description: "Employee portal: schedule, leave, checks.",
   },
+  {
+    id: "paramedic", label: "Paramedic", roleId: "paramedic", personnelId: "DEMO-044",
+    name: "Firefighter Q. Sampler", shift: "C Shift", station: "Station 1",
+    description: "EMS: patient care reports, checkoffs, medications, supplies.",
+  },
 ];
+
+/**
+ * The demo's Paramedic role. The live demo uses the role as it's set up in the demo
+ * department (People & Access), so edits there apply to the Paramedic view straight
+ * away; this copy only creates the role where it doesn't exist yet (a new project or
+ * the emulator) and is never written over an existing one.
+ */
+export const DEMO_PARAMEDIC_ROLE = {
+  id: "paramedic",
+  name: "Paramedic",
+  description: "Paramedic",
+  permissions: Object.fromEntries([
+    "accessEmployeePortal", "approveEmsInventoryAdjustments", "checkEmsEquipment", "editDailyLog", "editPcrs",
+    "exportPcrs", "fillDigitalForms", "manageEmsCheckoffs", "manageEmsEquipment", "manageEmsInventory",
+    "manageEmsMedications", "manageEmsSettings", "reviewPcrs", "runEmsCheckoffs", "sendInternalEmail",
+    "signOffEmsCheckoffs", "submitLeaveRequests", "submitMaintenanceIssues", "submitShiftTrades",
+    "transferEmsEquipment", "unlockPcrs", "useEmsMedications", "useEmsSupplies", "viewAllPcrs",
+    "viewCertifications", "viewDailyLog", "viewDocuments", "viewEmsAudit", "viewEmsCheckoffs", "viewEmsEquipment",
+    "viewEmsInventory", "viewEmsMedications", "viewInternalEmail", "viewSchedule", "viewTraining",
+  ].map((key) => [key, true])),
+};
 
 const KEY = "forge-demo-persona";
 
