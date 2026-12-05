@@ -19,6 +19,8 @@ import PcrNarrativePanel from "./PcrNarrativePanel.jsx";
 import PcrReview, { formatWhen, friendlyError } from "./PcrReview.jsx";
 import { PcrCadImportDialog } from "./PcrCadDialogs.jsx";
 import PcrVitalsTrend from "./PcrVitalsTrend.jsx";
+import PcrFlowchart from "./PcrFlowchart.jsx";
+import { flowchartRowId } from "../../lib/pcr/pcrFlowchart.js";
 import PcrBillingFiles from "./PcrBillingFiles.jsx";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
@@ -199,6 +201,18 @@ export default function PcrEditor({
     goTo(stepForSection(sectionId));
     setTimeout(() => document.getElementById(`pcr-section-${sectionId}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   };
+  // A treatment flowchart entry: its row (or its section, for a key time), briefly outlined, first field focused.
+  const goToEntry = (entry) => {
+    goTo(stepForSection(entry.section));
+    setTimeout(() => {
+      const target = (entry.group ? document.getElementById(flowchartRowId(entry.group, entry.row)) : null) || document.getElementById(`pcr-section-${entry.section}`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      target.classList.add("pcr-row-target");
+      setTimeout(() => target.classList.remove("pcr-row-target"), 1600);
+      target.querySelector("input, select, textarea")?.focus({ preventScroll: true });
+    }, 80);
+  };
 
   // ---- CAD ----------------------------------------------------------------------------------------------------
   const refresh = useMemo(() => (editable ? cadRefresh(schema, report, cadRecords) : null), [editable, schema, report, cadRecords]);
@@ -374,6 +388,7 @@ export default function PcrEditor({
           ) : (
             <>
               {step.id === "vitals" ? <PcrVitalsTrend schema={schema} pcr={report.nemsis || {}} /> : null}
+              {step.id === "treatment" || step.id === "review" ? <PcrFlowchart schema={schema} pcr={report.nemsis || {}} onGo={goToEntry} /> : null}
               {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} /> : null}
               {stepSections.map((section) => (
               <Fragment key={section.id}>

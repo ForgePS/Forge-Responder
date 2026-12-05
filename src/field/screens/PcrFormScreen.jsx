@@ -6,7 +6,7 @@
  * (encrypted) as you type, sent when there's signal. Posting is blocked until NEMSIS validation has no errors.
  */
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Loader2, Lock, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, CopyPlus, GitCommitVertical, Loader2, Lock, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { version as APP_VERSION } from "../../../package.json";
 import { useField, useRecordForm } from "../fieldContext.jsx";
 import { describePcr, fieldPcrNumber, newPcrRecordData } from "../fieldPcr.js";
@@ -50,6 +50,11 @@ import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowInde
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { useWeightPair } from "../../components/pcr/useWeightPair.js";
 import PcrBillingPhotos from "./PcrBillingPhotos.jsx";
+import PcrFlowchart from "./PcrFlowchart.jsx";
+import { VITALS, copyLastVitalSet, flowchartRowId } from "../../lib/pcr/pcrFlowchart.js";
+
+/** The treatment flowchart is shown in place of a section (it isn't a NEMSIS section). */
+const FLOWCHART = "flowchart";
 
 /** The NEMSIS schema is large (≈1 MB of JSON): load it when a report is opened, not with the app. */
 function useNemsisSchema() {
@@ -159,7 +164,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const check = useMemo(() => withDepartmentIssues(postCheck(schema, deferredPcr), schema, deferredPcr, pcrForm), [schema, deferredPcr, pcrForm]);
   const progress = useMemo(() => sectionProgress(schema, deferredPcr), [schema, deferredPcr]);
   const sections = useMemo(() => visibleSections(schema, pcrForm), [schema, pcrForm]);
-  const layout = useMemo(() => customizeLayout(sectionLayout(schema, sectionId), pcrForm), [schema, sectionId, pcrForm]);
+  const layout = useMemo(() => (sectionId === FLOWCHART ? [] : customizeLayout(sectionLayout(schema, sectionId), pcrForm)), [schema, sectionId, pcrForm]);
   const hasEssential = layout.some((item) => item.essential);
 
   const posted = data.status === "posted";
@@ -184,6 +189,19 @@ function PcrEditor({ schema, params, dispatch = null }) {
     setSectionId(id);
     setShowAll(false);
     window.scrollTo?.({ top: 0 });
+  };
+
+  // A flowchart entry: open its section, then scroll to its row (a key time opens Times).
+  const goToEntry = (entry) => {
+    goTo(entry.section);
+    if (!entry.group) return;
+    setTimeout(() => {
+      const row = document.getElementById(flowchartRowId(entry.group, entry.row));
+      if (!row) return;
+      row.scrollIntoView({ behavior: "smooth", block: "start" });
+      row.classList.add("is-target");
+      setTimeout(() => row.classList.remove("is-target"), 1600);
+    }, 60);
   };
 
   function post() {
@@ -223,6 +241,14 @@ function PcrEditor({ schema, params, dispatch = null }) {
       {!caps.pcr ? <Banner tone="info" title="View only">Your role can't chart patient care reports.</Banner> : null}
 
       <nav className="fa-pcr-sections" aria-label="Report sections">
+        <button
+          type="button"
+          className={cx("fa-chip", sectionId === FLOWCHART && "is-active")}
+          aria-current={sectionId === FLOWCHART ? "step" : undefined}
+          onClick={() => goTo(FLOWCHART)}
+        >
+          <GitCommitVertical size={16} /> Flowchart
+        </button>
         {sections.map((section) => {
           const p = progress[section.id];
           const blocking = blockingBySection[section.id] || 0;
@@ -259,14 +285,16 @@ function PcrEditor({ schema, params, dispatch = null }) {
       {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
       {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} /> : null}
 
-      <Section title={sections[sectionIndex]?.label || PCR_SECTIONS.find((s) => s.id === sectionId)?.label}>
-        <LayoutItems items={layout} ctx={ctx} at={{}} showAll={showAll || !hasEssential} />
-        {hasEssential ? (
-          <button type="button" className="fa-btn fa-btn-ghost fa-btn-block" onClick={() => setShowAll((v) => !v)}>
-            {showAll ? "Fewer fields" : "More fields"}
-          </button>
-        ) : null}
-      </Section>
+      {sectionId === FLOWCHART ? <PcrFlowchart schema={schema} pcr={pcr} onGo={goToEntry} /> : (
+        <Section title={sections[sectionIndex]?.label || PCR_SECTIONS.find((s) => s.id === sectionId)?.label}>
+          <LayoutItems items={layout} ctx={ctx} at={{}} showAll={showAll || !hasEssential} />
+          {hasEssential ? (
+            <button type="button" className="fa-btn fa-btn-ghost fa-btn-block" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? "Fewer fields" : "More fields"}
+            </button>
+          ) : null}
+        </Section>
+      )}
 
       {sectionId === "payment" ? (
         <PcrBillingPhotos localId={form.localId} attachments={form.attachments} addPhoto={form.addPhoto} removePhoto={form.removePhoto} readOnly={readOnly} />
@@ -354,12 +382,16 @@ function RepeatGroup({ item, ctx, at, showAll }) {
       : addGroupRow(schema, addGroupRow(schema, current, item.name, {}, at).pcr, item.name, row, at).pcr;
     return target;
   });
+  // A repeat of the latest vital set, timed now, for the crew to update (pcrFlowchart copyLastVitalSet).
+  const copyLast = item.name === VITALS && rows.length ? () => setPcr((current) => copyLastVitalSet(schema, current)?.pcr ?? current) : null;
+  // Top-level rows get an anchor so the treatment flowchart can jump to them.
+  const topLevel = !Object.keys(at || {}).length;
   return (
     <div className="fa-pcr-repeat">
       {shown.map((index, position) => {
         const here = { ...at, [item.name]: index };
         return (
-          <fieldset key={index} className="fa-pcr-group">
+          <fieldset key={index} className="fa-pcr-group" id={topLevel ? flowchartRowId(item.name, index) : undefined}>
             <legend>
               {label} {shown.length > 1 ? position + 1 : ""}
               {!readOnly && rows.length ? (
@@ -374,7 +406,10 @@ function RepeatGroup({ item, ctx, at, showAll }) {
         );
       })}
       {!readOnly ? (
-        <button type="button" className="fa-btn fa-btn-secondary" onClick={add}><Plus size={20} /> Add {label.toLowerCase()}</button>
+        <div className="fa-inline-actions">
+          <button type="button" className="fa-btn fa-btn-secondary" onClick={add}><Plus size={20} /> Add {label.toLowerCase()}</button>
+          {copyLast ? <button type="button" className="fa-btn fa-btn-ghost" onClick={copyLast}><CopyPlus size={20} /> Copy last set</button> : null}
+        </div>
       ) : null}
     </div>
   );

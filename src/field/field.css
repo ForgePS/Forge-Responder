@@ -2738,6 +2738,23 @@ a.fa-tile:visited {
   color: var(--fa-bad);
 }
 
+/* ePCR treatment flowchart (PcrFlowchart.jsx): a vertical timeline; each entry opens its row. */
+.fa-flow { list-style: none; margin: 0 0 8px; padding: 0; position: relative; }
+.fa-flow::before { content: ""; position: absolute; left: 83px; top: 14px; bottom: 14px; width: 2px; background: var(--fa-border); }
+.fa-flow-entry { display: grid; grid-template-columns: 56px 34px minmax(0, 1fr); gap: 0 8px; align-items: start; width: 100%; min-height: var(--fa-tap, 48px); padding: 8px 4px; border: 0; border-radius: 10px; background: none; color: var(--fa-text); font: inherit; text-align: left; cursor: pointer; position: relative; }
+.fa-flow-entry:active, .fa-flow-entry:focus-visible { background: var(--fa-muted-bg); }
+.fa-flow-time { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; padding-top: 5px; }
+.fa-flow-dot { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: var(--fa-surface); border: 2px solid var(--fa-border); color: var(--fa-muted); }
+.fa-flow-entry.is-vitals .fa-flow-dot { border-color: var(--fa-info); color: var(--fa-info); }
+.fa-flow-entry.is-medication .fa-flow-dot { border-color: var(--fa-ok); color: var(--fa-ok); }
+.fa-flow-entry.is-procedure .fa-flow-dot { border-color: var(--fa-warn); color: var(--fa-warn); }
+.fa-flow-text { display: grid; gap: 2px; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
+.fa-flow-text small { color: var(--fa-muted); font-size: 14px; }
+.fa-flow-entry.is-time .fa-flow-text strong { font-weight: 600; color: var(--fa-muted); }
+.fa-flow-untimed { margin: 14px 0 4px; font-size: 16px; color: var(--fa-warn); }
+.fa-pcr-group[id] { scroll-margin-top: 84px; }
+.fa-pcr-group.is-target { border-color: var(--fa-primary); transition: border-color 1.2s; }
+
 /* ePCR signature pad (SignaturePad.jsx) */
 .fa-sig { display: grid; gap: 8px; margin-top: 4px; }
 .fa-sig-label { font-weight: 600; }

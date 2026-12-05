@@ -131,6 +131,25 @@
 .pcr-trend th, .pcr-trend td { padding: 4px 6px; border-bottom: 1px solid var(--nr-border); text-align: left; white-space: nowrap; }
 .pcr-trend td.flag { color: var(--nr-warn); font-weight: 700; }
 .pcr-trend-scroll { overflow-x: auto; }
+/* Treatment flowchart (PcrFlowchart.jsx): a vertical timeline; each entry jumps to its row. */
+.pcr-flow { padding: 4px 16px 16px; }
+.pcr-flow ol { list-style: none; margin: 0; padding: 0; position: relative; }
+.pcr-flow ol::before { content: ""; position: absolute; left: 71px; top: 10px; bottom: 10px; width: 2px; background: var(--nr-border); }
+.pcr-flow-entry > button, .pcr-flow-entry > div { display: grid; grid-template-columns: 48px 28px minmax(0, 1fr); gap: 0 8px; align-items: start; width: 100%; padding: 6px 4px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; position: relative; }
+.pcr-flow-entry > button { cursor: pointer; }
+.pcr-flow-entry > button:hover, .pcr-flow-entry > button:focus-visible { background: var(--nr-accent-soft); }
+.pcr-flow-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13px; padding-top: 3px; text-align: right; }
+.pcr-flow-dot { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; background: var(--nr-surface); border: 2px solid var(--nr-border); color: var(--nr-muted); }
+.pcr-flow-vitals { border-color: var(--nr-accent); color: var(--nr-accent); }
+.pcr-flow-medication { border-color: var(--nr-ok); color: var(--nr-ok); }
+.pcr-flow-procedure { border-color: var(--nr-warn); color: var(--nr-warn); }
+.pcr-flow-text { display: grid; gap: 1px; min-width: 0; font-size: 14px; padding-top: 2px; }
+.pcr-flow-kind { color: var(--nr-muted); font-size: 12px; }
+.pcr-flow-detail { font-size: 13px; overflow-wrap: anywhere; }
+.pcr-flow-entry.is-time .pcr-flow-text strong { font-weight: 600; color: var(--nr-muted); }
+.pcr-flow-untimed { margin: 14px 0 4px; font-size: 13px; color: var(--nr-warn); }
+.pcr-group[id] { scroll-margin-top: 16px; }
+.pcr-row-target { outline: 2px solid var(--nr-accent); outline-offset: 2px; transition: outline-color 1.2s; }
 .pcr-history { list-style: none; margin: 0; padding: 0 16px 16px; display: grid; gap: 8px; }
 .pcr-history > li { padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 10px; display: grid; gap: 4px; font-size: 14px; }
 .pcr-history small { color: var(--nr-muted); }

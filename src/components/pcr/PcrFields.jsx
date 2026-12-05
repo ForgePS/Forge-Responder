@@ -4,7 +4,7 @@
  * (pcrForm customizeLayout): its wording, its drop-down choices, hidden and required fields.
  */
 import { useId, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Clock, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock, CopyPlus, Plus, Trash2 } from "lucide-react";
 import { Field, Picker, TextArea, TextInput } from "../neris/NerisControls.jsx";
 import {
   SIGNATURE_FILE_FIELDS,
@@ -29,6 +29,7 @@ import {
 } from "../../lib/nemsis/pcrModel.js";
 import { readLeaf } from "../../lib/nemsis/schema.js";
 import { countHidden } from "../../lib/pcr/pcrEditing.js";
+import { VITALS, copyLastVitalSet, flowchartRowId } from "../../lib/pcr/pcrFlowchart.js";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
 import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { SignatureBox } from "./PcrSignatureCards.jsx";
@@ -115,12 +116,16 @@ function RepeatGroup({ item, ctx, at, showAll }) {
     const base = rows.length || !item.required ? current : addGroupRow(schema, current, item.name, {}, at).pcr;
     return addGroupRow(schema, base, item.name, row, at).pcr;
   });
+  // A repeat of the latest vital set, timed now, for the crew to update (pcrFlowchart copyLastVitalSet).
+  const copyLast = item.name === VITALS && rows.length ? () => setPcr((current) => copyLastVitalSet(schema, current)?.pcr ?? current) : null;
+  // Top-level rows get an anchor so the treatment flowchart can jump to them.
+  const topLevel = !Object.keys(at || {}).length;
   return (
     <div className="pcr-repeat nr-wide">
       {shown.map((index, position) => {
         const here = { ...at, [item.name]: index };
         return (
-          <fieldset key={index} className="pcr-group">
+          <fieldset key={index} className="pcr-group" id={topLevel ? flowchartRowId(item.name, index) : undefined}>
             <legend>
               <span>{label}{shown.length > 1 ? ` ${position + 1}` : ""}</span>
               {!readOnly && rows.length ? (
@@ -137,7 +142,14 @@ function RepeatGroup({ item, ctx, at, showAll }) {
         );
       })}
       {!readOnly ? (
-        <button type="button" className="nr-btn nr-btn-soft pcr-add-row" onClick={add}><Plus size={15} /> Add {label.toLowerCase()}</button>
+        <div className="nr-actions">
+          <button type="button" className="nr-btn nr-btn-soft pcr-add-row" onClick={add}><Plus size={15} /> Add {label.toLowerCase()}</button>
+          {copyLast ? (
+            <button type="button" className="nr-btn nr-btn-ghost pcr-add-row" onClick={copyLast} title="Add a set with the latest set's values, timed now. Update anything that changed.">
+              <CopyPlus size={15} /> Copy last set
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
