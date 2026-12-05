@@ -43,6 +43,7 @@ import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
+import PcrRefusalCard from "./PcrRefusalCard.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import PcrAnatomy from "./PcrAnatomy.jsx";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
@@ -161,7 +162,10 @@ function PcrEditor({ schema, params, dispatch = null }) {
 
   const pcr = data.nemsis || {};
   const deferredPcr = useDeferredValue(pcr);
-  const check = useMemo(() => withDepartmentIssues(postCheck(schema, deferredPcr), schema, deferredPcr, pcrForm), [schema, deferredPcr, pcrForm]);
+  const check = useMemo(
+    () => withDepartmentIssues(postCheck(schema, deferredPcr), schema, deferredPcr, pcrForm, { signatureNotes: data.signatureNotes, refusal: data.refusal }),
+    [schema, deferredPcr, pcrForm, data.signatureNotes, data.refusal],
+  );
   const progress = useMemo(() => sectionProgress(schema, deferredPcr), [schema, deferredPcr]);
   const sections = useMemo(() => visibleSections(schema, pcrForm), [schema, pcrForm]);
   const layout = useMemo(() => (sectionId === FLOWCHART ? [] : customizeLayout(sectionLayout(schema, sectionId), pcrForm)), [schema, sectionId, pcrForm]);
@@ -174,6 +178,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp };
   const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
   const setWorkersComp = (fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) }));
+  const setRefusal = (fn) => update((current) => ({ refusal: fn(current.refusal || {}) }));
 
   const sectionIndex = sections.findIndex((s) => s.id === sectionId);
   const nextSection = sections[sectionIndex + 1];
@@ -283,7 +288,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
 
       {sectionId === "exam" ? <PcrAnatomy ctx={ctx} /> : null}
       {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
-      {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} /> : null}
+      {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} required={pcrForm.requiredSignatures} /> : null}
 
       {sectionId === FLOWCHART ? <PcrFlowchart schema={schema} pcr={pcr} onGo={goToEntry} /> : (
         <Section title={sections[sectionIndex]?.label || PCR_SECTIONS.find((s) => s.id === sectionId)?.label}>
@@ -295,6 +300,10 @@ function PcrEditor({ schema, params, dispatch = null }) {
           ) : null}
         </Section>
       )}
+
+      {sectionId === "disposition" ? (
+        <PcrRefusalCard ctx={ctx} refusal={data.refusal} setRefusal={setRefusal} notes={data.signatureNotes} setNotes={setSignatureNotes} form={pcrForm} />
+      ) : null}
 
       {sectionId === "payment" ? (
         <PcrBillingPhotos localId={form.localId} attachments={form.attachments} addPhoto={form.addPhoto} removePhoto={form.removePhoto} readOnly={readOnly} />

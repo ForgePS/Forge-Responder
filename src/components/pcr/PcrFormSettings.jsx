@@ -1,12 +1,24 @@
 /**
  * Department form settings for patient care reports (settings/emsForm, src/lib/pcr/pcrForm.js): rename fields,
  * add help, choose and order the drop-down choices, add drop-downs to text fields, set defaults, require fields,
- * hide fields and sections, and switch the AI narrator on. Applied in the RMS editor and in FORGE FIELD.
+ * hide fields and sections, choose which signatures block posting, and switch the AI narrator on. Applied in the RMS
+ * editor and in FORGE FIELD.
  */
 import { useMemo, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Eye, EyeOff, Loader2, Search, ShieldCheck, Sparkles, Star } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Eye, EyeOff, Loader2, PenLine, Search, ShieldCheck, Sparkles, Star } from "lucide-react";
 import { PCR_SECTIONS } from "../../lib/nemsis/pcrModel.js";
 import { formFieldIndex, mustShow, normalizePcrForm, sectionCanHide, setFieldSetting } from "../../lib/pcr/pcrForm.js";
+import { SIGNATURE_ROLES, SIGNATURE_ROLE_IDS } from "../../lib/pcr/pcrSignatures.js";
+
+/** When each signature is needed (pcrSignatures.js roleExpected), in words. */
+const ROLE_WHEN = {
+  patient: "when the patient is transported",
+  facility: "when the patient is transported",
+  crew: "when there was patient contact",
+  driver: "when a transported patient can't sign",
+  witness: "on a refusal",
+  refusal: "on a refusal",
+};
 
 export default function PcrFormSettings({ schema, initial, onSave, onClose }) {
   const [form, setForm] = useState(() => normalizePcrForm(initial));
@@ -80,6 +92,40 @@ export default function PcrFormSettings({ schema, initial, onSave, onClose }) {
             <span>{form.aiNarrative ? "On" : "Off"}</span>
           </label>
         </header>
+      </section>
+
+      <section className="nr-section pcr-sig-settings">
+        <header>
+          <div className="nr-section-title">
+            <span className="nr-section-icon"><PenLine size={16} /></span>
+            <div>
+              <h3>Signatures required before posting</h3>
+              <p>
+                A checked signature blocks posting when the report needs it, until it's signed or marked unable to sign
+                with the reason written down. Unchecked ones are reminders only.
+              </p>
+            </div>
+          </div>
+        </header>
+        <div className="pcr-sig-settings-list">
+          {SIGNATURE_ROLE_IDS.map((id) => {
+            const on = form.requiredSignatures.includes(id);
+            return (
+              <label key={id} className="pcr-refusal-check">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={(e) => change({ ...form, requiredSignatures: SIGNATURE_ROLE_IDS.filter((r) => (r === id ? e.target.checked : form.requiredSignatures.includes(r))) })}
+                />
+                <span><strong>{SIGNATURE_ROLES[id].label}</strong> <span className="nr-muted">({ROLE_WHEN[id]})</span></span>
+              </label>
+            );
+          })}
+          <label className="pcr-refusal-check">
+            <input type="checkbox" checked={form.requireRefusalChecklist} onChange={(e) => change({ ...form, requireRefusalChecklist: e.target.checked })} />
+            <span><strong>Refusal checklist</strong> <span className="nr-muted">(decision-making capacity and risks explained, on a refusal)</span></span>
+          </label>
+        </div>
       </section>
 
       <div className="pcr-settings-body">

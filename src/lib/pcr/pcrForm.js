@@ -8,6 +8,8 @@
  *     sections: { [sectionId]: { hidden } },
  *     fields: { [element]: { hidden, label, help, required, options, pinned, choices, defaultValue } },
  *     aiNarrative: boolean,
+ *     requiredSignatures: string[],      // signature roles (pcrSignatures.js) that block posting when the report needs them
+ *     requireRefusalChecklist: boolean,  // a refusal can't post until its capacity checklist and risks are done
  *   }
  *
  *   - label / help: the department's wording (the NEMSIS name stays visible next to it)
@@ -18,9 +20,12 @@
  *   - defaultValue: filled in on new reports
  *   - hidden: left off the form. NEMSIS Mandatory and Required fields are always shown, so a report stays postable.
  *   - aiNarrative: the AI narrative writer is switched on (it sends de-identified clinical details to an AI service)
+ *   - requiredSignatures: without it, a missing signature is only a documentation suggestion
  */
 import { PCR_SECTIONS, fieldPath, getLeaf, sectionLayout, setLeaf } from "../nemsis/pcrModel.js";
 import { isEmptyLeaf } from "../nemsis/schema.js";
+import { SIGNATURE_ROLE_IDS, requiredSignatureIssues } from "./pcrSignatures.js";
+import { REFUSAL_CARD_PATH, REFUSAL_REASON_EL, isRefusal, refusalChecklist } from "./pcrRefusal.js";
 
 export const EMS_FORM_DOC = "emsForm";
 
@@ -60,7 +65,8 @@ export function normalizePcrForm(raw) {
     if (choices.length) out.choices = choices;
     if (Object.keys(out).length) fields[el] = out;
   }
-  return { sections, fields, aiNarrative: data.aiNarrative === true };
+  const requiredSignatures = SIGNATURE_ROLE_IDS.filter((id) => Array.isArray(data.requiredSignatures) && data.requiredSignatures.includes(id));
+  return { sections, fields, aiNarrative: data.aiNarrative === true, requiredSignatures, requireRefusalChecklist: data.requireRefusalChecklist === true };
 }
 
 const indexCache = new WeakMap();
@@ -167,9 +173,28 @@ export function departmentIssues(schema, nemsis, form) {
   return issues;
 }
 
-/** postCheck(...) plus the department's required fields. */
-export function withDepartmentIssues(check, schema, nemsis, form) {
-  const extra = departmentIssues(schema, nemsis, form);
+/**
+ * The department's posting rules that need more than NEMSIS: required signatures and the refusal checklist.
+ * `report` gives report.signatureNotes and report.refusal.
+ */
+export function departmentSignatureIssues(schema, nemsis, form, report = {}) {
+  const issues = requiredSignatureIssues(schema, nemsis, form?.requiredSignatures, report?.signatureNotes);
+  if (form?.requireRefusalChecklist && isRefusal(schema, nemsis ?? {}) && !refusalChecklist(report?.refusal).complete) {
+    issues.push({
+      path: `${REFUSAL_CARD_PATH}.checklist`,
+      element: REFUSAL_REASON_EL,
+      code: "department-required",
+      severity: "error",
+      blocking: true,
+      message: "Finish the refusal checklist (decision-making capacity and risks explained). Your department requires it before posting.",
+    });
+  }
+  return issues;
+}
+
+/** postCheck(...) plus the department's required fields and signatures. `report`: see departmentSignatureIssues. */
+export function withDepartmentIssues(check, schema, nemsis, form, report = {}) {
+  const extra = [...departmentIssues(schema, nemsis, form), ...departmentSignatureIssues(schema, nemsis, form, report)];
   if (!extra.length) return check;
   return { ...check, ok: false, blocking: [...check.blocking, ...extra], issues: [...(check.issues || []), ...extra] };
 }

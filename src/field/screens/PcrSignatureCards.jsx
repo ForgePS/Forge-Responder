@@ -1,19 +1,23 @@
 /**
- * FORGE FIELD: patient and receiving facility signatures on the "Signatures and files" step. Each card has a
- * signature box (tap to sign on a full-width pad), who signed, and an "unable to sign" section with a NEMSIS reason
- * and written documentation. Works offline: everything is part of the encrypted report on the device.
+ * FORGE FIELD: signatures on the "Signatures and files" step (patient, receiving facility, crew, driver, witness; the
+ * refusal and its witness are in PcrRefusalCard on the Disposition step). Each card has a signature box (tap to sign
+ * on a full-width pad), who signed, an "unable to sign" section with a NEMSIS reason and written documentation, and a
+ * reminder when this report needs it. Works offline: everything is part of the encrypted report on the device.
  */
 import { useState } from "react";
-import { CheckCircle2, PenLine, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, PenLine, Trash2 } from "lucide-react";
 import { getValue, signatureImage } from "../../lib/nemsis/pcrModel.js";
 import {
   PAPER_COPY,
   PATIENT_SIGNERS,
   REPRESENTATIVE_SIGNER,
   SIGNATURE_ROLES,
-  SIGNATURE_ROLE_IDS,
   clearRoleSignature,
+  roleCards,
+  roleDone,
+  roleExpected,
   roleSignature,
+  signatureContext,
   setRoleField,
   setRoleUnable,
   signRole,
@@ -30,16 +34,26 @@ function formatTime(value) {
   return date && !Number.isNaN(date.getTime()) ? date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
 }
 
-/** ctx: { schema, pcr, setPcr, readOnly }; notes: report.signatureNotes; setNotes(fn) changes them. */
-export default function PcrSignatureCards({ ctx, notes, setNotes }) {
+/**
+ * ctx: { schema, pcr, setPcr, readOnly }; notes: report.signatureNotes; setNotes(fn) changes them; required: the
+ * role ids the department requires before posting.
+ */
+export default function PcrSignatureCards({ ctx, notes, setNotes, required = [] }) {
+  const context = signatureContext(ctx.schema, ctx.pcr);
   return (
     <>
-      {SIGNATURE_ROLE_IDS.map((id) => <RoleCard key={id} roleId={id} ctx={ctx} notes={notes} setNotes={setNotes} />)}
+      {roleCards(ctx.schema, ctx.pcr, context).signatures.map((id) => (
+        <RoleCard key={id} roleId={id} ctx={ctx} notes={notes} setNotes={setNotes} context={context} required={required} />
+      ))}
     </>
   );
 }
 
-function RoleCard({ roleId, ctx, notes, setNotes }) {
+const PATIENT_ROLES = new Set(["patient", "refusal"]);
+const NAMED_ROLES = new Set(["facility", "crew", "driver", "witness"]);
+const NAME_LABELS = { facility: "Staff", crew: "Provider", driver: "Crew member", witness: "Witness" };
+
+export function RoleCard({ roleId, ctx, notes, setNotes, context, required = [] }) {
   const { schema, pcr, setPcr, readOnly } = ctx;
   const role = SIGNATURE_ROLES[roleId];
   const sig = roleSignature(schema, pcr, roleId);
@@ -52,8 +66,12 @@ function RoleCard({ roleId, ctx, notes, setNotes }) {
   const note = signatureNote({ signatureNotes: notes }, roleId);
   const set = (el, value) => setPcr((current) => setRoleField(schema, current, roleId, el, value));
   const representative = sig.signer === REPRESENTATIVE_SIGNER;
+  const forPatient = PATIENT_ROLES.has(roleId);
   const patientName = [getValue(schema, pcr, "ePatient.03"), getValue(schema, pcr, "ePatient.02")].filter(Boolean).join(" ");
   const facility = String(getValue(schema, pcr, "eDisposition.01") ?? "");
+  const expected = roleExpected(roleId, context || {});
+  const departmentRequired = required.includes(roleId);
+  const reminder = expected && !roleDone(schema, pcr, roleId, notes);
 
   let status = "Not signed yet";
   if (image) status = `Signed${sig.signedAt ? ` ${formatTime(sig.signedAt)}` : ""}`;
@@ -71,13 +89,18 @@ function RoleCard({ roleId, ctx, notes, setNotes }) {
 
   return (
     <Section title={role.label} aside={<span className={cx("fa-sig-state", image && "is-signed", sig.unable && "is-unable")}>{image ? <CheckCircle2 size={16} /> : null}{status}</span>}>
-      <p className="fa-hint">
-        {roleId === "patient"
-          ? (patientName ? `Patient: ${patientName}` : "The patient's name isn't charted yet.")
-          : (facility ? `Receiving facility: ${facility}` : "No destination charted yet (Transport).")}
-      </p>
+      {reminder ? (
+        <p className={cx("fa-sig-reminder", departmentRequired && "is-required")} role="status">
+          <AlertTriangle size={18} /> <span>{departmentRequired ? "Required before posting." : "Needed for this report."} {role.hint}</span>
+        </p>
+      ) : !expected ? <p className="fa-hint">{role.hint}{departmentRequired ? " Required before posting when it applies." : ""}</p> : null}
+      {forPatient ? (
+        <p className="fa-hint">{patientName ? `Patient: ${patientName}` : "The patient's name isn't charted yet."}</p>
+      ) : roleId === "facility" ? (
+        <p className="fa-hint">{facility ? `Receiving facility: ${facility}` : "No destination charted yet (Transport)."}</p>
+      ) : null}
 
-      {roleId === "patient" ? (
+      {forPatient ? (
         <>
           <Field label="Signed by">
             {readOnly ? <p>{schema.codeLabel("eOther.12", sig.signer || PATIENT_SIGNERS[0], "EMSDataSet")}</p> : (
@@ -92,19 +115,19 @@ function RoleCard({ roleId, ctx, notes, setNotes }) {
               </select>
             </Field>
           ) : null}
-          <Field label="Signing for">
+          <Field label={roleId === "refusal" ? "Refusing" : "Signing for"}>
             {readOnly ? <p>{sig.reasons.map((r) => schema.codeLabel("eOther.13", r, "EMSDataSet")).join(", ") || "—"}</p> : (
               <Chips ariaLabel="Signing for" values={sig.reasons} options={codeOptions(schema, "eOther.13", role.reasonChoices)} onChange={(v) => set("eOther.13", v)} />
             )}
           </Field>
         </>
       ) : null}
-      {roleId === "facility" || representative ? (
+      {NAMED_ROLES.has(roleId) || representative ? (
         <div className="fa-pcr-pair">
-          <Field label={roleId === "facility" ? "Staff first name" : "First name"}>
+          <Field label={NAME_LABELS[roleId] ? `${NAME_LABELS[roleId]} first name` : "First name"}>
             <TextInput value={sig.firstName} disabled={readOnly} autoComplete="off" onChange={(v) => set("eOther.21", v)} />
           </Field>
-          <Field label={roleId === "facility" ? "Staff last name" : "Last name"}>
+          <Field label={NAME_LABELS[roleId] ? `${NAME_LABELS[roleId]} last name` : "Last name"}>
             <TextInput value={sig.lastName} disabled={readOnly} autoComplete="off" onChange={(v) => set("eOther.20", v)} />
           </Field>
         </div>
@@ -134,13 +157,13 @@ function RoleCard({ roleId, ctx, notes, setNotes }) {
       {!readOnly && !sig.unable ? (
         <label className="fa-sig-unable-toggle">
           <input type="checkbox" checked={unableOpen} onChange={(event) => setUnableOpen(event.target.checked)} />
-          {roleId === "patient" ? "Patient unable to sign" : "Signature couldn't be obtained"}
+          {forPatient ? "Patient unable to sign" : "Signature couldn't be obtained"}
         </label>
       ) : null}
 
       {unable ? (
         <fieldset className="fa-pcr-group fa-sig-unable">
-          <legend>{roleId === "patient" ? "Unable to sign" : "Signature not obtained"}</legend>
+          <legend>{forPatient ? "Unable to sign" : "Signature not obtained"}</legend>
           <Field label="Reason" required>
             <select
               className="fa-input"

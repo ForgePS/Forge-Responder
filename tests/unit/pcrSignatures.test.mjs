@@ -36,8 +36,8 @@ const dataUrl = `data:image/png;base64,${PNG}`;
 const at = (i) => ({ [SIGNATURE_GROUP]: i });
 
 test("role rows are made with their defaults and found again; other signature rows are left alone", () => {
-  // A witness row charted first stays in the plain list.
-  let pcr = setLeaf(schema, {}, "eOther.12", "4512019", at(0));
+  // A controlled substance waste row charted first stays in the plain list.
+  let pcr = setLeaf(schema, setLeaf(schema, {}, "eOther.12", "4512001", at(0)), "eOther.13", ["4513013"], at(0));
   assert.equal(roleRowIndex(schema, pcr, "patient"), -1);
   const made = ensureRoleRow(schema, pcr, "patient");
   pcr = made.pcr;
@@ -124,7 +124,7 @@ test("documentation is kept on the report, suggested when missing, and printed",
   assert.deepEqual(signatureGaps(schema, pcr, { notes: {} }), [], "a paper copy needs no explanation");
 
   // Transported: both signatures (or reasons) are expected.
-  assert.deepEqual(signatureGaps(schema, {}, { transported: true }).map((g) => g.code), ["transport-no-patient-signature", "transport-no-facility-signature"]);
+  assert.deepEqual(signatureGaps(schema, {}, { transported: true }).map((g) => g.code), ["transport-no-patient-signature", "transport-no-facility-signature", "no-crew-signature"]);
   const transported = setLeaf(schema, structuredClone(fixture.data), "eDisposition.30", "4230001");
   const codes = (n) => documentationSuggestions(schema, transported, { signatureNotes: n }).map((s) => s.code).filter((c) => c.includes("signature") || c.includes("sign-"));
   assert.ok(codes({}).includes("transport-no-facility-signature"));

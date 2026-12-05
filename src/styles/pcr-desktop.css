@@ -208,6 +208,22 @@
 .pcr-sig-unable-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; cursor: pointer; }
 .pcr-sig-unable { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 8px; }
 .pcr-sig-unable legend { padding: 0 4px; font-weight: 600; font-size: 0.88rem; }
+.pcr-sig-card.is-needed { border-color: color-mix(in srgb, var(--nr-warn) 45%, var(--nr-border)); }
+.pcr-sig-reminder { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 6px 8px; border-radius: 6px; font-size: 0.84rem; background: color-mix(in srgb, var(--nr-warn) 12%, transparent); }
+.pcr-sig-reminder svg { flex: none; margin-top: 2px; color: var(--nr-warn); }
+.pcr-sig-reminder.is-required { background: color-mix(in srgb, var(--nr-bad) 12%, transparent); }
+.pcr-sig-reminder.is-required svg { color: var(--nr-bad); }
+.pcr-refusal > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pcr-refusal-state { display: inline-flex; align-items: center; gap: 4px; font-size: 0.82rem; color: var(--nr-warn); white-space: nowrap; }
+.pcr-refusal-state.is-done { color: var(--nr-ok); }
+.pcr-refusal-group { display: grid; gap: 8px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 8px; }
+.pcr-refusal-group legend { padding: 0 4px; font-weight: 600; font-size: 0.9rem; }
+.pcr-refusal-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pcr-refusal-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.9rem; }
+.pcr-refusal-list li.is-concern > span { color: var(--nr-bad); font-weight: 600; }
+.pcr-refusal-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.pcr-refusal-check input { margin-top: 3px; }
+.pcr-sig-settings-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 18px; }
 
 /* Patient weight: kilograms and pounds side by side */
 .pcr-weight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

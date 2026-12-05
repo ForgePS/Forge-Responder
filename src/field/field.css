@@ -2774,6 +2774,10 @@ a.fa-tile:visited {
 .fa-sig-unable-toggle { display: flex; align-items: center; gap: 10px; min-height: var(--fa-tap, 44px); margin-top: 8px; font-weight: 600; }
 .fa-sig-unable-toggle input { width: 22px; height: 22px; }
 .fa-sig-unable { display: grid; gap: 10px; }
+.fa-sig-reminder { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; font-weight: 600; background: color-mix(in srgb, var(--fa-warn) 14%, transparent); }
+.fa-sig-reminder svg { flex: none; margin-top: 2px; color: var(--fa-warn); }
+.fa-sig-reminder.is-required { background: color-mix(in srgb, var(--fa-bad) 14%, transparent); }
+.fa-sig-reminder.is-required svg { color: var(--fa-bad); }
 .fa-pcr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
 
 /* ------------------------- ePCR billing documents ---------------------------- */
