@@ -5,9 +5,12 @@ import { fieldPath, postCheck } from "../nemsis/pcrModel.js";
 import { withDepartmentIssues } from "./pcrForm.js";
 import { setPath, threeWayMerge } from "../../field/fieldMerge.js";
 
-/** What has to be fixed before posting: NEMSIS, department requirements, and an AI narrative nobody has confirmed. */
-export function postIssues(schema, form, nemsis, aiNarrative) {
-  let result = withDepartmentIssues(postCheck(schema, nemsis), schema, nemsis, form);
+/**
+ * What has to be fixed before posting: NEMSIS, department requirements (fields, signatures, refusal checklist), and
+ * an AI narrative nobody has confirmed. `report` gives signatureNotes and refusal.
+ */
+export function postIssues(schema, form, nemsis, aiNarrative, report = {}) {
+  let result = withDepartmentIssues(postCheck(schema, nemsis), schema, nemsis, form, report);
   if (aiNarrative?.generated && !aiNarrative?.reviewedAt) {
     const issue = { path: fieldPath(schema, "eNarrative.01"), element: "eNarrative.01", code: "ai-review", severity: "error", blocking: true, message: "Read the AI-written narrative and confirm it's accurate." };
     result = { ...result, ok: false, blocking: [...result.blocking, issue], issues: [...result.issues, issue] };

@@ -2738,6 +2738,23 @@ a.fa-tile:visited {
   color: var(--fa-bad);
 }
 
+/* ePCR treatment flowchart (PcrFlowchart.jsx): a vertical timeline; each entry opens its row. */
+.fa-flow { list-style: none; margin: 0 0 8px; padding: 0; position: relative; }
+.fa-flow::before { content: ""; position: absolute; left: 83px; top: 14px; bottom: 14px; width: 2px; background: var(--fa-border); }
+.fa-flow-entry { display: grid; grid-template-columns: 56px 34px minmax(0, 1fr); gap: 0 8px; align-items: start; width: 100%; min-height: var(--fa-tap, 48px); padding: 8px 4px; border: 0; border-radius: 10px; background: none; color: var(--fa-text); font: inherit; text-align: left; cursor: pointer; position: relative; }
+.fa-flow-entry:active, .fa-flow-entry:focus-visible { background: var(--fa-muted-bg); }
+.fa-flow-time { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; padding-top: 5px; }
+.fa-flow-dot { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: var(--fa-surface); border: 2px solid var(--fa-border); color: var(--fa-muted); }
+.fa-flow-entry.is-vitals .fa-flow-dot { border-color: var(--fa-info); color: var(--fa-info); }
+.fa-flow-entry.is-medication .fa-flow-dot { border-color: var(--fa-ok); color: var(--fa-ok); }
+.fa-flow-entry.is-procedure .fa-flow-dot { border-color: var(--fa-warn); color: var(--fa-warn); }
+.fa-flow-text { display: grid; gap: 2px; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; }
+.fa-flow-text small { color: var(--fa-muted); font-size: 14px; }
+.fa-flow-entry.is-time .fa-flow-text strong { font-weight: 600; color: var(--fa-muted); }
+.fa-flow-untimed { margin: 14px 0 4px; font-size: 16px; color: var(--fa-warn); }
+.fa-pcr-group[id] { scroll-margin-top: 84px; }
+.fa-pcr-group.is-target { border-color: var(--fa-primary); transition: border-color 1.2s; }
+
 /* ePCR signature pad (SignaturePad.jsx) */
 .fa-sig { display: grid; gap: 8px; margin-top: 4px; }
 .fa-sig-label { font-weight: 600; }
@@ -2757,6 +2774,10 @@ a.fa-tile:visited {
 .fa-sig-unable-toggle { display: flex; align-items: center; gap: 10px; min-height: var(--fa-tap, 44px); margin-top: 8px; font-weight: 600; }
 .fa-sig-unable-toggle input { width: 22px; height: 22px; }
 .fa-sig-unable { display: grid; gap: 10px; }
+.fa-sig-reminder { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; font-weight: 600; background: color-mix(in srgb, var(--fa-warn) 14%, transparent); }
+.fa-sig-reminder svg { flex: none; margin-top: 2px; color: var(--fa-warn); }
+.fa-sig-reminder.is-required { background: color-mix(in srgb, var(--fa-bad) 14%, transparent); }
+.fa-sig-reminder.is-required svg { color: var(--fa-bad); }
 .fa-pcr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
 
 /* ------------------------- ePCR billing documents ---------------------------- */
@@ -2830,3 +2851,42 @@ a.fa-tile:visited {
 .fa-section-head h2 svg { vertical-align: -3px; margin-right: 4px; }
 .fa-pcr-group .fa-hint svg { vertical-align: -3px; }
 .fa-pcr-group > .fa-btn { margin-top: 10px; }
+
+/* Body diagram on the Assessment step (PcrAnatomy, components/pcr/BodyDiagram) */
+.fa-anatomy-figure { margin-top: 12px; }
+.fa-anatomy-sides { text-align: center; margin: 6px 0 0; }
+.fa-anatomy-panel { position: relative; margin-top: 12px; }
+.fa-anatomy-close { position: absolute; top: 6px; right: 6px; }
+.fa-anatomy-list { margin-top: 14px; }
+.fa-anatomy-list h3 { margin: 0 0 8px; font-size: 1rem; }
+.fa-anatomy-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fa-anatomy-list li { display: flex; align-items: center; gap: 6px; }
+.fa-anatomy-item { flex: 1 1 auto; min-width: 0; min-height: var(--fa-tap); display: grid; gap: 2px; align-content: center; padding: 8px 12px; border: 1px solid var(--fa-border); border-radius: 12px; background: var(--fa-surface); color: var(--fa-text); font: inherit; text-align: left; }
+.fa-anatomy-item small { color: var(--fa-muted); }
+.fa-anatomy-figure .pcr-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 16px 12px 10px; border-radius: 14px; background: #fbf8f6; border: 1px solid #efe6e0; }
+.fa-anatomy-figure .pcr-body-view { margin: 0; text-align: center; min-width: 0; max-width: 340px; justify-self: center; width: 100%; }
+.fa-anatomy-figure .pcr-body-view svg { display: block; width: 100%; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; overflow: visible; }
+.fa-anatomy-figure .pcr-body-view figcaption { margin-top: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8a7e78; }
+.fa-anatomy-figure .pcr-body-side { font-size: 12px; font-weight: 700; fill: #a89b94; }
+.fa-anatomy-figure .pcr-body-outline path { fill: none; stroke: none; }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-skin path { fill: #f4ab8a; }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region { fill: transparent; stroke: none; transition: fill 0.12s; }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region[role="button"] { cursor: pointer; }
+@media (hover: hover) { :is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region[role="button"]:hover { fill: rgba(176, 72, 40, 0.16); } }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region:focus { outline: none; }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region:focus-visible { fill: rgba(29, 78, 216, 0.22); }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region.is-charted { fill: rgba(220, 38, 38, 0.26); }
+@media (hover: hover) { :is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region.is-charted:hover { fill: rgba(220, 38, 38, 0.36); } }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-region.is-selected { fill: rgba(29, 78, 216, 0.24); }
+.fa-anatomy-figure .pcr-body-detail path { fill: none; stroke: #d6825f; stroke-width: 1; stroke-linecap: round; pointer-events: none; }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-markers { pointer-events: none; }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-marker { fill: #fff; stroke: #1d4ed8; stroke-width: 2; }
+:is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-marker.is-charted { fill: #16a34a; stroke: #fff; stroke-width: 1.8; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
+.fa-anatomy-switches { display: grid; gap: 8px; }
+/* Close-up of a hand or foot (BodyCloseUp.jsx). */
+.fa-anatomy-panel .pcr-closeup { display: grid; gap: 8px; justify-items: center; margin-bottom: 12px; padding: 10px; border-radius: 14px; background: #fbf8f6; border: 1px solid #efe6e0; }
+.fa-anatomy-panel .pcr-closeup svg { display: block; width: 100%; max-width: 260px; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; overflow: visible; }
+.fa-anatomy-panel .pcr-closeup .pcr-body-skin path { stroke: #d6825f; stroke-width: 1; }
+.pcr-closeup-switch { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--fa-border); border-radius: 12px; background: var(--fa-surface); }
+.pcr-closeup-switch button { white-space: nowrap; min-height: 44px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: var(--fa-text); font: inherit; font-weight: 600; }
+.pcr-closeup-switch button.is-on { background: var(--fa-primary); color: var(--fa-primary-text); }

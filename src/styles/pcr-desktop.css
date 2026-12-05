@@ -131,6 +131,25 @@
 .pcr-trend th, .pcr-trend td { padding: 4px 6px; border-bottom: 1px solid var(--nr-border); text-align: left; white-space: nowrap; }
 .pcr-trend td.flag { color: var(--nr-warn); font-weight: 700; }
 .pcr-trend-scroll { overflow-x: auto; }
+/* Treatment flowchart (PcrFlowchart.jsx): a vertical timeline; each entry jumps to its row. */
+.pcr-flow { padding: 4px 16px 16px; }
+.pcr-flow ol { list-style: none; margin: 0; padding: 0; position: relative; }
+.pcr-flow ol::before { content: ""; position: absolute; left: 71px; top: 10px; bottom: 10px; width: 2px; background: var(--nr-border); }
+.pcr-flow-entry > button, .pcr-flow-entry > div { display: grid; grid-template-columns: 48px 28px minmax(0, 1fr); gap: 0 8px; align-items: start; width: 100%; padding: 6px 4px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; position: relative; }
+.pcr-flow-entry > button { cursor: pointer; }
+.pcr-flow-entry > button:hover, .pcr-flow-entry > button:focus-visible { background: var(--nr-accent-soft); }
+.pcr-flow-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13px; padding-top: 3px; text-align: right; }
+.pcr-flow-dot { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; background: var(--nr-surface); border: 2px solid var(--nr-border); color: var(--nr-muted); }
+.pcr-flow-vitals { border-color: var(--nr-accent); color: var(--nr-accent); }
+.pcr-flow-medication { border-color: var(--nr-ok); color: var(--nr-ok); }
+.pcr-flow-procedure { border-color: var(--nr-warn); color: var(--nr-warn); }
+.pcr-flow-text { display: grid; gap: 1px; min-width: 0; font-size: 14px; padding-top: 2px; }
+.pcr-flow-kind { color: var(--nr-muted); font-size: 12px; }
+.pcr-flow-detail { font-size: 13px; overflow-wrap: anywhere; }
+.pcr-flow-entry.is-time .pcr-flow-text strong { font-weight: 600; color: var(--nr-muted); }
+.pcr-flow-untimed { margin: 14px 0 4px; font-size: 13px; color: var(--nr-warn); }
+.pcr-group[id] { scroll-margin-top: 16px; }
+.pcr-row-target { outline: 2px solid var(--nr-accent); outline-offset: 2px; transition: outline-color 1.2s; }
 .pcr-history { list-style: none; margin: 0; padding: 0 16px 16px; display: grid; gap: 8px; }
 .pcr-history > li { padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 10px; display: grid; gap: 4px; font-size: 14px; }
 .pcr-history small { color: var(--nr-muted); }
@@ -189,6 +208,22 @@
 .pcr-sig-unable-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; cursor: pointer; }
 .pcr-sig-unable { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 8px; }
 .pcr-sig-unable legend { padding: 0 4px; font-weight: 600; font-size: 0.88rem; }
+.pcr-sig-card.is-needed { border-color: color-mix(in srgb, var(--nr-warn) 45%, var(--nr-border)); }
+.pcr-sig-reminder { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 6px 8px; border-radius: 6px; font-size: 0.84rem; background: color-mix(in srgb, var(--nr-warn) 12%, transparent); }
+.pcr-sig-reminder svg { flex: none; margin-top: 2px; color: var(--nr-warn); }
+.pcr-sig-reminder.is-required { background: color-mix(in srgb, var(--nr-bad) 12%, transparent); }
+.pcr-sig-reminder.is-required svg { color: var(--nr-bad); }
+.pcr-refusal > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pcr-refusal-state { display: inline-flex; align-items: center; gap: 4px; font-size: 0.82rem; color: var(--nr-warn); white-space: nowrap; }
+.pcr-refusal-state.is-done { color: var(--nr-ok); }
+.pcr-refusal-group { display: grid; gap: 8px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 8px; }
+.pcr-refusal-group legend { padding: 0 4px; font-weight: 600; font-size: 0.9rem; }
+.pcr-refusal-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pcr-refusal-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.9rem; }
+.pcr-refusal-list li.is-concern > span { color: var(--nr-bad); font-weight: 600; }
+.pcr-refusal-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.pcr-refusal-check input { margin-top: 3px; }
+.pcr-sig-settings-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 18px; }
 
 /* Patient weight: kilograms and pounds side by side */
 .pcr-weight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -202,3 +237,53 @@
 .pcr-wc-bill { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pcr-wc-bill p { display: flex; gap: 6px; align-items: center; margin: 0; }
 .pcr-wc-closed { margin: 10px 0 0; }
+
+/* Body diagram on the Assessment step (PcrAnatomy, BodyDiagram) */
+.pcr-anatomy > header { flex-wrap: wrap; gap: 8px; }
+.pcr-anatomy-exam { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--nr-muted); }
+.pcr-anatomy-exam .nr-input { width: auto; }
+.pcr-anatomy-body { display: grid; grid-template-columns: minmax(300px, 500px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .pcr-anatomy .pcr-anatomy-body { grid-template-columns: 1fr; } }
+.pcr-anatomy-side { display: grid; gap: 14px; min-width: 0; }
+.pcr-anatomy-panel { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--nr-border); border-radius: 12px; background: var(--nr-surface-2); }
+.pcr-anatomy-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pcr-anatomy-panel-head h4, .pcr-anatomy-list h4 { margin: 0; font-size: 0.95rem; }
+.pcr-anatomy-field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--nr-muted); }
+.pcr-anatomy-field .nr-picker { font-weight: 400; color: var(--nr-text); }
+.pcr-anatomy-location { margin: 0; font-size: 13px; color: var(--nr-muted); }
+.pcr-anatomy-hint { margin: 0; }
+.pcr-anatomy-list { display: grid; gap: 6px; }
+.pcr-anatomy-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pcr-anatomy-list li { display: flex; align-items: center; gap: 6px; }
+.pcr-anatomy-item { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; border: 1px solid var(--nr-border); border-radius: 8px; background: var(--nr-surface); color: var(--nr-text); font: inherit; font-size: 13px; text-align: left; }
+button.pcr-anatomy-item { cursor: pointer; }
+button.pcr-anatomy-item:hover { border-color: var(--nr-accent); }
+.pcr-anatomy-item span { color: var(--nr-muted); font-size: 12px; }
+.pcr-anatomy .pcr-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 16px 12px 10px; border-radius: 14px; background: #fbf8f6; border: 1px solid #efe6e0; }
+.pcr-anatomy .pcr-body-view { margin: 0; text-align: center; min-width: 0; }
+.pcr-anatomy .pcr-body-view svg { display: block; width: 100%; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; overflow: visible; }
+.pcr-anatomy .pcr-body-view figcaption { margin-top: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8a7e78; }
+.pcr-anatomy .pcr-body-side { font-size: 12px; font-weight: 700; fill: #a89b94; }
+.pcr-anatomy .pcr-body-outline path { fill: none; stroke: none; }
+.pcr-anatomy .pcr-body-skin path { fill: #f4ab8a; }
+.pcr-anatomy .pcr-body-region { fill: transparent; stroke: none; transition: fill 0.12s; }
+.pcr-anatomy .pcr-body-region[role="button"] { cursor: pointer; }
+.pcr-anatomy .pcr-body-region[role="button"]:hover { fill: rgba(176, 72, 40, 0.16); }
+.pcr-anatomy .pcr-body-region:focus { outline: none; }
+.pcr-anatomy .pcr-body-region:focus-visible { fill: rgba(29, 78, 216, 0.22); }
+.pcr-anatomy .pcr-body-region.is-charted { fill: rgba(220, 38, 38, 0.26); }
+.pcr-anatomy .pcr-body-region.is-charted:hover { fill: rgba(220, 38, 38, 0.36); }
+.pcr-anatomy .pcr-body-region.is-selected { fill: rgba(29, 78, 216, 0.24); }
+.pcr-anatomy .pcr-body-detail path { fill: none; stroke: #d6825f; stroke-width: 1; stroke-linecap: round; pointer-events: none; }
+.pcr-anatomy .pcr-body-markers { pointer-events: none; }
+.pcr-anatomy .pcr-body-marker { fill: #fff; stroke: #1d4ed8; stroke-width: 2; }
+.pcr-anatomy .pcr-body-marker.is-charted { fill: #16a34a; stroke: #fff; stroke-width: 1.8; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
+/* Close-up of a hand or foot (BodyCloseUp.jsx). */
+.pcr-anatomy .pcr-closeup { display: grid; gap: 8px; justify-items: center; padding: 10px; border-radius: 12px; background: #fbf8f6; border: 1px solid #efe6e0; }
+.pcr-anatomy .pcr-closeup svg { display: block; width: 100%; max-width: 220px; height: auto; user-select: none; overflow: visible; }
+.pcr-anatomy .pcr-closeup .pcr-body-skin path { stroke: #d6825f; stroke-width: 1; }
+.pcr-anatomy .pcr-closeup-switch { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--nr-border); border-radius: 9px; background: var(--nr-surface); }
+.pcr-anatomy .pcr-closeup-switch button { white-space: nowrap; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--nr-text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.pcr-anatomy .pcr-closeup-switch button.is-on { background: var(--nr-accent-soft, rgba(29, 78, 216, 0.12)); color: var(--nr-accent, #1d4ed8); }
+.pcr-anatomy-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pcr-anatomy-figures { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--nr-border); border-radius: 10px; }
