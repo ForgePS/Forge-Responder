@@ -10,6 +10,7 @@
 const STATUS_CLASSES = Object.freeze([
   "accepted",
   "accepted-with-warnings",
+  "partial",
   "pending",
   "duplicate",
   "rejected",
@@ -79,7 +80,10 @@ function classifyStatus(value, operation = "SubmitData") {
   }
 
   if (code === 1 || code > 100) return out("accepted");
-  if (code >= 2 && code <= 6) return out("accepted-with-warnings");
+  if (code >= 2 && code <= 5) return out("accepted-with-warnings");
+  // 6 is a partial import with [ERROR] Schematron findings: part of the record is missing at the state, so it is
+  // never counted as accepted.
+  if (code === 6) return out("partial");
   if (code === 0 || code === 10) return out("pending", { final: false });
   if (code === -11) return out("duplicate");
   if ((code <= -12 && code >= -16) || code === -30 || code < -100) return out("rejected");

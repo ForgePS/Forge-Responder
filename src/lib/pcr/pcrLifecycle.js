@@ -53,6 +53,7 @@ export const STATE_SUBMISSION_STATUSES = Object.freeze({
   pending: { label: "Waiting on state", tone: "muted", detail: "The state received it and is still processing it" },
   accepted: { label: "Accepted by state", tone: "good", detail: "" },
   "accepted-with-warnings": { label: "Accepted with warnings", tone: "good", detail: "The state accepted it and reported findings to review" },
+  "partially-accepted": { label: "Partly accepted by state", tone: "warn", detail: "The state imported only part of it and reported [ERROR] findings. Review them, then amend and re-post the report to resubmit" },
   rejected: { label: "Rejected by state", tone: "bad", detail: "Fix the findings, then amend and re-post the report to resubmit" },
   retrying: { label: "Couldn't reach state", tone: "warn", detail: "FORGE will try again automatically" },
   "needs-attention": { label: "State connection problem", tone: "bad", detail: "An administrator needs to check the state connection" },
