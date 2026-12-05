@@ -91,7 +91,8 @@ describe("state profile versions", () => {
     assert.throws(() => profiles.prepareProfileVersion(input({ schematron: [{ fileName: "x.sch", text: "<!DOCTYPE x>" + EMS_SCH }] }), { now }), /DOCTYPE/);
     assert.throws(() => profiles.prepareProfileVersion(input({ stateCode: "MS" }), { now }), /two-digit/);
     assert.throws(() => profiles.prepareProfileVersion(input({ deadlineDays: 0 }), { now }), /1 to 365/);
-    assert.throws(() => profiles.prepareProfileVersion(input({ schemaVersion: "3.4.0" }), { now }), /3\.5\.0 or 3\.5\.1/);
+    assert.throws(() => profiles.prepareProfileVersion(input({ schemaVersion: "3.4.0" }), { now }), /3\.5\.1 only/);
+    assert.throws(() => profiles.prepareProfileVersion(input({ schemaVersion: "3.5.0" }), { now }), /3\.5\.1 only/, "the sender only builds 3.5.1 files");
   });
 
   it("passes only the matching dataset's files to the check", () => {
@@ -173,6 +174,19 @@ describe("queueing and leases", () => {
     assert.equal(worker.claimable(sub({ status: "sending", leaseUntil: "2026-12-05T11:00:00Z" }), now), true, "a crashed run's lease ran out");
     assert.equal(worker.claimable(sub({ status: "pending" }), now), false);
     assert.equal(worker.claimable({ ...sub({ status: "queued" }), status: "draft" }, now), false, "unlocked for amendment");
+  });
+
+  it("holds a sent version back when the connection now points somewhere else", () => {
+    const to = { stateCode: "28", environment: "onboarding" };
+    const here = { stateCode: "28", environment: "onboarding" };
+    const sub = (stateSubmission) => posted({ stateSubmission: { submittedHash: "h1", submittedTo: to, ...stateSubmission } });
+    assert.equal(worker.heldByTargetChange(sub({ status: "pending" }), here), false);
+    assert.equal(worker.heldByTargetChange(sub({ status: "pending" }), { ...here, environment: "production" }), true);
+    assert.equal(worker.heldByTargetChange(sub({ status: "status-lost" }), { ...here, stateCode: "10" }), true);
+    assert.equal(worker.heldByTargetChange(sub({ status: "retrying" }), { ...here, stateCode: "10" }), true);
+    assert.equal(worker.heldByTargetChange(sub({ status: "queued" }), { ...here, stateCode: "10" }), false, "a queued version goes to the current target");
+    assert.equal(worker.heldByTargetChange(sub({ status: "retrying", submittedHash: "h0" }), { ...here, stateCode: "10" }), false, "an amendment was never sent anywhere");
+    assert.equal(worker.heldByTargetChange(posted({ stateSubmission: { status: "pending", submittedHash: "h1" } }), here), false, "older summaries without a target");
   });
 });
 

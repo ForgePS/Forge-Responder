@@ -38,7 +38,8 @@ describe("status codes (from the WSDL)", () => {
 
   it("sorts every SubmitData code", () => {
     assert.equal(cls(1), "accepted");
-    for (const c of [2, 3, 4, 5, 6]) assert.equal(cls(c), "accepted-with-warnings", `code ${c}`);
+    for (const c of [2, 3, 4, 5]) assert.equal(cls(c), "accepted-with-warnings", `code ${c}`);
+    assert.equal(cls(6), "partial", "a partial import isn't an acceptance");
     for (const c of [0, 10]) assert.equal(cls(c), "pending", `code ${c}`);
     assert.equal(cls(-11), "duplicate");
     for (const c of [-12, -13, -14, -15, -16, -30]) assert.equal(cls(c), "rejected", `code ${c}`);
@@ -265,6 +266,32 @@ describe("submission records and the PCR summary", () => {
     assert.equal(subs.applyRecord({ submittedHash: "other" }, subs.submissionRecord({ pcr, result: result(-11), now })).status, "rejected");
   });
 
+  it("code 6 (partly imported) is never recorded as accepted, and the same version isn't resent on its own", () => {
+    const partial = subs.applyRecord({ status: "sending" }, subs.submissionRecord({ pcr, result: result(6), now }));
+    assert.equal(partial.status, "partially-accepted");
+    assert.equal(partial.acceptedHash, "");
+    assert.equal(subs.shouldQueue({ status: "posted", postedHash: "hash-1", stateSubmission: partial }), false);
+    assert.equal(subs.shouldQueue({ status: "posted", postedHash: "hash-2", stateSubmission: partial }), true, "the amendment is queued");
+    const polled = subs.applyRecord({ status: "pending", submittedHash: "hash-1", requestHandle: "h-1" }, subs.submissionRecord({ operation: "RetrieveStatus", pcr, result: result(6, "RetrieveStatus"), now }));
+    assert.equal(polled.status, "partially-accepted");
+    assert.equal(polled.acceptedHash, "");
+    // A duplicate of a version the state only partly imported stays partly imported.
+    assert.equal(subs.applyRecord(partial, subs.submissionRecord({ pcr, result: result(-11), now })).status, "partially-accepted");
+  });
+
+  it("a status check binds acceptance to the version that was sent, not an amendment made meanwhile", () => {
+    // hash-1 was sent and is pending; the report was amended and re-posted as hash-2 before the state answered.
+    const pending = { status: "pending", submittedHash: "hash-1", attempts: 1, requestHandle: "h-1" };
+    const amended = { postedHash: "hash-2", amendments: 1 };
+    const answered = subs.applyRecord(pending, subs.submissionRecord({ operation: "RetrieveStatus", pcr: amended, result: result(1, "RetrieveStatus"), requestHandle: "h-1", now }));
+    assert.equal(answered.status, "accepted");
+    assert.equal(answered.acceptedHash, "hash-1", "the earlier version is the one accepted");
+    assert.equal(answered.submittedHash, "hash-1");
+    const report = { status: "posted", postedHash: "hash-2", postedAt: "2026-12-05T11:00:00Z", nemsisCheck: { ok: true }, stateSubmission: answered };
+    assert.equal(subs.shouldQueue(report), true, "the amendment still goes to the state");
+    assert.equal(submissionStatus(report, { operational: true }, { now }).id, "out-of-date", "and isn't shown as accepted");
+  });
+
   it("a lost status sends the same version again", () => {
     const lost = subs.applyRecord({ status: "pending", submittedHash: "hash-1", requestHandle: "h-1" }, subs.submissionRecord({ operation: "RetrieveStatus", pcr, result: result(-43, "RetrieveStatus"), now }));
     assert.equal(lost.status, "status-lost");
@@ -312,6 +339,12 @@ describe("submission badge (submissionStatus)", () => {
     assert.equal(rej.tone, "bad");
     assert.match(rej.detail, /state code -14/);
     assert.equal(submissionStatus(posted({ status: "needs-attention" }), conn, { now }).label, "State connection problem");
+    const held = submissionStatus(posted({ status: "needs-attention", attentionReason: "target-changed" }), conn, { now });
+    assert.deepEqual([held.id, held.label, held.tone], ["needs-attention", "State connection changed", "bad"]);
+    assert.match(held.detail, /Send again now/);
+    const partial = submissionStatus(posted({ status: "partially-accepted", lastStatusCode: 6 }), conn, { now });
+    assert.deepEqual([partial.label, partial.tone], ["Partly accepted by state", "warn"]);
+    assert.match(partial.detail, /only part.*state code 6/);
     assert.equal(submissionStatus(posted({ status: "mystery" }), conn, { now }).id, "not-submitted");
   });
 
@@ -327,6 +360,7 @@ describe("submission badge (submissionStatus)", () => {
     assert.deepEqual([late.id, late.underlying], ["overdue", "retrying"]);
     assert.match(late.detail, /14 days/);
     assert.equal(submissionStatus(posted({ status: "accepted", acceptedHash: "h1" }, old), conn, { now }).id, "accepted");
+    assert.equal(submissionStatus(posted({ status: "partially-accepted" }, old), conn, { now }).id, "overdue", "a partial import doesn't meet the deadline");
     assert.equal(submissionStatus(posted({ status: "queued" }, { postedAt: "2026-11-28T12:00:00Z" }), { operational: true, deadlineDays: 5 }, { now }).id, "overdue");
   });
 });

@@ -53,6 +53,7 @@ export const STATE_SUBMISSION_STATUSES = Object.freeze({
   pending: { label: "Waiting on state", tone: "muted", detail: "The state received it and is still processing it" },
   accepted: { label: "Accepted by state", tone: "good", detail: "" },
   "accepted-with-warnings": { label: "Accepted with warnings", tone: "good", detail: "The state accepted it and reported findings to review" },
+  "partially-accepted": { label: "Partly accepted by state", tone: "warn", detail: "The state imported only part of it and reported [ERROR] findings. Review them, then amend and re-post the report to resubmit" },
   rejected: { label: "Rejected by state", tone: "bad", detail: "Fix the findings, then amend and re-post the report to resubmit" },
   retrying: { label: "Couldn't reach state", tone: "warn", detail: "FORGE will try again automatically" },
   "needs-attention": { label: "State connection problem", tone: "bad", detail: "An administrator needs to check the state connection" },
@@ -84,7 +85,10 @@ export function submissionStatus(report = {}, stateConnection = null, { now = ne
 
   const known = STATE_SUBMISSION_STATUSES[s.status];
   const base = known ? { id: s.status, ...known } : { id: "not-submitted", label: "Not submitted", tone: "muted", detail: "Not sent to the state yet" };
-  if (known && typeof s.lastStatusCode === "number") {
+  if (s.status === "needs-attention" && s.attentionReason === "target-changed") {
+    base.label = "State connection changed";
+    base.detail = "It went to a different state or environment than the one set up now, so it won't be checked or resent on its own. Check where it belongs, then use Send again now";
+  } else if (known && typeof s.lastStatusCode === "number") {
     base.detail = base.detail ? `${base.detail} (state code ${s.lastStatusCode})` : `State code ${s.lastStatusCode}`;
   }
   if (ACCEPTED.has(base.id)) return base;

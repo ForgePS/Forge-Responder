@@ -249,6 +249,36 @@ describe("worker (S3)", () => {
     assert.ok(worker.queuePatch({ ...(await pcr("pcr-1")), postedHash: "hash-2" }, await store.loadConnection(db, D)));
   });
 
+  it("never asks a new target about, or resends, a report sent to the old one", async () => {
+    await loadProfile();
+    await connect();
+    const oldTarget = { stateCode: "28", environment: "onboarding" };
+    const earlier = "2026-12-05T09:00:00.000Z";
+    await seedPcr("pcr-1", { stateSubmission: { status: "pending", requestHandle: "old-handle", submittedHash: "hash-1", submittedTo: oldTarget, lastAt: earlier } });
+    await seedPcr("pcr-2", { stateSubmission: { status: "status-lost", submittedHash: "hash-1", submittedTo: oldTarget, lastAt: earlier } });
+    await seedPcr("pcr-3", { stateSubmission: { status: "queued", submittedHash: "hash-0", submittedTo: oldTarget } });
+    const counts = await worker.runDepartment(db, bucket, D, { ...deps(), now: new Date() });
+    assert.equal(counts.held, 2);
+    assert.equal(stub.requests.filter((r) => r.op === "RetrieveStatus").length, 0, "the old handle never goes to the new endpoint");
+    const sent = stub.requests.filter((r) => r.op === "SubmitData" && /<EMSDataSet/.test(r.payload));
+    assert.equal(sent.length, 1, "only the newly queued version is sent");
+    for (const id of ["pcr-1", "pcr-2"]) {
+      const s = (await pcr(id)).stateSubmission;
+      assert.equal(s.status, "needs-attention");
+      assert.equal(s.attentionReason, "target-changed");
+      assert.deepEqual(s.submittedTo, oldTarget, "still says where it went");
+    }
+    const resent = (await pcr("pcr-3")).stateSubmission;
+    assert.deepEqual(resent.submittedTo, { stateCode: "10", environment: "onboarding" });
+    await assert.rejects(worker.checkNow(db, bucket, D, "pcr-1", deps()), { code: "not-pending" });
+
+    // A person sends it again on purpose: it goes to the current connection and the hold clears.
+    const summary = await worker.sendNow(db, bucket, D, "pcr-2", { ...deps(), byUid: "admin" });
+    assert.equal(summary.status, "accepted");
+    assert.equal(summary.attentionReason, "");
+    assert.deepEqual(summary.submittedTo, { stateCode: "10", environment: "onboarding" });
+  });
+
   it("does nothing for departments that aren't turned on", async () => {
     await loadProfile();
     await connect({ operational: false });

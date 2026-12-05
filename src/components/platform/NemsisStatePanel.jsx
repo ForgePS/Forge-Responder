@@ -140,7 +140,7 @@ function ProfileForm({ busy, onSave }) {
         <label><span>Version label</span><input value={form.label} onChange={set("label")} placeholder="2027 state package" /></label>
         <label>
           <span>NEMSIS version</span>
-          <select value={form.schemaVersion} onChange={set("schemaVersion")}><option value="3.5.1">3.5.1</option><option value="3.5.0">3.5.0</option></select>
+          <select value={form.schemaVersion} onChange={set("schemaVersion")}><option value="3.5.1">3.5.1</option></select>
         </label>
         <label><span>Days allowed to submit a run</span><input type="number" min="1" max="365" value={form.deadlineDays} onChange={set("deadlineDays")} /></label>
         <label><span>Onboarding (test) web service address</span><input type="url" value={form.onboarding} onChange={set("onboarding")} placeholder="https://" /></label>
