@@ -5,8 +5,9 @@
  *   - report:     Draft → Posted (locked). Unlocked for amendment → re-posted = Amended. Posted with server NEMSIS
  *                 errors = Needs review.
  *   - qa:         Not reviewed → Returned to the crew / Reviewed (QA reviewers; reviewPcrs).
- *   - submission: state submission. No state connection exists yet, so every report says so; nothing here ever
- *                 claims a report was submitted or accepted.
+ *   - submission: state submission, read from the server-written stateSubmission summary. Without an operational
+ *                 state connection every report says "Not submitted"; nothing here claims a report was submitted or
+ *                 accepted unless the server recorded the state's answer.
  *
  * Amendments: unlocking keeps the posted version as an immutable revision (pcrs/{id}/revisions); re-posting writes
  * the element-level changes (from → to), with the reason and who made them. Each posted version gets a SHA-256 of its
@@ -42,11 +43,58 @@ export function qaStatus(report = {}) {
   return { id, ...QA_STATUSES[id] };
 }
 
-/** Honest submission state: there is no state connection yet. */
-export function submissionStatus(report = {}, stateConnection = null) {
+/**
+ * State submission summary states (report.stateSubmission.status, written only by the server:
+ * functions/lib/nemsisSubmissions.js) and the words shown for each.
+ */
+export const STATE_SUBMISSION_STATUSES = Object.freeze({
+  queued: { label: "Queued for state", tone: "muted", detail: "Waiting to be sent to the state" },
+  sending: { label: "Sending to state", tone: "muted", detail: "Being sent now" },
+  pending: { label: "Waiting on state", tone: "muted", detail: "The state received it and is still processing it" },
+  accepted: { label: "Accepted by state", tone: "good", detail: "" },
+  "accepted-with-warnings": { label: "Accepted with warnings", tone: "good", detail: "The state accepted it and reported findings to review" },
+  rejected: { label: "Rejected by state", tone: "bad", detail: "Fix the findings, then amend and re-post the report to resubmit" },
+  retrying: { label: "Couldn't reach state", tone: "warn", detail: "FORGE will try again automatically" },
+  "needs-attention": { label: "State connection problem", tone: "bad", detail: "An administrator needs to check the state connection" },
+  "status-lost": { label: "Resending to state", tone: "warn", detail: "The state lost track of it, so it will be sent again" },
+});
+
+/** Days a state allows to submit a run (Mississippi: 14). A state profile can set its own. */
+export const DEFAULT_STATE_DEADLINE_DAYS = 14;
+
+const ACCEPTED = new Set(["accepted", "accepted-with-warnings"]);
+
+/**
+ * Where a report stands with the state. Nothing here claims a report was sent unless the server recorded it.
+ * @param {object} report the PCR document (status, postedAt, postedHash, stateSubmission)
+ * @param {{ operational?: boolean, deadlineDays?: number } | null} stateConnection
+ */
+export function submissionStatus(report = {}, stateConnection = null, { now = new Date() } = {}) {
   if (!stateConnection?.operational) return { id: "not-configured", label: "Not submitted", tone: "muted", detail: "No state submission connection is set up" };
-  if (report.status !== "posted") return { id: "not-ready", label: "Not submitted", tone: "muted", detail: "Post the report first" };
-  return { id: "pending", label: "Not submitted", tone: "muted", detail: "" };
+  const s = report.stateSubmission || {};
+  if (report.status !== "posted") {
+    const detail = ACCEPTED.has(s.status) ? "An earlier version was accepted; re-post the report to send the amendment" : "Post the report first";
+    return { id: "not-ready", label: "Not submitted", tone: "muted", detail };
+  }
+
+  // Accepted, but the report was amended and re-posted since: the state has an old version.
+  if (ACCEPTED.has(s.status) && s.acceptedHash && report.postedHash && s.acceptedHash !== report.postedHash) {
+    return { id: "out-of-date", label: "Amended since accepted", tone: "warn", detail: "The state has an earlier version; the amendment will be sent" };
+  }
+
+  const known = STATE_SUBMISSION_STATUSES[s.status];
+  const base = known ? { id: s.status, ...known } : { id: "not-submitted", label: "Not submitted", tone: "muted", detail: "Not sent to the state yet" };
+  if (known && typeof s.lastStatusCode === "number") {
+    base.detail = base.detail ? `${base.detail} (state code ${s.lastStatusCode})` : `State code ${s.lastStatusCode}`;
+  }
+  if (ACCEPTED.has(base.id)) return base;
+
+  const days = Number(stateConnection.deadlineDays) > 0 ? Number(stateConnection.deadlineDays) : DEFAULT_STATE_DEADLINE_DAYS;
+  const posted = Date.parse(report.postedAt || "");
+  if (Number.isFinite(posted) && now.getTime() - posted > days * 86_400_000) {
+    return { id: "overdue", label: "Overdue for state", tone: "bad", detail: `Posted more than ${days} days ago and not accepted yet. ${base.label}.`, underlying: base.id };
+  }
+  return base;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
