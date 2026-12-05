@@ -114,7 +114,7 @@ export default function DemoEntryPage() {
           <li>Safe sandbox — separate from real department data</li>
           <li>Full RMS modules enabled for walkthroughs and classes</li>
           <li>Share this link: <code>{resolvePublicDemoUrl()}</code></li>
-          <li>Or open it straight away as a role: <code>{resolvePublicDemoUrl()}?start=chief</code> (also battalion, captain, firefighter)</li>
+          <li>Or open it straight away as a role: <code>{resolvePublicDemoUrl()}?start=chief</code> (also battalion, captain, firefighter, paramedic)</li>
         </ul>
 
         <fieldset className="demo-persona-picker">

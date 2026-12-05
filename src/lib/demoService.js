@@ -3,6 +3,7 @@ import { demoDepartmentProfile, demoDepartmentSettings, mapDemoDepartmentProfile
 import { demoSettingsForWrite } from "./demoSettings.js";
 import { DEMO_FORCE_RESEED_KEYS, DEMO_LIST_KEYS, DEMO_LIST_SEEDS, DEMO_SEED_VERSION } from "../data/demoSeeds.js";
 import { defaultRoles } from "../data/defaultRoles.js";
+import { DEMO_PARAMEDIC_ROLE } from "./demoPersona.js";
 import { getFirestoreDb } from "./firebaseClient.js";
 import { ensureDepartmentRegistry } from "./platformService.js";
 import { ensureDefaultRoles } from "./roleService.js";
@@ -73,6 +74,11 @@ export async function bootstrapDemoLists(userId = "demo-bootstrap") {
     { ...role, updatedAt: now },
     { merge: true },
   )));
+  // The Paramedic view's role: created once, then left as the department sets it up.
+  const paramedicRef = doc(db, "departments", DEMO_DEPARTMENT_ID, "roles", DEMO_PARAMEDIC_ROLE.id);
+  if (!(await getDoc(paramedicRef)).exists()) {
+    await setDoc(paramedicRef, { ...DEMO_PARAMEDIC_ROLE, createdAt: now, updatedAt: now });
+  }
 
   return seeded;
 }

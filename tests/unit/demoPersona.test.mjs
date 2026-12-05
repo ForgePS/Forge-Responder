@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEMO_PERSONAS, applyDemoPersona, setDemoPersona } from "../../src/lib/demoPersona.js";
+import { DEMO_PARAMEDIC_ROLE, DEMO_PERSONAS, applyDemoPersona, setDemoPersona } from "../../src/lib/demoPersona.js";
 import { mergeMembershipPermissions } from "../../src/lib/userPermissions.js";
 
 // Minimal sessionStorage for node.
@@ -23,7 +23,7 @@ test("each persona maps to its role, member and permissions", () => {
     const m = applyDemoPersona(demo);
     assert.deepEqual(m.roleIds, [persona.roleId]);
     assert.equal(m.personnelId, persona.personnelId);
-    const perms = mergeMembershipPermissions(m, {});
+    const perms = mergeMembershipPermissions(m, { paramedic: DEMO_PARAMEDIC_ROLE });
     assert.equal(Boolean(perms.accessEmployeePortal), true, persona.id);
   }
   setDemoPersona("firefighter");
@@ -34,6 +34,23 @@ test("each persona maps to its role, member and permissions", () => {
   assert.equal(Boolean(captain.manageUsers), false);
   setDemoPersona("battalion");
   assert.equal(Boolean(mergeMembershipPermissions(applyDemoPersona(demo), {}).editSchedule), true);
+});
+
+test("the Paramedic view uses the department's paramedic role, not the demo account's", () => {
+  setDemoPersona("paramedic");
+  const m = applyDemoPersona(demo);
+  assert.deepEqual(m.roleIds, ["paramedic"]);
+  assert.deepEqual(m.permissions, {});
+  const perms = mergeMembershipPermissions(m, { paramedic: DEMO_PARAMEDIC_ROLE });
+  for (const key of ["editPcrs", "viewAllPcrs", "runEmsCheckoffs", "useEmsMedications", "viewSchedule"]) {
+    assert.equal(perms[key], true, key);
+  }
+  for (const key of ["accessAdminRms", "manageUsers", "viewPersonnel", "editSchedule"]) {
+    assert.equal(Boolean(perms[key]), false, key);
+  }
+  // Edits made to the role in the demo department win over the built-in copy.
+  const edited = { paramedic: { ...DEMO_PARAMEDIC_ROLE, permissions: { ...DEMO_PARAMEDIC_ROLE.permissions, unlockPcrs: false } } };
+  assert.equal(Boolean(mergeMembershipPermissions(m, edited).unlockPcrs), false);
 });
 
 test("the loaded demo membership (without isDemoUser) is recognised; creators are not switched", () => {
