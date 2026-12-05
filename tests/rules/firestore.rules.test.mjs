@@ -1224,6 +1224,26 @@ describe("patient care reports (PHI)", () => {
     await assertFails(getDoc(doc(memberA().firestore(), qa("1"))));
   });
 
+  it("state submission status and attempts are written only by the server", async () => {
+    const sent = { status: "accepted", acceptedHash: "h1", submittedHash: "h1", lastStatusCode: 1 };
+    await seed({ report: draft(["ff-a"], { status: "posted", stateSubmission: sent }), grants: { "ff-a": { editPcrs: true }, "editor-a": { unlockPcrs: true } } });
+    await assertFails(setDoc(doc(ffA().firestore(), pcrPath("pcr-2")), { ...draft(["ff-a"]), id: "pcr-2", stateSubmission: sent }), "can't create a report as already sent");
+    await assertFails(updateDoc(doc(editorA().firestore(), pcrPath()), { "stateSubmission.status": "accepted-with-warnings" }));
+    await assertFails(updateDoc(doc(editorA().firestore(), pcrPath()), { stateSubmission: null }));
+    // Unlocking and amending keep the server's summary untouched, so they still work.
+    await assertSucceeds(updateDoc(doc(editorA().firestore(), pcrPath()), { status: "draft", unlockedBy: "editor-a" }));
+    await assertSucceeds(updateDoc(doc(ffA().firestore(), pcrPath()), { "nemsis.eNarrative": { "eNarrative.01": "Addendum" } }));
+
+    const attempt = `${pcrPath()}/submissions/a1`;
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), attempt), { operation: "SubmitData", statusCode: 1 }));
+    await assertSucceeds(getDoc(doc(ffA().firestore(), attempt)));
+    await assertSucceeds(getDoc(doc(editorA().firestore(), attempt)));
+    await assertFails(getDoc(doc(memberA().firestore(), attempt)), "not on the crew");
+    await assertFails(setDoc(doc(adminA().firestore(), `${pcrPath()}/submissions/a2`), { operation: "SubmitData", statusCode: 1 }));
+    await assertFails(updateDoc(doc(editorA().firestore(), attempt), { statusCode: 2 }));
+    await assertFails(deleteDoc(doc(adminA().firestore(), attempt)));
+  });
+
   it("EMS agency settings (settings/ems) are changed by admins only", async () => {
     const settings = { stateAgencyId: "351-T0001", agencyNumber: "T0001", agencyName: "Test EMS", state: "37" };
     await seed({ grants: { "editor-a": { viewAllPcrs: true, unlockPcrs: true, exportPcrs: true } } });

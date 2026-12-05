@@ -520,7 +520,7 @@ function StatusChips({ report, check, online }) {
         <span className={`nr-status ${check.ok ? "nr-status-done" : "nr-status-review"}`}>{check.ok ? "Checks pass" : `${check.blocking.length} to fix`}</span>
       ) : null}
       {qa.id !== "none" ? <span className={`nr-status ${tone(qa.tone)}`}>{qa.label}</span> : null}
-      <span className="nr-status nr-status-draft" title={sub.detail}>{sub.label}</span>
+      <span className={`nr-status ${tone(sub.tone)}`} title={sub.detail}>{sub.label}</span>
       <span className={`nr-pill ${online ? "nr-pill-ok" : "nr-pill-warn"}`}>{online ? <Wifi size={12} /> : <WifiOff size={12} />} {online ? "Online" : "Offline"}</span>
     </span>
   );
