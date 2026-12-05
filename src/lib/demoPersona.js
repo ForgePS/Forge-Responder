@@ -45,7 +45,8 @@ export const DEMO_PARAMEDIC_ROLE = {
   name: "Paramedic",
   description: "Paramedic",
   permissions: Object.fromEntries([
-    "accessEmployeePortal", "approveEmsInventoryAdjustments", "checkEmsEquipment", "editDailyLog", "editPcrs",
+    // accessAdminRms: the EMS & ePCR pages are on the admin side.
+    "accessAdminRms", "accessEmployeePortal", "approveEmsInventoryAdjustments", "checkEmsEquipment", "editDailyLog", "editPcrs",
     "exportPcrs", "fillDigitalForms", "manageEmsCheckoffs", "manageEmsEquipment", "manageEmsInventory",
     "manageEmsMedications", "manageEmsSettings", "reviewPcrs", "runEmsCheckoffs", "sendInternalEmail",
     "signOffEmsCheckoffs", "submitLeaveRequests", "submitMaintenanceIssues", "submitShiftTrades",
