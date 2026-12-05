@@ -45,7 +45,8 @@ test("the Paramedic view uses the department's paramedic role, not the demo acco
   for (const key of ["editPcrs", "viewAllPcrs", "runEmsCheckoffs", "useEmsMedications", "viewSchedule"]) {
     assert.equal(perms[key], true, key);
   }
-  for (const key of ["accessAdminRms", "manageUsers", "viewPersonnel", "editSchedule"]) {
+  assert.equal(perms.accessAdminRms, true, "EMS & ePCR pages are on the admin side");
+  for (const key of ["manageUsers", "viewPersonnel", "editSchedule", "managePermissions"]) {
     assert.equal(Boolean(perms[key]), false, key);
   }
   // Edits made to the role in the demo department win over the built-in copy.
