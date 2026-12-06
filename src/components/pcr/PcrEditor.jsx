@@ -412,7 +412,7 @@ export default function PcrEditor({
               {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} required={form.requiredSignatures} /> : null}
               {stepSections.map((section) => (
               <Fragment key={section.id}>
-                {section.id === "exam" ? <PcrAnatomy ctx={ctx} /> : null}
+                {section.id === "exam" ? <PcrAnatomy ctx={ctx} form={form} /> : null}
                 {section.id === "payment" ? <PcrWorkersComp ctx={ctx} notes={report.workersComp} setNotes={setWorkersComp} /> : null}
                 <PcrSectionCard section={section} layout={layouts[section.id]} ctx={ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
                 {section.id === "disposition" ? <PcrRefusalCard ctx={ctx} report={report} setRefusal={setRefusal} setNotes={setSignatureNotes} form={form} /> : null}

@@ -298,7 +298,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
         </Section>
       ) : null}
 
-      {sectionId === "exam" ? <PcrAnatomy ctx={ctx} /> : null}
+      {sectionId === "exam" ? <PcrAnatomy ctx={ctx} form={pcrForm} /> : null}
       {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
       {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} required={pcrForm.requiredSignatures} /> : null}
 

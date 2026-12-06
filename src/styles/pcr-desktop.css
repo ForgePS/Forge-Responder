@@ -287,3 +287,6 @@ button.pcr-anatomy-item:hover { border-color: var(--nr-accent); }
 .pcr-anatomy .pcr-closeup-switch button.is-on { background: var(--nr-accent-soft, rgba(29, 78, 216, 0.12)); color: var(--nr-accent, #1d4ed8); }
 .pcr-anatomy-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pcr-anatomy-figures { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--nr-border); border-radius: 10px; }
+/* "All normal" note with its undo (useAllNormal.js). */
+.pcr-all-normal-note { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--nr-accent-soft); color: var(--nr-text); font-size: 13px; }
+.pcr-all-normal-note > span { flex: 1; }

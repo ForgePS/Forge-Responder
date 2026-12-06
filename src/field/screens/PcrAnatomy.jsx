@@ -4,7 +4,7 @@
  * (src/lib/pcr/pcrAnatomy.js), so the exam fields below show the same data.
  */
 import { useState } from "react";
-import { PersonStanding, Trash2, X } from "lucide-react";
+import { CheckCheck, PersonStanding, RotateCcw, Trash2, X } from "lucide-react";
 import {
   ANATOMY_REGIONS,
   anatomyExams,
@@ -22,12 +22,13 @@ import {
 import { FIGURE_OPTIONS } from "../../lib/pcr/pcrAnatomyShapes.js";
 import BodyCloseUp from "../../components/pcr/BodyCloseUp.jsx";
 import BodyDiagram from "../../components/pcr/BodyDiagram.jsx";
+import useAllNormal from "../../components/pcr/useAllNormal.js";
 import { Field, PickerButton, PickerSheet, Section, Segmented } from "../ui.jsx";
 
 const VIEWS = [{ value: "front", label: "Front" }, { value: "back", label: "Back" }];
 
-/** ctx: { schema, pcr, setPcr, readOnly } (as the form screen's fields). */
-export default function PcrAnatomy({ ctx }) {
+/** ctx: { schema, pcr, setPcr, readOnly } (as the form screen's fields). form: the department's form settings (pcrForm.js). */
+export default function PcrAnatomy({ ctx, form }) {
   const { schema, pcr, setPcr, readOnly } = ctx;
   const [view, setView] = useState("front");
   const [examChoice, setExamChoice] = useState(null);
@@ -41,6 +42,7 @@ export default function PcrAnatomy({ ctx }) {
   const figure = figureChoice ?? defaultFigure(schema, pcr);
   const exam = clampExam(schema, pcr, examChoice ?? exams.length - 1);
   const findings = anatomyFindings(schema, pcr, exam);
+  const allNormal = useAllNormal({ schema, pcr, setPcr, exam, form, onExam: setExamChoice });
   const charted = chartedRegions(schema, pcr, exam);
   const region = regionId ? anatomyRegion(regionId) : null;
   const targets = regionId ? regionTargets(schema, regionId) : [];
@@ -84,6 +86,27 @@ export default function PcrAnatomy({ ctx }) {
             {exams.map((e) => <option key={e.index} value={e.index}>{e.label}</option>)}
           </select>
         </Field>
+      ) : null}
+      {!readOnly ? (
+        <div className="fa-all-normal">
+          <button type="button" className="fa-btn fa-btn-secondary fa-btn-block" onClick={allNormal.fill} disabled={!allNormal.blanks.length}>
+            <CheckCheck size={20} /> All normal
+          </button>
+          <p className="fa-hint">
+            {allNormal.blanks.length
+              ? "Charts Normal for every area of this exam that is still blank. Findings already charted are kept."
+              : "Every area of this exam is charted."}
+          </p>
+          {allNormal.last ? (
+            <div className="fa-all-normal-note" role="status">
+              <span>Charted Normal for {allNormal.last.labels.join(", ")}. Change any of them below; the others stay as they are.</span>
+              <div className="fa-all-normal-actions">
+                <button type="button" className="fa-btn fa-btn-ghost fa-btn-sm" onClick={allNormal.undo}><RotateCcw size={18} /> Undo</button>
+                <button type="button" className="fa-icon-btn sm" aria-label="Dismiss" onClick={allNormal.dismiss}><X size={18} /></button>
+              </div>
+            </div>
+          ) : null}
+        </div>
       ) : null}
       <div className="fa-anatomy-switches">
         <Segmented value={figure} options={FIGURE_OPTIONS} onChange={(v) => { if (v) setFigureChoice(v); }} ariaLabel="Body figure" />
