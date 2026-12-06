@@ -20,6 +20,7 @@ import {
   addGroupRow,
   composeLeaf,
   fieldPath,
+  fillRecordDefaults,
   fromLocalInput,
   getLeaf,
   groupRows,
@@ -37,7 +38,7 @@ import {
   attributeCodeLabel,
 } from "../../lib/nemsis/pcrModel.js";
 import { readLeaf } from "../../lib/nemsis/schema.js";
-import { applyFormDefaults, customizeLayout, normalizePcrForm, visibleSections, withDepartmentIssues } from "../../lib/pcr/pcrForm.js";
+import { PCR_REPORTING_SECTIONS, applyFormDefaults, customizeLayout, normalizePcrForm, visibleSections, withDepartmentIssues } from "../../lib/pcr/pcrForm.js";
 import { Banner, Field, PickerButton, PickerSheet, Screen, Section, TextArea, TextInput, cx, formatWhen } from "../ui.jsx";
 import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
@@ -180,7 +181,18 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const setWorkersComp = (fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) }));
   const setRefusal = (fn) => update((current) => ({ refusal: fn(current.refusal || {}) }));
 
+  // The Report section (eRecord) is filled in by the software and hidden from crews: fill any blank value when the
+  // report opens for editing, so NEMSIS checks never stop someone on a field they can't see.
+  useEffect(() => {
+    if (!loaded || readOnly) return;
+    const nemsis = data.nemsis || {};
+    const filled = fillRecordDefaults(schema, nemsis, { number: data.number, softwareVersion: APP_VERSION });
+    if (filled !== nemsis) setPcr(() => filled);
+  }, [loaded, readOnly, schema]);
+
   const sectionIndex = sections.findIndex((s) => s.id === sectionId);
+  // A section this person can't see (the Report section, from an issue or a link) doesn't open.
+  const sectionHidden = !caps.pcrReporting && PCR_REPORTING_SECTIONS.includes(sectionId);
   const nextSection = sections[sectionIndex + 1];
   const blockingBySection = useMemo(() => {
     const out = {};
@@ -290,7 +302,11 @@ function PcrEditor({ schema, params, dispatch = null }) {
       {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
       {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} required={pcrForm.requiredSignatures} /> : null}
 
-      {sectionId === FLOWCHART ? <PcrFlowchart schema={schema} pcr={pcr} onGo={goToEntry} /> : (
+      {sectionHidden ? (
+        <Banner tone="info" title="Filled in automatically">
+          The report number and software details are filled in for you. An admin or billing user can review them in the RMS.
+        </Banner>
+      ) : sectionId === FLOWCHART ? <PcrFlowchart schema={schema} pcr={pcr} onGo={goToEntry} /> : (
         <Section title={sections[sectionIndex]?.label || PCR_SECTIONS.find((s) => s.id === sectionId)?.label}>
           <LayoutItems items={layout} ctx={ctx} at={{}} showAll={showAll || !hasEssential} />
           {hasEssential ? (

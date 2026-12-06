@@ -28,7 +28,8 @@ import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import PcrAnatomy from "./PcrAnatomy.jsx";
 import { documentationSuggestions, openSuggestions } from "../../lib/pcr/pcrQuality.js";
 import { qaStatus, reportStatus, submissionStatus } from "../../lib/pcr/pcrLifecycle.js";
-import { fieldPath, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
+import { fieldPath, fillRecordDefaults, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
+import { version as APP_VERSION } from "../../../package.json";
 import { pcrMergePaths } from "../../field/fieldPcr.js";
 import { postIssues, rebaseEdits } from "../../lib/pcr/pcrEditing.js";
 import { customizeLayout, visibleSections, withDepartmentIssues } from "../../lib/pcr/pcrForm.js";
@@ -93,6 +94,15 @@ export default function PcrEditor({
   const setSignatureNotes = useCallback((fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) })), [update]);
   const setWorkersComp = useCallback((fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) })), [update]);
   const setRefusal = useCallback((fn) => update((current) => ({ refusal: fn(current.refusal || {}) })), [update]);
+
+  // The Report section (eRecord) is filled in by the software and hidden from crews: fill any blank value when the
+  // report opens for editing, so NEMSIS checks never stop someone on a field they can't see.
+  useEffect(() => {
+    if (!editable) return;
+    const nemsis = report.nemsis || {};
+    const filled = fillRecordDefaults(schema, nemsis, { number: report.number, softwareVersion: APP_VERSION });
+    if (filled !== nemsis) setPcr(() => filled);
+  }, [editable, report.id, schema]);
 
   const reportRef = useRef(report);
   reportRef.current = report;

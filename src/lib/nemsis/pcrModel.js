@@ -477,6 +477,24 @@ export function fromLocalInput(value) {
 // ---------------------------------------------------------------------------
 
 /**
+ * The report section (eRecord.01-04: report number and this software) with any blank value filled in, the same way
+ * newPcr fills them. Values already there are kept. Returns `pcr` itself when nothing was blank. Crews don't see the
+ * Report section (permissions.js canViewPcrReporting), so the editors run this to keep NEMSIS checks and export whole.
+ */
+export function fillRecordDefaults(schema, pcr, { number = "", softwareVersion = "" } = {}) {
+  let next = pcr || {};
+  const fill = (name, value) => {
+    const current = getValue(schema, next, name);
+    if ((current === undefined || current === null || current === "") && value) next = setLeaf(schema, next, name, value);
+  };
+  fill("eRecord.01", number);
+  fill("eRecord.02", SOFTWARE.creator);
+  fill("eRecord.03", SOFTWARE.name);
+  fill("eRecord.04", softwareVersion);
+  return next;
+}
+
+/**
  * A new PCR prefilled with what is known before patient contact.
  * @param {object} schema
  * @param {{ uuid: string, number: string, softwareVersion: string,

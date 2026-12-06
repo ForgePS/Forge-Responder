@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadNemsisSchema, ROOT } from "./helpers/nemsisSchema.mjs";
 import { canViewPcrReporting } from "../../src/lib/permissions.js";
+import { SOFTWARE, fillRecordDefaults, getValue, newPcr, postCheck, setLeaf } from "../../src/lib/nemsis/pcrModel.js";
 import { PCR_REPORTING_SECTIONS, normalizePcrForm, visibleSections } from "../../src/lib/pcr/pcrForm.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,4 +57,31 @@ test("viewPcrBilling can be granted in System Admin", () => {
   assert.ok(ADMIN_PERMISSION_KEYS.includes("viewPcrBilling"));
   assert.ok(ADMIN_PERMISSION_LABELS.viewPcrBilling);
   assert.ok(ADMIN_PERMISSION_GROUPS.find((g) => g.label === "EMS patient care reports (PHI)").keys.includes("viewPcrBilling"));
+});
+
+test("blank eRecord values are filled in; values already there are kept", () => {
+  const schema = loadNemsisSchema();
+  const full = newPcr(schema, { uuid: "u-1", number: "PCR-2026-0001", softwareVersion: "0.1.0", agency: { number: "A1" } });
+  assert.equal(fillRecordDefaults(schema, full, { number: "OTHER", softwareVersion: "9.9.9" }), full, "nothing blank, same object");
+
+  let blank = full;
+  for (const el of ["eRecord.01", "eRecord.02", "eRecord.03", "eRecord.04"]) blank = setLeaf(schema, blank, el, "");
+  const filled = fillRecordDefaults(schema, blank, { number: "PCR-2026-0001", softwareVersion: "0.2.0" });
+  assert.equal(getValue(schema, filled, "eRecord.01"), "PCR-2026-0001");
+  assert.equal(getValue(schema, filled, "eRecord.02"), SOFTWARE.creator);
+  assert.equal(getValue(schema, filled, "eRecord.03"), SOFTWARE.name);
+  assert.equal(getValue(schema, filled, "eRecord.04"), "0.2.0");
+
+  const recordIssues = (pcr) => postCheck(schema, pcr).blocking.filter((i) => String(i.path || "").includes("eRecord"));
+  assert.ok(recordIssues(blank).length > 0, "blank eRecord blocks posting");
+  assert.deepEqual(recordIssues(filled), [], "filled eRecord doesn't");
+});
+
+test("both editors fill eRecord, and FIELD won't open the Report section for crews", () => {
+  const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+  assert.match(read("src/components/pcr/PcrEditor.jsx"), /fillRecordDefaults\(schema, nemsis, \{ number: report\.number, softwareVersion: APP_VERSION \}\)/);
+  const field = read("src/field/screens/PcrFormScreen.jsx");
+  assert.match(field, /fillRecordDefaults\(schema, nemsis, \{ number: data\.number, softwareVersion: APP_VERSION \}\)/);
+  assert.match(field, /sectionHidden = !caps\.pcrReporting && PCR_REPORTING_SECTIONS\.includes\(sectionId\)/);
+  assert.match(field, /\{sectionHidden \? \(/);
 });
