@@ -49,6 +49,7 @@ import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrRefusalCard from "./PcrRefusalCard.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import PcrAnatomy from "./PcrAnatomy.jsx";
+import { reconcileAreaNormals } from "../../lib/pcr/pcrAnatomy.js";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
 import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
@@ -179,6 +180,8 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const setPcr = (fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) }));
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
   const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp, commonProcedures: pcrForm.commonProcedures };
+  // Assessment: an abnormal finding charted at a location replaces the whole-area Normal (pcrAnatomy.js).
+  const examCtx = { ...ctx, setPcr: (fn) => setPcr((current) => reconcileAreaNormals(schema, fn(current))) };
   const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
   const setWorkersComp = (fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) }));
   const setRefusal = (fn) => update((current) => ({ refusal: fn(current.refusal || {}) }));
@@ -300,7 +303,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
         </Section>
       ) : null}
 
-      {sectionId === "exam" ? <PcrAnatomy ctx={ctx} form={pcrForm} /> : null}
+      {sectionId === "exam" ? <PcrAnatomy ctx={examCtx} form={pcrForm} /> : null}
       {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
       {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} required={pcrForm.requiredSignatures} /> : null}
 
@@ -310,7 +313,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
         </Banner>
       ) : sectionId === FLOWCHART ? <PcrFlowchart schema={schema} pcr={pcr} onGo={goToEntry} /> : (
         <Section title={sections[sectionIndex]?.label || PCR_SECTIONS.find((s) => s.id === sectionId)?.label}>
-          <LayoutItems items={layout} ctx={ctx} at={{}} showAll={showAll || !hasEssential} />
+          <LayoutItems items={layout} ctx={sectionId === "exam" ? examCtx : ctx} at={{}} showAll={showAll || !hasEssential} />
           {hasEssential ? (
             <button type="button" className="fa-btn fa-btn-ghost fa-btn-block" onClick={() => setShowAll((v) => !v)}>
               {showAll ? "Fewer fields" : "More fields"}

@@ -9,7 +9,7 @@ import { fieldInput, getLeaf, groupRows, postCheck, setLeaf } from "../../src/li
 import { PN } from "../../src/lib/nemsis/schema.js";
 import { validateNemsis, summarizeNemsisIssues } from "../../src/lib/nemsis/validation.js";
 import { buildEmsDataSetXml } from "../../src/lib/nemsis/xmlExport.js";
-import { ASSESSMENT_GROUP, addAnatomyFinding, anatomyFindings } from "../../src/lib/pcr/pcrAnatomy.js";
+import { AREA_NORMAL_CODES, ASSESSMENT_GROUP, addAnatomyFinding, anatomyFindings, reconcileAreaNormals, setTargetFindings } from "../../src/lib/pcr/pcrAnatomy.js";
 import { NORMAL_FINDINGS, blankNormalFindings, fillAllNormal, undoAllNormal } from "../../src/lib/pcr/pcrAllNormal.js";
 
 const require = createRequire(import.meta.url);
@@ -23,7 +23,6 @@ const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", 
 const LACERATION_HEAD = "3505029";
 const RALES = "3523021";
 const DEFORMITY_EXT = "3516025";
-
 
 test("every normal code is a real, current code of its NEMSIS list, and each list is in the exam", () => {
   for (const n of NORMAL_FINDINGS) {
@@ -150,4 +149,72 @@ test("NEMSIS: the filled exam has no issues, exports in eExam order and passes t
   const result = await runNemsisSchematron(xml);
   assert.equal(result.errorCount, 0, JSON.stringify(result.findings.filter((f) => f.severity !== "warning")));
   assert.ok(!result.findings.some((f) => String(f.location).includes("eExam")), "no Schematron finding on the exam");
+});
+
+// Codex review on #128: a whole-area Normal must not stay next to an abnormal finding charted at a location.
+const GROUPED = [
+  { id: "chest", group: "eExam.ChestGroup", el: "eExam.25", target: "chest:3524001", abnormal: "3525027" }, // laceration
+  { id: "lung", group: "eExam.LungGroup", el: "eExam.23", target: "lung:3522001", abnormal: RALES },
+  { id: "abdomen", group: "eExam.AbdomenGroup", el: "eExam.11", target: "abdomen:3510011", abnormal: "3511041" }, // pain
+  { id: "spine", group: "eExam.SpineGroup", el: "eExam.14", target: "spine:3513011", abnormal: "3514055" }, // tenderness
+  { id: "extremity", group: "eExam.ExtremityGroup", el: "eExam.16", target: "extremity:3515001", abnormal: DEFORMITY_EXT },
+  { id: "eye", group: "eExam.EyeGroup", el: "eExam.18", target: "eye:3517003", abnormal: "3518057" }, // contusion
+];
+
+test("the body diagram and All normal agree on each area's normal finding", () => {
+  for (const n of NORMAL_FINDINGS.filter((x) => AREA_NORMAL_CODES[x.id] !== undefined)) assert.equal(AREA_NORMAL_CODES[n.id], n.code, n.id);
+  assert.equal(Object.keys(AREA_NORMAL_CODES).length, 10);
+});
+
+for (const area of GROUPED) {
+  test(`body diagram after All normal (${area.id}): an abnormal finding at a location replaces the whole-area Normal`, () => {
+    const { pcr } = fillAllNormal(schema, {}, { now: NOW });
+    const next = addAnatomyFinding(schema, pcr, { exam: 0, targetId: area.target, code: area.abnormal }).pcr;
+    const rows = groupRows(schema, next, area.group, exam0);
+    assert.equal(rows.length, 1, JSON.stringify(rows));
+    assert.deepEqual(rows[0][area.el], [area.abnormal]);
+    assert.ok(rows[0][Object.keys(rows[0]).find((k) => k !== area.el)], "the row keeps its location");
+    // No other area changes.
+    for (const other of GROUPED.filter((g) => g.id !== area.id)) assert.deepEqual(groupRows(schema, next, other.group, exam0), groupRows(schema, pcr, other.group, exam0));
+    assert.deepEqual(getLeaf(schema, next, "eExam.04", exam0), ["3504021"]);
+    // Exported: no Normal for that area next to the finding.
+    const xml = buildEmsDataSetXml(schema, { agency: fixture.agency, reports: [{ uuid: fixture.uuid, data: { ...structuredClone(fixture.data), eExam: next.eExam } }] });
+    const normal = NORMAL_FINDINGS.find((n) => n.id === area.id).code;
+    assert.ok(!xml.includes(`<${area.el}>${normal}</${area.el}>`));
+    assert.ok(xml.includes(`<${area.el}>${area.abnormal}</${area.el}>`));
+  });
+}
+
+test("body diagram: a normal finding at a location keeps the whole-area Normal; other findings on that row stay", () => {
+  const { pcr } = fillAllNormal(schema, {}, { now: NOW });
+  const pulse = addAnatomyFinding(schema, pcr, { exam: 0, targetId: "extremity:3515001", code: "3516061" }).pcr; // Pulse-Normal
+  assert.equal(groupRows(schema, pulse, "eExam.ExtremityGroup", exam0).length, 2);
+  // The crew added Motor Function-Normal to the whole-area row: only Normal goes when an injury is charted.
+  let edited = setLeaf(schema, pcr, "eExam.16", ["3516049", "3516047"], { ...exam0, "eExam.ExtremityGroup": 0 });
+  edited = addAnatomyFinding(schema, edited, { exam: 0, targetId: "extremity:3515001", code: DEFORMITY_EXT }).pcr;
+  assert.deepEqual(groupRows(schema, edited, "eExam.ExtremityGroup", exam0), [{ "eExam.16": ["3516047"] }, { "eExam.15": "3515001", "eExam.16": [DEFORMITY_EXT] }]);
+});
+
+test("body diagram: an abnormal head, face, neck or pelvis finding replaces Normal in that list", () => {
+  const { pcr } = fillAllNormal(schema, {}, { now: NOW });
+  const next = setTargetFindings(schema, pcr, { exam: 0, targetId: "head", codes: ["3505033", LACERATION_HEAD] }).pcr;
+  assert.deepEqual(getLeaf(schema, next, "eExam.05", exam0), [LACERATION_HEAD]);
+  assert.deepEqual(getLeaf(schema, next, "eExam.06", exam0), ["3506035"]);
+  assert.deepEqual(anatomyFindings(schema, next, 0).filter((f) => f.targetId === "head").map((f) => f.label), ["Laceration"]);
+});
+
+test("exam fields: a located row with an abnormal finding added by hand clears the whole-area Normal in every exam", () => {
+  let { pcr } = fillAllNormal(schema, {}, { now: NOW });
+  pcr = fillAllNormal(schema, pcr, { exam: 1, now: NOW }).pcr;
+  // As the exam fields write it: a new lung row, location Left, finding Rales, in exam 2.
+  const exam1 = { [ASSESSMENT_GROUP]: 1 };
+  let typed = setLeaf(schema, pcr, "eExam.22", "3522001", { ...exam1, "eExam.LungGroup": 1 });
+  typed = setLeaf(schema, typed, "eExam.23", [RALES], { ...exam1, "eExam.LungGroup": 1 });
+  const next = reconcileAreaNormals(schema, typed);
+  assert.deepEqual(groupRows(schema, next, "eExam.LungGroup", exam1), [{ "eExam.22": "3522001", "eExam.23": [RALES] }]);
+  assert.deepEqual(groupRows(schema, next, "eExam.LungGroup", exam0), [{ "eExam.23": ["3523013"] }], "exam 1 is its own exam");
+  // A location picked with no finding yet, or nothing abnormal: nothing changes.
+  const started = setLeaf(schema, pcr, "eExam.22", "3522001", { ...exam0, "eExam.LungGroup": 1 });
+  assert.equal(reconcileAreaNormals(schema, started), started);
+  assert.equal(reconcileAreaNormals(schema, pcr), pcr);
 });

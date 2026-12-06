@@ -12,7 +12,9 @@
  *
  * The values written are ordinary field values, the same as picking "Normal" by hand, so each one can be changed or
  * removed on its own afterwards. On the body diagram, head, face, neck and pelvis show Normal (the diagram charts
- * those same lists); the whole-area rows have no location, so they aren't drawn on a part of the body.
+ * those same lists); the whole-area rows have no location, so they aren't drawn on a part of the body. Charting an
+ * abnormal finding for an area later (on the diagram or in the exam fields) takes that area's Normal off
+ * (pcrAnatomy.js addAnatomyFinding, reconcileAreaNormals), so Normal never stays next to an injury.
  *
  * undoAllNormal takes back what one click added, value by value, but only values still exactly as written: anything
  * the crew has changed since stays.
