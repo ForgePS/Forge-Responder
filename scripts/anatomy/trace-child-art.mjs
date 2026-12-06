@@ -77,13 +77,17 @@ async function decode(file, scale) {
   }
 }
 
-/** Each pixel's class: 0 background (transparent or white), then the nearest of the picture's colors. */
+// Background: transparent, or near-white (a JPG's off-white). The lightest drawing color, the skin, is well below this
+// in blue (212), so no part of a body is taken for background.
+const BACKGROUND_MIN = 232;
+
+/** Each pixel's class: 0 background (transparent or near-white), then the nearest of the picture's colors. */
 function classify({ w, h, px }) {
   const names = Object.keys(PICTURE);
   const cls = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i += 1) {
     const [r, g, b, a] = [px[4 * i], px[4 * i + 1], px[4 * i + 2], px[4 * i + 3]];
-    if (a < 128 || (r > 250 && g > 250 && b > 250)) continue;
+    if (a < 128 || Math.min(r, g, b) >= BACKGROUND_MIN) continue;
     let best = 0;
     let bestD = Infinity;
     names.forEach((name, k) => {
