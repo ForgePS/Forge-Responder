@@ -2,7 +2,7 @@
  * Department form settings for patient care reports (settings/emsForm, src/lib/pcr/pcrForm.js): rename fields,
  * add help, choose and order the drop-down choices, add drop-downs to text fields, set defaults, require fields,
  * hide fields and sections, choose which signatures block posting, list the common procedures offered on the Procedures
- * step, and switch the AI narrator on. Applied in the RMS editor and in FORGE FIELD.
+ * step and the destinations offered on the Destination section, and switch the AI narrator on. Applied in the RMS editor and in FORGE FIELD.
  */
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronRight, Eye, EyeOff, Loader2, PenLine, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Star, Stethoscope, Trash2 } from "lucide-react";
@@ -11,6 +11,8 @@ import { formFieldIndex, mustShow, normalizePcrForm, sectionCanHide, setFieldSet
 import { SIGNATURE_ROLES, SIGNATURE_ROLE_IDS } from "../../lib/pcr/pcrSignatures.js";
 import { MAX_COMMON_PROCEDURES, STARTER_PROCEDURES } from "../../lib/pcr/commonProcedures.js";
 import { procedureLabel, searchProcedures } from "../../lib/nemsis/procedureList.js";
+import { destinationListProblems } from "../../lib/pcr/destinations.js";
+import PcrDestinationsEditor from "./PcrDestinationsEditor.jsx";
 
 /** When each signature is needed (pcrSignatures.js roleExpected), in words. */
 const ROLE_WHEN = {
@@ -22,7 +24,8 @@ const ROLE_WHEN = {
   refusal: "on a refusal",
 };
 
-export default function PcrFormSettings({ schema, initial, onSave, onClose }) {
+/** departmentId: offers the agency's DEM facilities as destinations. defaultState: new destinations' state (FIPS). */
+export default function PcrFormSettings({ schema, initial, onSave, onClose, departmentId = "", defaultState = "" }) {
   const [form, setForm] = useState(() => normalizePcrForm(initial));
   const [sectionId, setSectionId] = useState("dispatch");
   const [query, setQuery] = useState("");
@@ -45,7 +48,14 @@ export default function PcrFormSettings({ schema, initial, onSave, onClose }) {
   const customizedCount = (id) => [...index.values()].filter((e) => e.sectionId === id && form.fields[e.field.el]).length;
   const sectionHidden = Boolean(form.sections[sectionId]?.hidden);
 
+  // Crews pick destinations by name: every one needs a valid name and NEMSIS-shaped codes before the form is saved.
+  const destinationProblems = useMemo(() => destinationListProblems(form.destinations), [form.destinations]);
+
   const save = async () => {
+    if (destinationProblems.length) {
+      setError(`Fix the destination${destinationProblems.length === 1 ? "" : "s"} marked below before saving: ${destinationProblems.map((p) => p.name || `number ${p.index + 1}`).join(", ")}.`);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -131,6 +141,14 @@ export default function PcrFormSettings({ schema, initial, onSave, onClose }) {
       </section>
 
       <CommonProceduresEditor list={form.commonProcedures} onChange={(commonProcedures) => change({ ...form, commonProcedures })} />
+
+      <PcrDestinationsEditor
+        list={form.destinations}
+        onChange={(destinations) => change({ ...form, destinations })}
+        departmentId={departmentId}
+        schema={schema}
+        defaultState={defaultState}
+      />
 
       <div className="pcr-settings-body">
         <nav className="pcr-settings-nav" aria-label="Sections">

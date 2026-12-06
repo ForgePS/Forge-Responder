@@ -1,0 +1,19 @@
+/* Department destinations (PcrDestinationsEditor: Form settings and the setup wizard) and the Destination drop-down. */
+.pcr-dest-settings > header { flex-wrap: wrap; }
+.pcr-dest-imports { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pcr-dest-list { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+.pcr-dest-list > li { border: 1px solid var(--nr-border, #e5e7eb); border-radius: 10px; padding: 6px 8px; }
+.pcr-dest-list > li.pcr-dest-has-errors { border-color: rgba(217, 119, 6, 0.55); }
+.pcr-dest-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.pcr-dest-n { font-size: 12px; font-weight: 600; color: var(--nr-muted, #6c757d); text-align: right; }
+.pcr-dest-name { display: grid; gap: 2px; min-width: 0; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pcr-dest-name strong, .pcr-dest-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcr-dest-has-errors .pcr-dest-name small { color: var(--nr-warn, #d97706); }
+.pcr-dest-actions { display: inline-flex; gap: 2px; }
+.pcr-dest-form { padding: 10px 4px 6px 34px; }
+.pcr-dest-error { color: var(--nr-warn, #d97706); }
+.pcr-dest-picker { display: grid; gap: 6px; }
+.pcr-dest-picker .nr-input { max-width: 480px; }
+@media (max-width: 700px) {
+  .pcr-dest-form { padding-left: 4px; }
+}

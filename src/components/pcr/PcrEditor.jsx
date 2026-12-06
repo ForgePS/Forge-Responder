@@ -268,7 +268,7 @@ export default function PcrEditor({
   };
 
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
-  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp, commonProcedures: form.commonProcedures };
+  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp, commonProcedures: form.commonProcedures, destinations: form.destinations };
   // Assessment: an abnormal finding charted at a location replaces the whole-area Normal (pcrAnatomy.js).
   const examCtx = { ...ctx, setPcr: (fn) => setPcr((current) => reconcileAreaNormals(schema, fn(current))) };
   const step = STEPS.find((s) => s.id === stepId) || STEPS[0];
@@ -436,6 +436,7 @@ export default function PcrEditor({
               report={report}
               check={check}
               settings={settings}
+              destinations={form.destinations}
               departmentId={departmentId}
               actor={actor}
               canUnlock={canUnlock}

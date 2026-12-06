@@ -193,6 +193,21 @@ describe("patient care report form settings (settings/emsForm)", () => {
     await assertFails(updateDoc(doc(memberA().firestore(), path), { commonProcedures: [] }));
   });
 
+  it("admins and the creator (setup wizard) save the destinations list; members read it but can't change it", async () => {
+    const destinations = [{ id: "regional", name: "Regional Medical Center", state: "28", county: "28033", zip: "38671", type: "4221003" }];
+    await assertSucceeds(setDoc(doc(adminA().firestore(), path), { ...form([]), destinations }));
+    // The wizard saves only the list, merged into the form.
+    await assertSucceeds(setDoc(doc(creator().firestore(), path), { destinations: [], updatedAt: "now", updatedBy: "Owner" }, { merge: true }));
+    await assertSucceeds(setDoc(doc(adminA().firestore(), path), { destinations, updatedAt: "now", updatedBy: "Chief" }, { merge: true }));
+    const read = await assertSucceeds(getDoc(doc(memberA().firestore(), path)));
+    assert.deepEqual(read.data().destinations, destinations);
+    assert.deepEqual(read.data().commonProcedures, []);
+    await assertFails(updateDoc(doc(memberA().firestore(), path), { destinations: [] }));
+    await assertFails(setDoc(doc(memberA().firestore(), path), { destinations: [] }, { merge: true }));
+    await assertFails(getDoc(doc(memberB().firestore(), path)));
+    await assertFails(setDoc(doc(memberB().firestore(), path), { destinations: [] }, { merge: true }));
+  });
+
   it("other departments can't read or write it", async () => {
     await assertSucceeds(setDoc(doc(adminA().firestore(), path), form([{ code: "392230005" }])));
     await assertFails(getDoc(doc(memberB().firestore(), path)));

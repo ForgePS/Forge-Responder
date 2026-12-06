@@ -12,6 +12,7 @@ import { getRecord, listRecentRecords, updateRecord } from "./firestoreService.j
 import { writeAuditLog } from "./auditService.js";
 import { EMS_SETTINGS_DOC, normalizeEmsSettings } from "./nemsis/emsSettings.js";
 import { EMS_FORM_DOC, normalizePcrForm } from "./pcr/pcrForm.js";
+import { destinationsFromDem, normalizeDestinations } from "./pcr/destinations.js";
 import { getPath, setPath, threeWayMerge } from "../field/fieldMerge.js";
 import { stripUndefined } from "../field/fieldPcr.js";
 import { readTenantList } from "./tenantListStore.js";
@@ -204,6 +205,30 @@ export async function savePcrForm(departmentId, form, actor = {}) {
   await setDoc(doc(db, "departments", departmentId, "settings", EMS_FORM_DOC), payload);
   await writeAuditLog(departmentId, { ...actor, action: "ems.form-settings", module: AUDIT_MODULE, summary: "Updated the patient care report form" });
   return normalizePcrForm(payload);
+}
+
+/**
+ * Only the destination list (the department setup wizard): merged into settings/emsForm so the rest of the form
+ * is left as it is. Returns the saved list.
+ */
+export async function savePcrDestinations(departmentId, destinations, actor = {}) {
+  const db = getFirestoreDb();
+  const list = normalizeDestinations(destinations);
+  await setDoc(
+    doc(db, "departments", departmentId, "settings", EMS_FORM_DOC),
+    { destinations: list, updatedAt: new Date().toISOString(), updatedBy: actor.actorName || actor.actorUid || "" },
+    { merge: true },
+  );
+  await writeAuditLog(departmentId, { ...actor, action: "ems.form-settings", module: AUDIT_MODULE, summary: `Updated the patient care report destinations (${list.length})` });
+  return list;
+}
+
+/** The facilities in the agency's NEMSIS DEM record (settings/emsDem.report), as destinations to import. */
+export async function loadDemDestinations(departmentId) {
+  const db = getFirestoreDb();
+  if (!db || !departmentId) return [];
+  const snap = await getDoc(doc(db, "departments", departmentId, "settings", "emsDem"));
+  return snap.exists() ? destinationsFromDem(snap.data()?.report) : [];
 }
 
 // ---------------------------------------------------------------------------

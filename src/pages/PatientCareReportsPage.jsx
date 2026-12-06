@@ -310,6 +310,8 @@ export default function PatientCareReportsPage({
         <PcrFormSettings
           schema={schema}
           initial={form}
+          departmentId={departmentId}
+          defaultState={settings.state}
           onClose={() => setView("list")}
           onSave={async (next) => {
             setForm(await savePcrForm(departmentId, next, actor));
