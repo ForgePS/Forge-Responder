@@ -248,9 +248,11 @@ export function canAccessNavItem(itemName, permissions = {}, options = {}) {
       || ["viewEmsCheckoffs", "runEmsCheckoffs", "signOffEmsCheckoffs", "manageEmsCheckoffs"]
         .some((key) => hasPermission(permissions, key));
   }
-  // Crews see the reports they charted; supervisors with a read-all permission see every report.
+  // Crews see the reports they charted; supervisors with a read-all permission see every report. Admins and billing
+  // users (canViewPcrReporting) open it for analytics, over only the reports the rules already let them read.
   if (itemName === "Patient Care Reports") {
-    return canEditPcrs(permissions, options.isCreator) || canViewAllPcrs(permissions, options.isCreator);
+    return canEditPcrs(permissions, options.isCreator) || canViewAllPcrs(permissions, options.isCreator)
+      || canViewPcrReporting(permissions, options.isCreator, options.membership);
   }
   const required = navPermissionMap[itemName];
   if (!required) return true;

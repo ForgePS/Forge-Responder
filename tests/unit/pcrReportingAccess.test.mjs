@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadNemsisSchema, ROOT } from "./helpers/nemsisSchema.mjs";
-import { canViewPcrReporting } from "../../src/lib/permissions.js";
+import { canAccessNavItem, canViewPcrReporting } from "../../src/lib/permissions.js";
 import { SOFTWARE, fillRecordDefaults, getValue, newPcr, postCheck, setLeaf } from "../../src/lib/nemsis/pcrModel.js";
 import { PCR_REPORTING_SECTIONS, normalizePcrForm, visibleSections } from "../../src/lib/pcr/pcrForm.js";
 import fs from "node:fs";
@@ -84,4 +84,23 @@ test("both editors fill eRecord, and FIELD won't open the Report section for cre
   assert.match(field, /fillRecordDefaults\(schema, nemsis, \{ number: data\.number, softwareVersion: APP_VERSION \}\)/);
   assert.match(field, /sectionHidden = !caps\.pcrReporting && PCR_REPORTING_SECTIONS\.includes\(sectionId\)/);
   assert.match(field, /\{sectionHidden \? \(/);
+});
+
+test("admins and billing users open Patient Care Reports even without other PCR permissions", () => {
+  const nav = (permissions, membership = {}, isCreator = false) => canAccessNavItem("Patient Care Reports", permissions, { isCreator, membership });
+  assert.equal(nav({}, { roleIds: ["itAdmin"] }), true, "IT Admin by role");
+  assert.equal(nav({ viewPcrBilling: true }, { roleIds: ["member"] }), true, "billing permission only");
+  assert.equal(nav({ editPcrs: true }, { roleIds: ["firefighter"] }), true, "crews as before");
+  assert.equal(nav({ viewAllPcrs: true }), true, "supervisors as before");
+  assert.equal(nav({}, { roleIds: ["member"] }), false, "everyone else still doesn't");
+  assert.equal(nav({}), false, "no membership passed: no admin role");
+});
+
+test("the menu and the page use the same gate, with membership", () => {
+  const app = fs.readFileSync(path.join(ROOT, "src/App.jsx"), "utf8");
+  assert.match(app, /filterNavGroups\(navGroups, permissions, \{ isCreator, membership \}\)/);
+  assert.match(app, /current === "Patient Care Reports" \? \(\s*canAccessNavItem\("Patient Care Reports", permissions, \{ isCreator, membership \}\)/);
+  // Reading stays as before: without a read-all key the list asks only for the reports this person was on.
+  const page = fs.readFileSync(path.join(ROOT, "src/pages/PatientCareReportsPage.jsx"), "utf8");
+  assert.match(page, /listPcrs\(departmentId, \{ uid, readAll: canViewAll \}\)/);
 });

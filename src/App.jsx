@@ -892,7 +892,7 @@ function AppShell() {
 
   const academyConnected = Boolean(settings?.academy?.connected);
   const visibleNavGroups = useMemo(() => {
-    const permissionFiltered = filterNavGroups(navGroups, permissions, { isCreator })
+    const permissionFiltered = filterNavGroups(navGroups, permissions, { isCreator, membership })
       .map((group) => (isCreator ? group : { ...group, items: (group.items || []).filter(([name]) => isFleetPageVisible(name, false)) }));
     const moduleFiltered = filterNavByEnabledModules(permissionFiltered, isModuleEnabled, {
       isCreator,
@@ -909,7 +909,7 @@ function AppShell() {
       ...group,
       items: (group.items || []).filter(([name]) => name !== "Academy Class Schedule"),
     }));
-  }, [permissions, isCreator, isModuleEnabled, inPlatformScope, membership?.isPlatformCreator, codeLibraryAccess, preplanFeatures, academyConnected]);
+  }, [permissions, isCreator, membership, isModuleEnabled, inPlatformScope, membership?.isPlatformCreator, codeLibraryAccess, preplanFeatures, academyConnected]);
   const canViewInternalEmail = hasPermission(permissions, "viewInternalEmail");
   const canViewDailyLog = hasPermission(permissions, "viewDailyLog");
   const canViewFieldApp = hasPermission(permissions, "viewHydrants") || isCreator;
@@ -1968,7 +1968,7 @@ function AppShell() {
       />
     ) : <AccessDeniedModule name={current} />
   ) : current === "Patient Care Reports" ? (
-    canEditPcrs(permissions, isCreator) || canViewAllPcrs(permissions, isCreator) ? (
+    canAccessNavItem("Patient Care Reports", permissions, { isCreator, membership }) ? (
       <PatientCareReportsPage
         departmentId={departmentId}
         uid={user?.uid || ""}
