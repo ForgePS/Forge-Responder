@@ -159,7 +159,7 @@ export default function PcrFormSettings({ schema, initial, onSave, onClose, depa
       />
 
       <PcrCrewUnitEditor
-        lists={{ crewMembers: form.crewMembers, units: form.units, devices: form.devices }}
+        lists={{ crewMembers: form.crewMembers, units: form.units, devices: form.devices, reportDevices: form.reportDevices }}
         onChange={(lists) => change({ ...form, ...lists })}
         departmentId={departmentId}
         schema={schema}

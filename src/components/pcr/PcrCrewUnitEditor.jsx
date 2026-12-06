@@ -6,12 +6,13 @@
  * Used in Form settings and in the department setup wizard.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Ambulance, Download, FileUp, HeartPulse, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Ambulance, Download, FileUp, HeartPulse, Pencil, Plus, Tablet, Trash2, Users } from "lucide-react";
 import {
   CREW_LEVELS,
   CREW_LEVEL_ORDER,
   MAX_CREW_MEMBERS,
   MAX_DEVICES,
+  MAX_REPORT_DEVICES,
   MAX_UNITS,
   UNIT_CAPABILITIES,
   UNIT_CAPABILITY_ORDER,
@@ -84,6 +85,21 @@ const CARDS = [
       { key: "name", label: "Name", help: "What crews pick, e.g. \"Monitor 2\". Not sent to the state.", props: { maxLength: 50, placeholder: "Monitor 2" } },
       { key: "serial", label: "Serial number", help: "eDevice.01 Medical Device Serial Number.", props: { maxLength: 50 } },
       { key: "manufacturer", label: "Manufacturer (optional)", help: "Shown with the name.", props: { maxLength: 50, placeholder: "Stryker" } },
+    ],
+  },
+  {
+    key: "reportDevices",
+    kind: "reportDevices",
+    icon: Tablet,
+    title: "Tablets and phones",
+    noun: "tablet or phone",
+    max: MAX_REPORT_DEVICES,
+    intro: "The tablets and phones crews write reports on. Each report records which one it was written on: FORGE FIELD fills it in from the device it runs on (a crew sets which listed tablet it is under Crew and unit), and crews can change it. Kept with the report for your department only; NEMSIS has no field for it, so it isn't sent to the state.",
+    empty: "No tablets or phones yet: reports still record the kind of device they were written on (e.g. \"Android tablet · Chrome\").",
+    label: (e) => e.name || "New tablet or phone",
+    fields: [
+      { key: "name", label: "Name", help: "What crews pick, e.g. \"Medic 1 tablet\".", props: { maxLength: 50, placeholder: "Medic 1 tablet" } },
+      { key: "assetTag", label: "Asset tag (optional)", help: "Your inventory number for it.", props: { maxLength: 50, placeholder: "T-104" } },
     ],
   },
 ];
@@ -190,7 +206,7 @@ function ListCard({ card, list, onChange, dem, rms }) {
           <span className="nr-section-icon"><Icon size={16} /></span>
           <div>
             <h3>{card.title}</h3>
-            <p>{card.intro} Crews can always choose "Other / not listed" and type one in.</p>
+            <p>{card.intro}{card.kind === "reportDevices" ? "" : " Crews can always choose \"Other / not listed\" and type one in."}</p>
           </div>
         </div>
         <div className="pcr-dest-imports">

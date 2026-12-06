@@ -302,3 +302,62 @@ test("each listed report field is a drop-down: choices, current pick, picking an
   assert.equal(pickListedField(schema, typed, "eCrew.01", lists, OTHER_CHOICE, row), typed);
   assert.equal(pickListedField(schema, typed, "eCrew.01", lists, "nobody", row), typed);
 });
+
+test("tablets and phones: a department list, cleaned like the others", async () => {
+  const { normalizeReportDevices, listProblems: problems, crewUnitProblemMessage } = await import("../../src/lib/pcr/crewUnitLists.js");
+  assert.deepEqual(normalizePcrForm(null).reportDevices, []);
+  assert.deepEqual(normalizeReportDevices([
+    { name: "Medic 1 tablet", assetTag: "T-104" },
+    { name: "medic 1 tablet" },
+    { name: "Spare phone", assetTag: "t-104" },
+    { name: "X" },
+    { name: "Engine 2 tablet" },
+  ]), [
+    { id: "medic-1-tablet", name: "Medic 1 tablet", assetTag: "T-104" },
+    { id: "engine-2-tablet", name: "Engine 2 tablet" },
+  ]);
+  assert.deepEqual(problems("reportDevices", [{ name: "A" }]).map((p) => Object.keys(p.errors)), [["name"]]);
+  assert.match(crewUnitProblemMessage({ reportDevices: [{ name: "A" }] }), /tablets and phones/);
+  assert.equal(crewUnitProblemMessage({ crewMembers: [SMITH], reportDevices: [{ name: "Tab 1" }] }), "");
+});
+
+test("the report's tablet or phone: detected, picked from the list, and kept out of NEMSIS", async () => {
+  const { describeThisDevice, newReportDevice, normalizeReportDevice, pickReportDevice, reportDeviceLabel } = await import("../../src/lib/pcr/reportDevice.js");
+  const { pcrMergePaths, pcrBase, pcrDeviceData, newPcrRecordData } = await import("../../src/field/fieldPcr.js");
+  const UA = {
+    androidTablet: "Mozilla/5.0 (Linux; Android 14; SM-X200) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+    androidPhone: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
+    ipad: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+    iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0",
+  };
+  assert.equal(describeThisDevice({ userAgent: UA.androidTablet }), "Android tablet · Chrome");
+  assert.equal(describeThisDevice({ userAgent: UA.androidPhone }), "Android phone · Chrome");
+  assert.equal(describeThisDevice({ userAgent: UA.ipad, maxTouchPoints: 5 }), "iPad · Safari");
+  assert.equal(describeThisDevice({ userAgent: UA.ipad, maxTouchPoints: 0 }), "Mac · Safari");
+  assert.equal(describeThisDevice({ userAgent: UA.iphone }), "iPhone · Safari");
+  assert.equal(describeThisDevice({ userAgent: UA.windows }), "Windows computer · Edge");
+  assert.equal(describeThisDevice({}), "Unknown device");
+
+  const tablet = { id: "medic-1-tablet", name: "Medic 1 tablet", assetTag: "T-104" };
+  const auto = newReportDevice({ app: "FORGE FIELD", nav: { userAgent: UA.androidTablet } });
+  assert.deepEqual(auto, { app: "FORGE FIELD", detected: "Android tablet · Chrome" });
+  assert.equal(reportDeviceLabel(auto), "Android tablet · Chrome (detected)");
+  const listed = newReportDevice({ app: "FORGE FIELD", nav: { userAgent: UA.androidTablet }, listed: tablet });
+  assert.deepEqual(listed, { app: "FORGE FIELD", detected: "Android tablet · Chrome", listedId: "medic-1-tablet", name: "Medic 1 tablet", assetTag: "T-104" });
+  assert.equal(reportDeviceLabel(listed), "Medic 1 tablet (asset tag T-104)");
+  assert.deepEqual(pickReportDevice(listed, null), auto, "clearing the pick keeps what was detected");
+  assert.deepEqual(pickReportDevice(auto, { id: "spare", name: "Spare phone" }), { ...auto, listedId: "spare", name: "Spare phone" });
+  assert.equal(normalizeReportDevice("junk"), null);
+  assert.equal(normalizeReportDevice({ listedId: "bad id!", name: "X tablet" }), null);
+
+  // Stored on the report beside the NEMSIS document, synced, and never in the export.
+  const record = newPcrRecordData(schema, { uuid: "u-2", number: "PCR-2", uid: "me", agency: { number: "TEST001" }, reportDevice: listed });
+  assert.deepEqual(record.reportDevice, listed);
+  assert.ok(pcrMergePaths(schema).includes("reportDevice"));
+  assert.deepEqual(pcrBase(record).reportDevice, listed);
+  assert.deepEqual(pcrDeviceData(record).reportDevice, listed);
+  assert.equal(pcrBase({ status: "draft" }).reportDevice, null);
+  const xml = pcrXml(schema, { agency: fixture.agency, uuid: fixture.uuid, pcr: basePcr() });
+  assert.ok(!xml.includes("Medic 1 tablet") && !xml.includes("T-104"));
+});

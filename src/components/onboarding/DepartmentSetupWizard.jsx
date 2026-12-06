@@ -119,8 +119,8 @@ export default function DepartmentSetupWizard({
   useEffect(() => {
     if (step.id !== "crewUnits" || crewUnits) return;
     loadPcrForm(departmentId)
-      .then((form) => setCrewUnits({ crewMembers: form.crewMembers, units: form.units, devices: form.devices }))
-      .catch(() => setCrewUnits({ crewMembers: [], units: [], devices: [] }));
+      .then((form) => setCrewUnits({ crewMembers: form.crewMembers, units: form.units, devices: form.devices, reportDevices: form.reportDevices }))
+      .catch(() => setCrewUnits({ crewMembers: [], units: [], devices: [], reportDevices: [] }));
   }, [step.id, departmentId]);
 
   // Keep the rotation's shift names in step with the shift list.
@@ -400,7 +400,7 @@ export default function DepartmentSetupWizard({
 
           {step.id === "crewUnits" && (
             <div className="nr-page setup-wizard-destinations">
-              <p className="auth-help">The crew members, units and monitors crews pick on a patient care report and for their shift in FORGE FIELD. You can skip this and add them later in Patient Care Reports → Form settings.</p>
+              <p className="auth-help">The crew members, units, monitors and tablets crews pick on a patient care report and for their shift in FORGE FIELD. You can skip this and add them later in Patient Care Reports → Form settings.</p>
               {crewUnits ? (
                 <PcrCrewUnitEditor
                   lists={crewUnits}
@@ -420,7 +420,7 @@ export default function DepartmentSetupWizard({
                 <li><strong>Shifts:</strong> {shiftNames.join(", ") || "—"}</li>
                 <li><strong>Personnel:</strong> {personnelCount}</li>
                 {steps.some((s) => s.id === "destinations") ? <li><strong>EMS destinations:</strong> {destinations ? destinations.length : "—"}</li> : null}
-                {steps.some((s) => s.id === "crewUnits") ? <li><strong>EMS crew, units and devices:</strong> {crewUnits ? `${crewUnits.crewMembers.length}, ${crewUnits.units.length} and ${crewUnits.devices.length}` : "—"}</li> : null}
+                {steps.some((s) => s.id === "crewUnits") ? <li><strong>EMS crew, units and devices:</strong> {crewUnits ? `${crewUnits.crewMembers.length}, ${crewUnits.units.length}, ${crewUnits.devices.length} and ${crewUnits.reportDevices.length} tablets and phones` : "—"}</li> : null}
               </ul>
               <p className="auth-help">Next: review modules and permissions in System Admin, and add apparatus under Fleet.</p>
             </div>

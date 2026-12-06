@@ -13,7 +13,7 @@ import { writeAuditLog } from "./auditService.js";
 import { EMS_SETTINGS_DOC, normalizeEmsSettings } from "./nemsis/emsSettings.js";
 import { EMS_FORM_DOC, normalizePcrForm } from "./pcr/pcrForm.js";
 import { destinationsFromDem, normalizeDestinations } from "./pcr/destinations.js";
-import { crewFromPersonnel, listsFromDem, normalizeCrewMembers, normalizeDevices, normalizeUnits, unitsFromApparatus } from "./pcr/crewUnitLists.js";
+import { crewFromPersonnel, listsFromDem, normalizeCrewMembers, normalizeDevices, normalizeReportDevices, normalizeUnits, unitsFromApparatus } from "./pcr/crewUnitLists.js";
 import { restoreFromFirestore } from "./firestoreSanitize.js";
 import { getPersonDisplayName } from "./personnelSchema.js";
 import { resolvePersonEmsLevel } from "./personnelEmsCredentials.js";
@@ -242,7 +242,12 @@ export async function loadDemDestinations(departmentId) {
  */
 export async function savePcrCrewUnitLists(departmentId, lists, actor = {}) {
   const db = getFirestoreDb();
-  const saved = { crewMembers: normalizeCrewMembers(lists?.crewMembers), units: normalizeUnits(lists?.units), devices: normalizeDevices(lists?.devices) };
+  const saved = {
+    crewMembers: normalizeCrewMembers(lists?.crewMembers),
+    units: normalizeUnits(lists?.units),
+    devices: normalizeDevices(lists?.devices),
+    reportDevices: normalizeReportDevices(lists?.reportDevices),
+  };
   await setDoc(
     doc(db, "departments", departmentId, "settings", EMS_FORM_DOC),
     { ...saved, updatedAt: new Date().toISOString(), updatedBy: actor.actorName || actor.actorUid || "" },
@@ -252,7 +257,7 @@ export async function savePcrCrewUnitLists(departmentId, lists, actor = {}) {
     ...actor,
     action: "ems.form-settings",
     module: AUDIT_MODULE,
-    summary: `Updated the patient care report crew (${saved.crewMembers.length}), units (${saved.units.length}) and devices (${saved.devices.length})`,
+    summary: `Updated the patient care report crew (${saved.crewMembers.length}), units (${saved.units.length}), devices (${saved.devices.length}) and tablets and phones (${saved.reportDevices.length})`,
   });
   return saved;
 }

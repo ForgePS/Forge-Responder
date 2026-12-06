@@ -42,6 +42,7 @@ import { DESTINATION_GROUP, OTHER_DESTINATION, applyDestination, clearListedDest
 import { countyState, placeName, placeOptions, placeStateFor, placesToClear } from "../../lib/nemsis/places.js";
 import { useStatePlaces } from "../../lib/nemsis/usePlaces.js";
 import { OTHER_CHOICE, LISTED_FIELDS, UNIT_FIELDS, listedFieldOptions, listedFieldValue, pickListedField } from "../../lib/pcr/crewUnitLists.js";
+import { pickReportDevice, reportDeviceLabel } from "../../lib/pcr/reportDevice.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName, procedureNameOptions } from "../../lib/pcr/commonProcedures.js";
 
 /** New rows of these groups start with the time filled in. */
@@ -189,6 +190,40 @@ function ListedField({ field, ctx, at }) {
       </label>
       {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={ctx} at={at} /> : null}
     </>
+  );
+}
+
+/**
+ * The tablet or phone the report was written on (reportDevice.js), as a card on the Devices section. Department-only:
+ * not part of NEMSIS, so never sent to the state. list: settings/emsForm.reportDevices. onChange(next reportDevice).
+ */
+export function PcrReportDeviceCard({ value, list = [], readOnly, onChange }) {
+  const pick = (id) => onChange(pickReportDevice(value, list.find((d) => d.id === id) || null));
+  return (
+    <section className="nr-section pcr-section">
+      <header>
+        <div className="nr-section-title">
+          <div>
+            <h3>Written on</h3>
+            <p>The tablet or phone this report was written on. Kept for your department only; not part of NEMSIS, so it isn't sent to the state.</p>
+          </div>
+        </div>
+      </header>
+      <div className="nr-grid">
+        {list.length ? (
+          <label className="nr-field">
+            <span className="nr-label">Tablet or phone</span>
+            <select className="nr-input" value={value?.listedId || ""} disabled={readOnly} onChange={(e) => pick(e.target.value)}>
+              <option value="">{value?.detected ? `Not on the list (${value.detected})` : "Not on the list"}</option>
+              {list.map((d) => <option key={d.id} value={d.id}>{d.assetTag ? `${d.name} (asset tag ${d.assetTag})` : d.name}</option>)}
+            </select>
+            <span className="nr-help">{value?.detected ? `Detected: ${value.detected}${value.app ? ` · started in ${value.app}` : ""}.` : "Not recorded when the report started."}</span>
+          </label>
+        ) : (
+          <p className="nr-help">{reportDeviceLabel(value) || "Not recorded"}{value?.app ? ` · started in ${value.app}` : ""}</p>
+        )}
+      </div>
+    </section>
   );
 }
 

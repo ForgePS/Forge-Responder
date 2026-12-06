@@ -17,6 +17,9 @@
  *     name          what crews pick, e.g. "Monitor 2 (LIFEPAK 15)" (not NEMSIS; 2-50)
  *     serial        eDevice.01 Medical Device Serial Number (2-50)
  *     manufacturer  shown with the name (dDevice.04 in the DEM; not on the report)
+ *   reportDevices: [{ id, name, assetTag? }]
+ *     The department's tablets and phones reports are written on (not NEMSIS; see reportDevice.js). name 2-50,
+ *     assetTag up to 50.
  *
  * Never saved = no list (the fields stay free text). Values a NEMSIS export would reject are dropped when a list is
  * saved; the editors show the *Problems first so admins can fix them.
@@ -29,6 +32,7 @@ export const OTHER_CHOICE = "__other__";
 export const MAX_CREW_MEMBERS = 300;
 export const MAX_UNITS = 100;
 export const MAX_DEVICES = 100;
+export const MAX_REPORT_DEVICES = 200;
 
 export const CREW_FIELDS = Object.freeze({ memberId: "eCrew.01", level: "eCrew.02", roles: "eCrew.03" });
 export const CREW_GROUP = "eCrew.CrewGroup";
@@ -156,6 +160,18 @@ const KINDS = {
   },
 };
 
+KINDS.reportDevices = {
+  max: MAX_REPORT_DEVICES,
+  noun: "tablet or phone",
+  clean: (r) => ({ id: String(r.id ?? "").trim(), name: text(r.name, 50), assetTag: text(r.assetTag, 50) }),
+  errors: (e) => (e.name.length < 2 ? { name: "Enter a name crews will recognize, e.g. \"Medic 1 tablet\" (at least 2 characters)." } : {}),
+  keep: (e) => ({ name: e.name, ...(e.assetTag ? { assetTag: e.assetTag } : {}) }),
+  unique: [
+    { key: (e) => e.name, field: "name", message: (e) => `"${e.name}" is listed twice. Give each tablet or phone its own name.` },
+    { key: (e) => e.assetTag, field: "assetTag", message: (e) => `Asset tag "${e.assetTag}" is used twice.` },
+  ],
+};
+
 const kindOf = (kind) => {
   const k = KINDS[kind];
   if (!k) throw new Error(`crewUnitLists: unknown list "${kind}"`);
@@ -220,6 +236,7 @@ export const CREW_UNIT_LISTS = Object.freeze([
   { key: "crewMembers", kind: "crew", title: "crew members" },
   { key: "units", kind: "units", title: "units" },
   { key: "devices", kind: "devices", title: "devices" },
+  { key: "reportDevices", kind: "reportDevices", title: "tablets and phones" },
 ]);
 
 /** A save-blocking message for problems in any of the three lists ({ crewMembers, units, devices }), or "". */
@@ -234,6 +251,7 @@ export function crewUnitProblemMessage(lists) {
 export const normalizeCrewMembers = (raw) => normalizeList("crew", raw);
 export const normalizeUnits = (raw) => normalizeList("units", raw);
 export const normalizeDevices = (raw) => normalizeList("devices", raw);
+export const normalizeReportDevices = (raw) => normalizeList("reportDevices", raw);
 
 /**
  * Add entries to a list, skipping ones already on it (same name, unit number or serial). Returns
@@ -270,6 +288,7 @@ function entryLabel(kind, e) {
 export function entryDetail(kind, entry) {
   if (kind === "crew") return [CREW_LEVELS[entry?.level], entry?.memberId && `ID ${entry.memberId}`].filter(Boolean).join(" · ");
   if (kind === "units") return [entry?.callSign && entry.callSign !== entry.number && `Call sign ${entry.callSign}`, UNIT_CAPABILITIES[entry?.capability]].filter(Boolean).join(" · ");
+  if (kind === "reportDevices") return entry?.assetTag ? `Asset tag ${entry.assetTag}` : "";
   return [entry?.manufacturer, entry?.serial && `Serial ${entry.serial}`].filter(Boolean).join(" · ");
 }
 

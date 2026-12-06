@@ -2,37 +2,46 @@
  * FORGE FIELD → EMS → "Crew and unit": today's unit, crew members and monitor, picked from the department's lists
  * (RMS Patient Care Reports → Form settings). Every new patient care report on this device starts with them filled in
  * (unit number, call sign and capability; a crew row per member; the monitor on each device event). Kept on this
- * device for the shift (fieldEmsShift.js).
+ * device for the shift (fieldEmsShift.js). Also which of the department's tablets and phones this device is, kept
+ * until changed and recorded on each new report (reportDevice.js; not NEMSIS).
  */
 import { useMemo, useState } from "react";
-import { Ambulance, HeartPulse, Users } from "lucide-react";
+import { Ambulance, HeartPulse, Tablet, Users } from "lucide-react";
 import { useField } from "../fieldContext.jsx";
 import { normalizePcrForm } from "../../lib/pcr/pcrForm.js";
 import { SHIFT_HOURS, isShiftActive, listOptions, resolveShift, shiftSummary } from "../../lib/pcr/crewUnitLists.js";
+import { describeThisDevice } from "../../lib/pcr/reportDevice.js";
 import { Banner, Field, PickerButton, PickerSheet, Screen, Section, formatWhen } from "../ui.jsx";
 
 export default function EmsShiftScreen() {
-  const { back, config, emsShift, setEmsShift, toast } = useField();
+  const { back, config, emsShift, setEmsShift, thisReportDevice, setThisReportDevice, toast } = useField();
   const lists = useMemo(() => normalizePcrForm(config?.emsForm), [config]);
   const active = isShiftActive(emsShift) ? emsShift : null;
   const [picks, setPicks] = useState(() => {
     const resolved = resolveShift(active, lists);
     return { unitId: resolved.unit?.id || "", crewIds: resolved.crew.map((m) => m.id), deviceId: resolved.device?.id || "" };
   });
+  const [tabletId, setTabletId] = useState(() => (lists.reportDevices.some((d) => d.id === thisReportDevice) ? thisReportDevice : ""));
   const [sheet, setSheet] = useState("");
   const [saving, setSaving] = useState(false);
 
   const unitOptions = useMemo(() => listOptions("units", lists.units), [lists.units]);
   const crewOptions = useMemo(() => listOptions("crew", lists.crewMembers), [lists.crewMembers]);
   const deviceOptions = useMemo(() => listOptions("devices", lists.devices), [lists.devices]);
+  const tabletOptions = useMemo(() => listOptions("reportDevices", lists.reportDevices), [lists.reportDevices]);
+  const tablet = lists.reportDevices.find((d) => d.id === tabletId) || null;
+  const detected = useMemo(() => describeThisDevice(globalThis.navigator || {}), []);
   const resolved = resolveShift(picks, lists);
-  const nothingListed = !unitOptions.length && !crewOptions.length && !deviceOptions.length;
+  const nothingListed = !unitOptions.length && !crewOptions.length && !deviceOptions.length && !tabletOptions.length;
 
   const save = async () => {
     setSaving(true);
     try {
       await setEmsShift(picks);
-      toast?.(`Saved for ${SHIFT_HOURS} hours: ${shiftSummary(resolved) || "nothing picked"}.`);
+      if (tabletOptions.length && tabletId !== thisReportDevice) await setThisReportDevice(tabletId);
+      const summary = shiftSummary(resolved);
+      const tabletNote = tablet ? `This is ${tablet.name}.` : "";
+      toast?.(summary ? `Saved for ${SHIFT_HOURS} hours: ${summary}. ${tabletNote}`.trim() : tabletNote || "Saved. Nothing picked for this shift.");
       back();
     } finally {
       setSaving(false);
@@ -82,6 +91,11 @@ export default function EmsShiftScreen() {
               <PickerButton icon={<HeartPulse size={20} />} value={resolved.device?.name || ""} placeholder="Tap to choose your monitor" onClick={() => setSheet("device")} />
             </Field>
           ) : null}
+          {tabletOptions.length ? (
+            <Field label="This tablet or phone" hint={`Recorded on each report (not sent to the state). Detected: ${detected}. Kept until you change it.`}>
+              <PickerButton icon={<Tablet size={20} />} value={tablet?.name || ""} placeholder="Tap to choose which one this is" onClick={() => setSheet("tablet")} />
+            </Field>
+          ) : null}
         </Section>
       )}
 
@@ -102,6 +116,15 @@ export default function EmsShiftScreen() {
         multiple
         selected={picks.crewIds}
         onPick={(crewIds) => { setPicks((p) => ({ ...p, crewIds: Array.isArray(crewIds) ? crewIds : [] })); setSheet(""); }}
+        onClose={() => setSheet("")}
+      />
+      <PickerSheet
+        open={sheet === "tablet"}
+        title="This tablet or phone"
+        options={[...tabletOptions, { value: "", label: "Not on the list", detail: `Reports record "${detected}"` }]}
+        searchPlaceholder="Search tablets and phones"
+        selected={[tabletId]}
+        onPick={(id) => { setTabletId(id); setSheet(""); }}
         onClose={() => setSheet("")}
       />
       <PickerSheet

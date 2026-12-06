@@ -14,7 +14,7 @@
  *     destinations: [{ id, name, code?, address?, city?, state?, county?, zip?, type?, handoffEmail? }],
  *                                        // the Destination section's drop-down (destinations.js); never saved = none
  *     crewMembers: [{ id, name, memberId?, level? }], units: [{ id, number, callSign?, capability? }],
- *     devices: [{ id, name, serial, manufacturer? }],
+ *     devices: [{ id, name, serial, manufacturer? }], reportDevices: [{ id, name, assetTag? }],
  *                                        // the crew, unit and device drop-downs (crewUnitLists.js); never saved = none
  *   }
  *
@@ -34,7 +34,7 @@ import { SIGNATURE_ROLE_IDS, requiredSignatureIssues } from "./pcrSignatures.js"
 import { REFUSAL_CARD_PATH, REFUSAL_REASON_EL, isRefusal, refusalChecklist } from "./pcrRefusal.js";
 import { normalizeCommonProcedures } from "./commonProcedures.js";
 import { normalizeDestinations } from "./destinations.js";
-import { normalizeCrewMembers, normalizeDevices, normalizeUnits } from "./crewUnitLists.js";
+import { normalizeCrewMembers, normalizeDevices, normalizeReportDevices, normalizeUnits } from "./crewUnitLists.js";
 
 export const EMS_FORM_DOC = "emsForm";
 
@@ -86,6 +86,7 @@ export function normalizePcrForm(raw) {
     crewMembers: normalizeCrewMembers(data.crewMembers),
     units: normalizeUnits(data.units),
     devices: normalizeDevices(data.devices),
+    reportDevices: normalizeReportDevices(data.reportDevices),
   };
 }
 

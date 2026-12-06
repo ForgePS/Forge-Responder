@@ -17,7 +17,7 @@ export const PCR_COLLECTION = "pcrs";
 /** Fields merged one by one when the server copy changed too. NEMSIS sections merge as a whole. */
 export function pcrMergePaths(schema) {
   const sections = schema.node("EMSDataSet", "PatientCareReport").ch.map((c) => `nemsis.${c.n}`);
-  return ["status", "crewUids", "incidentNumber", "unit", "signatureNotes", "workersComp", "refusal", ...sections];
+  return ["status", "crewUids", "incidentNumber", "unit", "signatureNotes", "workersComp", "refusal", "reportDevice", ...sections];
 }
 
 /** Number for a report started on a device: never clashes with another device or the RMS. */
@@ -30,7 +30,7 @@ export function fieldPcrNumber(now = new Date(), random = Math.random) {
  * Data for a new device record.
  * @param {object} schema
  * @param {{ uuid: string, number: string, softwareVersion: string, uid: string, agency: object, unit?: object,
- *   incidentNumber?: string, crew?: object[], crewUids?: string[], cad?: object }} input
+ *   incidentNumber?: string, crew?: object[], crewUids?: string[], cad?: object, reportDevice?: object }} input
  */
 export function newPcrRecordData(schema, input) {
   const nemsis = newPcr(schema, {
@@ -52,6 +52,8 @@ export function newPcrRecordData(schema, input) {
     crewUids: [...new Set([input.uid, ...(input.crewUids ?? [])].filter(Boolean))],
     incidentNumber: input.incidentNumber ?? "",
     unit: input.unit?.callSign ?? input.unit?.vehicleNumber ?? "",
+    // The tablet or phone it was written on (reportDevice.js): department-only, never in the NEMSIS export.
+    ...(input.reportDevice ? { reportDevice: input.reportDevice } : {}),
     nemsis,
   };
 }
@@ -75,6 +77,7 @@ export function pcrBase(doc) {
     signatureNotes: doc.signatureNotes ?? {},
     workersComp: doc.workersComp ?? {},
     refusal: doc.refusal ?? {},
+    reportDevice: doc.reportDevice ?? null,
     nemsis: doc.nemsis ?? {},
     updatedAt: doc.updatedAt ?? "",
   };
@@ -93,6 +96,7 @@ export function pcrDeviceData(doc) {
     signatureNotes: doc.signatureNotes ?? {},
     workersComp: doc.workersComp ?? {},
     refusal: doc.refusal ?? {},
+    reportDevice: doc.reportDevice ?? null,
     nemsis: doc.nemsis ?? {},
   };
 }

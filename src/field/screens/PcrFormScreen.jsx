@@ -60,6 +60,7 @@ import {
   resolveShift,
   shiftReportInput,
 } from "../../lib/pcr/crewUnitLists.js";
+import { APP_NAMES, newReportDevice, pickReportDevice, reportDeviceLabel } from "../../lib/pcr/reportDevice.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeHint, procedureDisplayName } from "../../lib/pcr/commonProcedures.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrRefusalCard from "./PcrRefusalCard.jsx";
@@ -161,7 +162,7 @@ function DispatchPicker({ dispatches, onPick, onBlank }) {
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
 
 function PcrEditor({ schema, params, dispatch = null }) {
-  const { snapshot, back, caps, online, config, recent, emsShift } = useField();
+  const { snapshot, back, caps, online, config, recent, emsShift, thisReportDevice } = useField();
   // The department's form settings (RMS Patient Care Reports → Form settings).
   const pcrForm = useMemo(() => normalizePcrForm(config?.emsForm), [config]);
   const [initial] = useState(() => {
@@ -177,6 +178,8 @@ function PcrEditor({ schema, params, dispatch = null }) {
     agency: { number: config?.ems?.agencyNumber || "", name: config?.ems?.agencyName || snapshot.departmentName || "" },
     unit: fromShift.unit || (recent.unit ? { callSign: recent.unit, vehicleNumber: recent.unit } : undefined),
     crew: fromShift.crew,
+    // The tablet or phone it's written on: detected, and the listed one this device was set to (not NEMSIS).
+    reportDevice: newReportDevice({ app: APP_NAMES.field, nav: globalThis.navigator || {}, listed: form.reportDevices.find((d) => d.id === thisReportDevice) || null }),
     cad: { notified: params.notified || "", ...dispatchPrefill(dispatch) },
     });
     return { ...record, nemsis: applyShiftExtras(schema, applyFormDefaults(schema, record.nemsis, form), shift) };
@@ -332,6 +335,14 @@ function PcrEditor({ schema, params, dispatch = null }) {
 
       {sectionId === "exam" ? <PcrAnatomy ctx={examCtx} form={pcrForm} /> : null}
       {sectionId === "payment" ? <PcrWorkersComp ctx={ctx} notes={data.workersComp} setNotes={setWorkersComp} Editor={LeafEditor} /> : null}
+      {sectionId === "devices" ? (
+        <ReportDeviceField
+          value={data.reportDevice}
+          list={pcrForm.reportDevices}
+          readOnly={readOnly}
+          onChange={(listed) => update((current) => ({ reportDevice: pickReportDevice(current.reportDevice, listed) }))}
+        />
+      ) : null}
       {sectionId === "other" ? <PcrSignatureCards ctx={ctx} notes={data.signatureNotes} setNotes={setSignatureNotes} required={pcrForm.requiredSignatures} /> : null}
 
       {sectionHidden ? (
@@ -524,6 +535,37 @@ function ListedField({ field, ctx, at }) {
       </Field>
       {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={ctx} at={at} /> : null}
     </>
+  );
+}
+
+/**
+ * The tablet or phone the report was written on (reportDevice.js): department-only, never sent to the state.
+ * Filled in when the report starts; crews can pick another listed one.
+ */
+function ReportDeviceField({ value, list, readOnly, onChange }) {
+  const [open, setOpen] = useState(false);
+  const options = useMemo(() => [
+    ...(list || []).map((d) => ({ value: d.id, label: d.name, detail: d.assetTag ? `Asset tag ${d.assetTag}` : "" })),
+    { value: "", label: "Not on the list", detail: value?.detected ? `Keep "${value.detected}"` : "" },
+  ], [list, value?.detected]);
+  const label = reportDeviceLabel(value) || "Not recorded";
+  return (
+    <Section title="Written on" hint="The tablet or phone this report was written on. Kept for your department only; not part of NEMSIS.">
+      {list?.length ? (
+        <Field label="Tablet or phone" hint={value?.detected ? `Detected: ${value.detected}${value.app ? ` · ${value.app}` : ""}` : undefined}>
+          <PickerButton value={value?.name || ""} placeholder={label} onClick={() => !readOnly && setOpen(true)} />
+          <PickerSheet
+            open={open}
+            title="Tablet or phone"
+            options={options}
+            searchPlaceholder="Search tablets and phones"
+            onPick={(id) => { setOpen(false); onChange((list || []).find((d) => d.id === id) || null); }}
+            onClose={() => setOpen(false)}
+            selected={[value?.listedId || ""]}
+          />
+        </Field>
+      ) : <p className="fa-hint">{label}{value?.app ? ` · ${value.app}` : ""}</p>}
+    </Section>
   );
 }
 

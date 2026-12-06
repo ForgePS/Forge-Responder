@@ -14,7 +14,7 @@ import {
   Wifi, WifiOff,
 } from "lucide-react";
 import { Field, ProgressRing, TextInput } from "../neris/NerisControls.jsx";
-import { PcrSectionCard } from "./PcrFields.jsx";
+import { PcrReportDeviceCard, PcrSectionCard } from "./PcrFields.jsx";
 import PcrNarrativePanel from "./PcrNarrativePanel.jsx";
 import PcrReview, { formatWhen, friendlyError } from "./PcrReview.jsx";
 import { PcrCadImportDialog } from "./PcrCadDialogs.jsx";
@@ -424,6 +424,9 @@ export default function PcrEditor({
                 {section.id === "exam" ? <PcrAnatomy ctx={examCtx} form={form} /> : null}
                 {section.id === "payment" ? <PcrWorkersComp ctx={ctx} notes={report.workersComp} setNotes={setWorkersComp} /> : null}
                 <PcrSectionCard section={section} layout={layouts[section.id]} ctx={section.id === "exam" ? examCtx : ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
+                {section.id === "devices" ? (
+                  <PcrReportDeviceCard value={report.reportDevice} list={form.reportDevices} readOnly={readOnly} onChange={(reportDevice) => update({ reportDevice })} />
+                ) : null}
                 {section.id === "disposition" ? <PcrRefusalCard ctx={ctx} report={report} setRefusal={setRefusal} setNotes={setSignatureNotes} form={form} /> : null}
                 {section.id === "payment" ? (
                   <PcrBillingFiles departmentId={departmentId} report={report} editable={editable} online={online} actor={actor} onMessage={onMessage} onError={onError} />

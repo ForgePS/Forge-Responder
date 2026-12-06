@@ -79,7 +79,8 @@ export function useQuickCards() {
     units: normalizeUnits(config?.emsForm?.units),
     devices: normalizeDevices(config?.emsForm?.devices),
   }), [config]);
-  const hasCrewUnitLists = Boolean(crewUnitLists.crewMembers.length || crewUnitLists.units.length || crewUnitLists.devices.length);
+  const hasCrewUnitLists = Boolean(crewUnitLists.crewMembers.length || crewUnitLists.units.length || crewUnitLists.devices.length
+    || (Array.isArray(config?.emsForm?.reportDevices) && config.emsForm.reportDevices.length));
   const shiftText = isShiftActive(emsShift) ? shiftSummary(resolveShift(emsShift, crewUnitLists)) : "";
 
   // Quick cards. Daily log and supply check-offs stay in the RMS.
