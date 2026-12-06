@@ -280,7 +280,7 @@ export const ADMIN_PERMISSION_LABELS = {
   unlockPcrs: "Unlock posted patient care reports for amendment",
   exportPcrs: "Export patient care reports (NEMSIS XML)",
   reviewPcrs: "QA review patient care reports (comments, return to the crew; never edits the chart)",
-  viewPcrBilling: "Billing: see EMS analytics and the Report section of patient care reports (admins always can)",
+  viewPcrBilling: "Billing: see EMS analytics and the Report section of patient care reports (grant with View every patient care report; admins with PCR access always can)",
   viewEmsInventory: "View EMS supply inventory (stock, catalog, locations, transaction history)",
   useEmsSupplies: "Record EMS supply use and restock transfers, and do physical counts",
   manageEmsInventory: "Manage EMS inventory: catalog, locations, par levels, receiving, transfers and waste",
