@@ -54,7 +54,7 @@ const CAD_POLL_MS = 60_000;
 export const stepForSection = (sectionId) => STEPS.find((s) => s.sections.includes(sectionId))?.id || "review";
 
 export default function PcrEditor({
-  schema, form, settings, initial, departmentId, uid, actor, canEdit, canUnlock, canExport, canReview = false, online,
+  schema, form, settings, initial, departmentId, uid, actor, canEdit, canUnlock, canExport, canReview = false, canViewReporting = false, online,
   cadRecords, cadLoading, onReloadCad, onSaved, onClose, onMessage, onError,
 }) {
   const [report, setReport] = useState(initial);
@@ -185,7 +185,7 @@ export default function PcrEditor({
   const suggestions = useMemo(() => openSuggestions(allSuggestions, report.qualityDismissed), [allSuggestions, report.qualityDismissed]);
   const dismissSuggestion = (id) => update((current) => ({ qualityDismissed: [...new Set([...(current.qualityDismissed || []), id])] }));
   const progress = useMemo(() => sectionProgress(schema, deferredNemsis), [schema, deferredNemsis]);
-  const sections = useMemo(() => visibleSections(schema, form), [schema, form]);
+  const sections = useMemo(() => visibleSections(schema, form, { canViewReporting }), [schema, form, canViewReporting]);
   const shownIds = useMemo(() => new Set(sections.map((s) => s.id)), [sections]);
   const layouts = useMemo(() => Object.fromEntries(sections.map((s) => [s.id, customizeLayout(sectionLayout(schema, s.id), form)])), [schema, form, sections]);
   const blockingBySection = useMemo(() => {

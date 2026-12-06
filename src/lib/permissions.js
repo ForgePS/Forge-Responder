@@ -1,6 +1,7 @@
 import { CREATOR_PERMISSIONS } from "../data/creatorPermissions.js";
 import { defaultRoles, legacyRoleMap } from "../data/defaultRoles.js";
 import { filterNavGroupsTree } from "./navTree.js";
+import { isAdminMembershipRoles } from "./adminGuards.js";
 
 const defaultRolesById = Object.fromEntries(defaultRoles.map((role) => [role.id, role]));
 
@@ -616,6 +617,15 @@ export function canEditPcrs(permissions = {}, isCreator = false) {
 /** Read every patient care report, not only the calls this person was on. */
 export function canViewAllPcrs(permissions = {}, isCreator = false) {
   return Boolean(isCreator || ["viewAllPcrs", "unlockPcrs", "exportPcrs", "reviewPcrs"].some((key) => hasPermission(permissions, key)));
+}
+
+/**
+ * The ePCR's reporting parts: EMS analytics and the "Report" section (eRecord / eCustomResults). Department admins
+ * (Fire Chief, IT Admin) and billing users (viewPcrBilling) only. `membership` is the member doc, or anything with
+ * `role` / `roleIds` (the FIELD access snapshot).
+ */
+export function canViewPcrReporting(permissions = {}, isCreator = false, membership = {}) {
+  return Boolean(isCreator || isAdminMembershipRoles(membership) || hasPermission(permissions, "viewPcrBilling"));
 }
 
 /** QA review patient care reports: comments and return to the crew (never edits the chart). */

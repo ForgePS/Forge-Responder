@@ -19,6 +19,7 @@ import {
   canEditPcrs,
   canViewAllPcrs,
   canReviewPcrs,
+  canViewPcrReporting,
   filterNavGroups,
   hasPermission
 } from "./lib/permissions.js";
@@ -1979,6 +1980,7 @@ function AppShell() {
         canExport={isCreator || hasPermission(permissions, "exportPcrs")}
         canReview={canReviewPcrs(permissions, isCreator)}
         canManageSettings={isCreator || isAdminMembershipRoles(membership)}
+        canViewReporting={canViewPcrReporting(permissions, isCreator, membership)}
       />
     ) : <AccessDeniedModule name={current} />
   ) : current === "NERIS Analytics" ? (

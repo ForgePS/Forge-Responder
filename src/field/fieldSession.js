@@ -5,7 +5,7 @@
  * records sync, so a stale snapshot can't grant anything on the server.
  */
 import { kvDelete, kvGet, kvSet } from "./fieldDb.js";
-import { canAccessNavItem, canEditNerisReports, canEditPcrs, hasPermission } from "../lib/permissions.js";
+import { canAccessNavItem, canEditNerisReports, canEditPcrs, canViewPcrReporting, hasPermission } from "../lib/permissions.js";
 import { canConductFleetChecks } from "../lib/fleet/fleetPermissions.js";
 import { normalizeRoleIds } from "../lib/permissions.js";
 import {
@@ -114,6 +114,8 @@ export function fieldCapabilities(snapshot, config = null) {
     dailyLogEdit: allowed("dailyLog") && on("dailyLog") && (isCreator || hasPermission(permissions, "editDailyLog") || hasPermission(permissions, "editSchedule")),
     incidents: allowed("incident") && on("nerisFireReports") && canEditNerisReports(permissions, isCreator),
     pcr: allowed("pcr") && on("ems") && canEditPcrs(permissions, isCreator),
+    // The ePCR "Report" section: admins and billing users only (same check as the RMS).
+    pcrReporting: canViewPcrReporting(permissions, isCreator, { roleIds }),
     inspections: allowed("inspections") && on("inspections") && canEditInspectionsModule(permissions, isCreator),
     // Start an inspection that wasn't assigned (it is assigned to the inspector).
     inspectionStart: allowed("inspections") && on("inspections") && canStartInspections(permissions, isCreator),

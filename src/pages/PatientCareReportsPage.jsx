@@ -4,7 +4,9 @@
  *   - list: crews see the reports they were on; supervisors (viewAllPcrs / unlockPcrs / exportPcrs) see every report
  *   - start a report from a CAD call (Active911, CAD records) or blank, and chart it on the desktop (PcrEditor)
  *   - review: NEMSIS checks, documentation suggestions, export, print, handoff, unlock, QA and history (PcrReview)
- *   - supervisors: queues (overdue, awaiting QA, returned) and EMS analytics (totals only, small counts hidden)
+ *   - supervisors: queues (overdue, awaiting QA, returned)
+ *   - admins and billing users (canViewReporting): EMS analytics (totals only, small counts hidden) and the editor's
+ *     "Report" section
  *   - admins: EMS agency settings and the department's form settings (PcrFormSettings)
  *
  * PHI: every report holds patient data. Opening, unlocking, printing and exporting a report is written to the audit
@@ -98,6 +100,7 @@ function statusOf(report) {
 
 export default function PatientCareReportsPage({
   departmentId, uid, actor, query = "", canViewAll = false, canEdit = false, canUnlock = false, canExport = false, canReview = false, canManageSettings = false,
+  canViewReporting = false,
 }) {
   const { schema, error: schemaError } = useNemsisSchema();
   const online = useOnline();
@@ -278,6 +281,7 @@ export default function PatientCareReportsPage({
           canUnlock={canUnlock}
           canExport={canExport}
           canReview={canReview}
+          canViewReporting={canViewReporting}
           online={online}
           cadRecords={cad.records}
           cadLoading={cad.loading}
@@ -291,7 +295,7 @@ export default function PatientCareReportsPage({
     );
   }
 
-  if (view === "analytics" && canViewAll) {
+  if (view === "analytics" && canViewReporting) {
     return (
       <div className="module-page nr-page pcr-page">
         <PcrAnalytics schema={schema} reports={reports} onClose={() => setView("list")} />
@@ -328,7 +332,7 @@ export default function PatientCareReportsPage({
         </div>
         <div className="nr-hero-actions">
           <span className={`nr-pill ${online ? "nr-pill-ok" : "nr-pill-warn"}`}>{online ? <Wifi size={12} /> : <WifiOff size={12} />} {online ? "Online" : "Offline"}</span>
-          {canViewAll ? <button type="button" className="nr-btn nr-btn-ghost" onClick={() => setView("analytics")}><BarChart3 size={16} /> Analytics</button> : null}
+          {canViewReporting ? <button type="button" className="nr-btn nr-btn-ghost" onClick={() => setView("analytics")}><BarChart3 size={16} /> Analytics</button> : null}
           {canManageSettings ? (
             <>
               <button type="button" className="nr-btn nr-btn-ghost" onClick={() => setView("form")}><SlidersHorizontal size={16} /> Form settings</button>

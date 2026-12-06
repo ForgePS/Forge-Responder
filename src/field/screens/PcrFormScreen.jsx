@@ -167,7 +167,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
     [schema, deferredPcr, pcrForm, data.signatureNotes, data.refusal],
   );
   const progress = useMemo(() => sectionProgress(schema, deferredPcr), [schema, deferredPcr]);
-  const sections = useMemo(() => visibleSections(schema, pcrForm), [schema, pcrForm]);
+  const sections = useMemo(() => visibleSections(schema, pcrForm, { canViewReporting: Boolean(caps.pcrReporting) }), [schema, pcrForm, caps.pcrReporting]);
   const layout = useMemo(() => (sectionId === FLOWCHART ? [] : customizeLayout(sectionLayout(schema, sectionId), pcrForm)), [schema, sectionId, pcrForm]);
   const hasEssential = layout.some((item) => item.essential);
 
