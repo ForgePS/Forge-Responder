@@ -28,7 +28,8 @@ import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import PcrAnatomy from "./PcrAnatomy.jsx";
 import { documentationSuggestions, openSuggestions } from "../../lib/pcr/pcrQuality.js";
 import { qaStatus, reportStatus, submissionStatus } from "../../lib/pcr/pcrLifecycle.js";
-import { fieldPath, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
+import { fieldPath, fillRecordDefaults, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
+import { version as APP_VERSION } from "../../../package.json";
 import { pcrMergePaths } from "../../field/fieldPcr.js";
 import { postIssues, rebaseEdits } from "../../lib/pcr/pcrEditing.js";
 import { customizeLayout, visibleSections, withDepartmentIssues } from "../../lib/pcr/pcrForm.js";
@@ -54,7 +55,7 @@ const CAD_POLL_MS = 60_000;
 export const stepForSection = (sectionId) => STEPS.find((s) => s.sections.includes(sectionId))?.id || "review";
 
 export default function PcrEditor({
-  schema, form, settings, initial, departmentId, uid, actor, canEdit, canUnlock, canExport, canReview = false, online,
+  schema, form, settings, initial, departmentId, uid, actor, canEdit, canUnlock, canExport, canReview = false, canViewReporting = false, online,
   cadRecords, cadLoading, onReloadCad, onSaved, onClose, onMessage, onError,
 }) {
   const [report, setReport] = useState(initial);
@@ -93,6 +94,15 @@ export default function PcrEditor({
   const setSignatureNotes = useCallback((fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) })), [update]);
   const setWorkersComp = useCallback((fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) })), [update]);
   const setRefusal = useCallback((fn) => update((current) => ({ refusal: fn(current.refusal || {}) })), [update]);
+
+  // The Report section (eRecord) is filled in by the software and hidden from crews: fill any blank value when the
+  // report opens for editing, so NEMSIS checks never stop someone on a field they can't see.
+  useEffect(() => {
+    if (!editable) return;
+    const nemsis = report.nemsis || {};
+    const filled = fillRecordDefaults(schema, nemsis, { number: report.number, softwareVersion: APP_VERSION });
+    if (filled !== nemsis) setPcr(() => filled);
+  }, [editable, report.id, schema]);
 
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -185,7 +195,7 @@ export default function PcrEditor({
   const suggestions = useMemo(() => openSuggestions(allSuggestions, report.qualityDismissed), [allSuggestions, report.qualityDismissed]);
   const dismissSuggestion = (id) => update((current) => ({ qualityDismissed: [...new Set([...(current.qualityDismissed || []), id])] }));
   const progress = useMemo(() => sectionProgress(schema, deferredNemsis), [schema, deferredNemsis]);
-  const sections = useMemo(() => visibleSections(schema, form), [schema, form]);
+  const sections = useMemo(() => visibleSections(schema, form, { canViewReporting }), [schema, form, canViewReporting]);
   const shownIds = useMemo(() => new Set(sections.map((s) => s.id)), [sections]);
   const layouts = useMemo(() => Object.fromEntries(sections.map((s) => [s.id, customizeLayout(sectionLayout(schema, s.id), form)])), [schema, form, sections]);
   const blockingBySection = useMemo(() => {

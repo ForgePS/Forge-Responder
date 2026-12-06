@@ -120,6 +120,7 @@ export const CREATOR_PERMISSIONS = {
   unlockPcrs: true,
   exportPcrs: true,
   reviewPcrs: true,
+  viewPcrBilling: true,
   viewEmsInventory: true,
   useEmsSupplies: true,
   manageEmsInventory: true,

@@ -97,8 +97,13 @@ export function sectionCanHide(schema, sectionId) {
   return true;
 }
 
-export function visibleSections(schema, form) {
-  return PCR_SECTIONS.filter((s) => !(form?.sections?.[s.id]?.hidden && sectionCanHide(schema, s.id)));
+/** Sections only admins and billing users see (permissions.js canViewPcrReporting). Filled in by the software. */
+export const PCR_REPORTING_SECTIONS = ["record"];
+
+/** The sections to show: the department's form settings, then `canViewReporting` (false hides PCR_REPORTING_SECTIONS). */
+export function visibleSections(schema, form, { canViewReporting = true } = {}) {
+  return PCR_SECTIONS.filter((s) => !(form?.sections?.[s.id]?.hidden && sectionCanHide(schema, s.id))
+    && (canViewReporting || !PCR_REPORTING_SECTIONS.includes(s.id)));
 }
 
 /**

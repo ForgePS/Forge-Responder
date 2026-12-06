@@ -1,5 +1,5 @@
 /**
- * EMS analytics on the Patient Care Reports page (people who can read every report). Totals only; counts under five
+ * EMS analytics on the Patient Care Reports page (admins and billing users, canViewPcrReporting). Totals only; counts under five
  * show as "<5" (src/lib/pcr/pcrAnalytics.js). Built from the reports loaded on the page (the most recent 300).
  */
 import { useMemo, useState } from "react";
