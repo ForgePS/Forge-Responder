@@ -37,6 +37,7 @@ import { useWeightPair } from "./useWeightPair.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
+import { DESTINATION_GROUP, OTHER_DESTINATION, applyDestination, clearListedDestination, destinationOptions, hasDestination, matchedDestinationId } from "../../lib/pcr/destinations.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName, procedureNameOptions } from "../../lib/pcr/commonProcedures.js";
 
 /** New rows of these groups start with the time filled in. */
@@ -87,11 +88,50 @@ function LayoutItems({ items, ctx, at, showAll }) {
         <fieldset key={item.name} className="pcr-group nr-wide">
           <legend>{item.label}</legend>
           <div className="nr-grid">
+            {item.name === DESTINATION_GROUP ? <DestinationPicker ctx={ctx} /> : null}
             <LayoutItems items={item.children} ctx={ctx} at={at} showAll={showAll} />
           </div>
         </fieldset>
       );
     });
+}
+
+/**
+ * The department's destinations (Form settings) by name: picking one fills in the destination fields below, which
+ * the crew can still change; "Other / not listed" leaves them free to type (destinations.js).
+ */
+function DestinationPicker({ ctx }) {
+  const { schema, pcr, setPcr, readOnly, destinations } = ctx;
+  const [other, setOther] = useState(false);
+  const options = useMemo(() => destinationOptions(destinations), [destinations]);
+  if (!options.length) return null;
+  const matched = matchedDestinationId(schema, pcr, destinations);
+  const value = matched || (other || hasDestination(schema, pcr) ? OTHER_DESTINATION : "");
+  const pick = (id) => {
+    if (id === OTHER_DESTINATION) {
+      setOther(true);
+      setPcr((current) => clearListedDestination(schema, current, destinations));
+      return;
+    }
+    setOther(false);
+    const entry = destinations.find((d) => d.id === id);
+    if (entry) setPcr((current) => applyDestination(schema, current, entry));
+  };
+  return (
+    <label className="nr-field nr-wide pcr-dest-picker">
+      <span className="nr-label">Destination</span>
+      <select className="nr-input" value={value} disabled={readOnly} onChange={(e) => pick(e.target.value)} aria-label="Choose the destination">
+        <option value="" disabled>Choose a destination…</option>
+        {options.map((o) => <option key={o.value} value={o.value} title={o.detail}>{o.label}</option>)}
+        <option value={OTHER_DESTINATION}>Other / not listed</option>
+      </select>
+      <span className="nr-help">
+        {matched
+          ? "Filled in from your department's list. Change anything below if you need to."
+          : value === OTHER_DESTINATION ? "Not on your department's list: type the destination in below." : "Picking one fills in the name, address and type below."}
+      </span>
+    </label>
+  );
 }
 
 function RepeatGroup({ item, ctx, at, showAll }) {

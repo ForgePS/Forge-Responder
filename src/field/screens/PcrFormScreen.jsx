@@ -44,6 +44,7 @@ import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
+import { DESTINATION_GROUP, OTHER_DESTINATION, applyDestination, clearListedDestination, destinationOptions, hasDestination, matchedDestinationId } from "../../lib/pcr/destinations.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeHint, procedureDisplayName } from "../../lib/pcr/commonProcedures.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrRefusalCard from "./PcrRefusalCard.jsx";
@@ -179,7 +180,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const readOnly = !caps.pcr || existingStatus === "syncing" || (posted && existingStatus === "synced");
   const setPcr = (fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) }));
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
-  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp, commonProcedures: pcrForm.commonProcedures };
+  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp, commonProcedures: pcrForm.commonProcedures, destinations: pcrForm.destinations };
   // Assessment: an abnormal finding charted at a location replaces the whole-area Normal (pcrAnatomy.js).
   const examCtx = { ...ctx, setPcr: (fn) => setPcr((current) => reconcileAreaNormals(schema, fn(current))) };
   const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
@@ -381,10 +382,59 @@ function LayoutItems({ items, ctx, at, showAll }) {
       return (
         <fieldset key={item.name} className="fa-pcr-group">
           <legend>{item.label}</legend>
+          {item.name === DESTINATION_GROUP ? <DestinationPicker ctx={ctx} /> : null}
           <LayoutItems items={item.children} ctx={ctx} at={at} showAll={showAll} />
         </fieldset>
       );
     });
+}
+
+/**
+ * The department's destinations (RMS Form settings) by name: picking one fills in the destination fields below,
+ * which the crew can still change; "Other / not listed" leaves them free to type (destinations.js).
+ */
+function DestinationPicker({ ctx }) {
+  const { schema, pcr, setPcr, readOnly, destinations } = ctx;
+  const [open, setOpen] = useState(false);
+  const [other, setOther] = useState(false);
+  const options = useMemo(() => [
+    ...destinationOptions(destinations),
+    { value: OTHER_DESTINATION, label: "Other / not listed", detail: "Type the destination in" },
+  ], [destinations]);
+  if (options.length < 2) return null;
+  const matched = matchedDestinationId(schema, pcr, destinations);
+  const value = matched || (other || hasDestination(schema, pcr) ? OTHER_DESTINATION : "");
+  const shown = options.find((o) => o.value === value)?.label || "";
+  const pick = (id) => {
+    setOpen(false);
+    if (id === OTHER_DESTINATION) {
+      setOther(true);
+      setPcr((current) => clearListedDestination(schema, current, destinations));
+      return;
+    }
+    setOther(false);
+    const entry = destinations.find((d) => d.id === id);
+    if (entry) setPcr((current) => applyDestination(schema, current, entry));
+  };
+  return (
+    <Field
+      label="Destination"
+      hint={matched
+        ? "Filled in from your department's list. Change anything below if you need to."
+        : value === OTHER_DESTINATION ? "Not on your department's list: type the destination in below." : "Picking one fills in the name, address and type below."}
+    >
+      <PickerButton value={shown} placeholder="Tap to choose a destination" onClick={() => !readOnly && setOpen(true)} />
+      <PickerSheet
+        open={open}
+        title="Destination"
+        options={options}
+        searchPlaceholder="Search destinations"
+        onPick={pick}
+        onClose={() => setOpen(false)}
+        selected={value ? [value] : []}
+      />
+    </Field>
+  );
 }
 
 function RepeatGroup({ item, ctx, at, showAll }) {

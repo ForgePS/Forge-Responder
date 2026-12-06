@@ -11,6 +11,8 @@
  *     requiredSignatures: string[],      // signature roles (pcrSignatures.js) that block posting when the report needs them
  *     requireRefusalChecklist: boolean,  // a refusal can't post until its capacity checklist and risks are done
  *     commonProcedures: [{ code, label? }], // the Procedures step's drop-down (commonProcedures.js); never saved = starter list
+ *     destinations: [{ id, name, code?, address?, city?, state?, county?, zip?, type?, handoffEmail? }],
+ *                                        // the Destination section's drop-down (destinations.js); never saved = none
  *   }
  *
  *   - label / help: the department's wording (the NEMSIS name stays visible next to it)
@@ -28,6 +30,7 @@ import { isEmptyLeaf } from "../nemsis/schema.js";
 import { SIGNATURE_ROLE_IDS, requiredSignatureIssues } from "./pcrSignatures.js";
 import { REFUSAL_CARD_PATH, REFUSAL_REASON_EL, isRefusal, refusalChecklist } from "./pcrRefusal.js";
 import { normalizeCommonProcedures } from "./commonProcedures.js";
+import { normalizeDestinations } from "./destinations.js";
 
 export const EMS_FORM_DOC = "emsForm";
 
@@ -75,6 +78,7 @@ export function normalizePcrForm(raw) {
     requiredSignatures,
     requireRefusalChecklist: data.requireRefusalChecklist === true,
     commonProcedures: normalizeCommonProcedures(data.commonProcedures),
+    destinations: normalizeDestinations(data.destinations),
   };
 }
 

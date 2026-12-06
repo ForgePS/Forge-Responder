@@ -11,6 +11,7 @@ import { pcrPrintHtml } from "../../lib/nemsis/pcrPrint.js";
 import { emsSettingsAgency, missingEmsSettings } from "../../lib/nemsis/emsSettings.js";
 import { checkPcrOnServer, emailPcrHandoff, recordPcrExport, recordPcrPrint, unlockPcr } from "../../lib/pcrService.js";
 import { FEEDBACK_KINDS, feedbackKind } from "../../lib/pcr/pcrQuality.js";
+import { destinationHandoffEmail } from "../../lib/pcr/destinations.js";
 import { HANDOFF_PRINT_ID, handoffHtml, handoffRecipientProblem, handoffRecipients, handoffSummary } from "../../lib/pcr/pcrHandoff.js";
 import { verifyPosted } from "../../lib/pcr/pcrLifecycle.js";
 import PcrQaPanel from "./PcrQaPanel.jsx";
@@ -50,7 +51,7 @@ function downloadText(filename, text, type) {
 export const needsReview = (report) => report.status === "posted" && report.nemsisCheck?.ok === false;
 
 export default function PcrReview({
-  schema, report, check, settings, departmentId, actor, uid, canUnlock, canExport, canReview = false, stateConnection = null,
+  schema, report, check, settings, destinations = [], departmentId, actor, uid, canUnlock, canExport, canReview = false, stateConnection = null,
   suggestions = [], dismissedCount = 0, onDismiss = null, onSaveFirst = null, onChange, onMessage, onError, onGoTo,
 }) {
   const [busy, setBusy] = useState("");
@@ -313,7 +314,7 @@ export default function PcrReview({
         onError={onError}
       />
 
-      {emailing ? <EmailHandoffDialog busy={busy === "email"} destination={handoffSummary(schema, report).transport.destination} onClose={() => setEmailing(false)} onSend={sendHandoff} /> : null}
+      {emailing ? <EmailHandoffDialog busy={busy === "email"} destination={handoffSummary(schema, report).transport.destination} defaultTo={destinationHandoffEmail(schema, report.nemsis || {}, destinations)} onClose={() => setEmailing(false)} onSend={sendHandoff} /> : null}
       {unlocking ? <UnlockDialog busy={busy === "unlock"} onClose={() => setUnlocking(false)} onConfirm={unlock} /> : null}
     </>
   );
@@ -341,8 +342,9 @@ function ServerCheckResult({ result }) {
   );
 }
 
-function EmailHandoffDialog({ busy, destination, onClose, onSend }) {
-  const [to, setTo] = useState("");
+function EmailHandoffDialog({ busy, destination, defaultTo = "", onClose, onSend }) {
+  // defaultTo: the department's handoff address for this exact destination (Form settings), when it listed one.
+  const [to, setTo] = useState(defaultTo);
   const recipients = handoffRecipients(to);
   const problem = handoffRecipientProblem(recipients);
   return (

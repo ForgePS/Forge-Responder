@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Building2, Check, ChevronLeft, ChevronRight, Clock, MailPlus, MapPin, Users, X } from "lucide-react";
+import { Ambulance, Building2, Check, ChevronLeft, ChevronRight, Clock, MailPlus, MapPin, Users, X } from "lucide-react";
 import { doc, setDoc } from "firebase/firestore";
 import { getFirestoreDb } from "../../lib/firebaseClient.js";
 import { buildDepartmentLogoPath } from "../../lib/storagePaths.js";
@@ -19,6 +19,9 @@ import { useTenant } from "../../context/TenantContext.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { limitCheck, limitMessage } from "../../lib/moduleAccess.js";
 import { friendlyError } from "../../lib/friendlyError.js";
+import PcrDestinationsEditor from "../pcr/PcrDestinationsEditor.jsx";
+import { loadPcrForm, savePcrDestinations } from "../../lib/pcrService.js";
+import { destinationListProblems, destinationStateCode } from "../../lib/pcr/destinations.js";
 
 const STEPS = [
   { id: "department", label: "Department", icon: Building2 },
@@ -26,6 +29,8 @@ const STEPS = [
   { id: "shifts", label: "Shifts", icon: Clock },
   { id: "personnel", label: "Personnel", icon: Users },
   { id: "team", label: "Invite team", icon: MailPlus },
+  // Only when the department has EMS Patient Care Reports: the hospitals and facilities crews pick on a report.
+  { id: "destinations", label: "Destinations", icon: Ambulance, module: "ems" },
   { id: "done", label: "Finish", icon: Check },
 ];
 
@@ -50,11 +55,12 @@ export default function DepartmentSetupWizard({
   user,
   onClose,
 }) {
-  const { entitlements } = useTenant();
+  const { entitlements, isModuleEnabled } = useTenant();
   const { isCreator } = useAuth();
+  const steps = useMemo(() => STEPS.filter((s) => !s.module || isModuleEnabled?.(s.module)), [isModuleEnabled]);
   const setupFinished = Boolean(settings?.onboarding?.completedAt || settings?.onboardingCompletedAt);
-  const savedStep = setupFinished ? -1 : STEPS.findIndex((s) => s.id === settings?.onboarding?.step);
-  const [stepIndex, setStepIndex] = useState(savedStep > 0 && STEPS[savedStep]?.id !== "done" ? savedStep : 0);
+  const savedStep = setupFinished ? -1 : steps.findIndex((s) => s.id === settings?.onboarding?.step);
+  const [stepIndex, setStepIndex] = useState(savedStep > 0 && steps[savedStep]?.id !== "done" ? savedStep : 0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -82,7 +88,11 @@ export default function DepartmentSetupWizard({
   const [showImport, setShowImport] = useState(false);
   const [roles, setRoles] = useState([]);
 
-  const step = STEPS[stepIndex];
+  // The department's ePCR destinations (settings/emsForm.destinations): loaded when the step opens.
+  const [destinations, setDestinations] = useState(null);
+  const [destinationsDirty, setDestinationsDirty] = useState(false);
+
+  const step = steps[Math.min(stepIndex, steps.length - 1)];
   const db = getFirestoreDb();
 
   useEffect(() => {
@@ -90,6 +100,13 @@ export default function DepartmentSetupWizard({
     ensureDefaultRoles(departmentId)
       .then((list) => setRoles(list.filter((role) => role.id !== "creator")))
       .catch(() => setRoles([]));
+  }, [step.id, departmentId]);
+
+  useEffect(() => {
+    if (step.id !== "destinations" || destinations) return;
+    loadPcrForm(departmentId)
+      .then((form) => setDestinations(form.destinations))
+      .catch(() => setDestinations([]));
   }, [step.id, departmentId]);
 
   // Keep the rotation's shift names in step with the shift list.
@@ -115,6 +132,10 @@ export default function DepartmentSetupWizard({
       return "Add at least one station.";
     }
     if (step.id === "shifts" && !shiftNames.length) return "Enter at least one shift name.";
+    if (step.id === "destinations" && destinations) {
+      const problems = destinationListProblems(destinations);
+      if (problems.length) return `Fix the destination${problems.length === 1 ? "" : "s"} marked below: ${problems.map((p) => p.name || `number ${p.index + 1}`).join(", ")}.`;
+    }
     return "";
   }
 
@@ -141,6 +162,10 @@ export default function DepartmentSetupWizard({
       await saveProfile({ shifts: shiftNames });
       await saveSettings({ shiftRotation: normalizeShiftRotation(rotation, shiftNames) });
     }
+    if (step.id === "destinations" && destinations && destinationsDirty) {
+      setDestinations(await savePcrDestinations(departmentId, destinations, { actorUid: user?.uid || "", actorName: user?.displayName || user?.email || "" }));
+      setDestinationsDirty(false);
+    }
   }
 
   async function goTo(nextIndex, { save = true } = {}) {
@@ -156,7 +181,7 @@ export default function DepartmentSetupWizard({
     setSaving(true);
     try {
       if (save) await saveCurrentStep();
-      const nextStep = STEPS[nextIndex].id;
+      const nextStep = steps[nextIndex].id;
       await saveSettings({ onboarding: { step: nextStep, updatedBy: user?.uid || "" } });
       await refreshDepartment?.();
       setStepIndex(nextIndex);
@@ -237,7 +262,7 @@ export default function DepartmentSetupWizard({
         </header>
 
         <ol className="setup-wizard-steps" aria-label="Setup steps">
-          {STEPS.map((item, index) => {
+          {steps.map((item, index) => {
             const Icon = item.icon;
             const state = index < stepIndex ? "done" : index === stepIndex ? "current" : "todo";
             return (
@@ -337,6 +362,20 @@ export default function DepartmentSetupWizard({
             </>
           )}
 
+          {step.id === "destinations" && (
+            <div className="nr-page setup-wizard-destinations">
+              <p className="auth-help">You can skip this and add them later in Patient Care Reports → Form settings.</p>
+              {destinations ? (
+                <PcrDestinationsEditor
+                  list={destinations}
+                  onChange={(next) => { setDestinations(next); setDestinationsDirty(true); }}
+                  departmentId={departmentId}
+                  defaultState={destinationStateCode(details.stateId)}
+                />
+              ) : <p className="auth-help">Loading…</p>}
+            </div>
+          )}
+
           {step.id === "done" && (
             <div className="setup-wizard-panel">
               <h3>You're all set</h3>
@@ -345,6 +384,7 @@ export default function DepartmentSetupWizard({
                 <li><strong>Stations:</strong> {stationNamesFromDetails(normalizeStationDetails(stations)).join(", ") || "—"}</li>
                 <li><strong>Shifts:</strong> {shiftNames.join(", ") || "—"}</li>
                 <li><strong>Personnel:</strong> {personnelCount}</li>
+                {steps.some((s) => s.id === "destinations") ? <li><strong>EMS destinations:</strong> {destinations ? destinations.length : "—"}</li> : null}
               </ul>
               <p className="auth-help">Next: review modules and permissions in System Admin, and add apparatus under Fleet.</p>
             </div>
@@ -358,7 +398,7 @@ export default function DepartmentSetupWizard({
           <button type="button" className="secondary-button" onClick={() => goTo(stepIndex - 1, { save: false })} disabled={saving || stepIndex === 0}>
             <ChevronLeft size={14} /> Back
           </button>
-          {["personnel", "team"].includes(step.id) && (
+          {["personnel", "team", "destinations"].includes(step.id) && (
             <button type="button" className="text-button" onClick={() => goTo(stepIndex + 1, { save: false })} disabled={saving}>
               Skip
             </button>
