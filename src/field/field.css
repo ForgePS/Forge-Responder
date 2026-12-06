@@ -2913,7 +2913,14 @@ a.fa-tile:visited {
 .fa-anatomy-item { flex: 1 1 auto; min-width: 0; min-height: var(--fa-tap); display: grid; gap: 2px; align-content: center; padding: 8px 12px; border: 1px solid var(--fa-border); border-radius: 12px; background: var(--fa-surface); color: var(--fa-text); font: inherit; text-align: left; }
 .fa-anatomy-item small { color: var(--fa-muted); }
 .fa-anatomy-figure .pcr-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 16px 12px 10px; border-radius: 14px; background: transparent; border: 0; }
-.fa-anatomy-figure .pcr-body-view { margin: 0; text-align: center; min-width: 0; max-width: 340px; justify-self: center; width: 100%; }
+/* The whole body fits on screen between the pinned top bar and the Save/Post footer: the width follows the
+   screen height (the drawing is 200 × 424), less the room the bars, padding and side hint take. */
+.fa-anatomy-figure .pcr-body-view {
+  --fa-body-room: 250px;
+  margin: 0; text-align: center; min-width: 0; justify-self: center; width: 100%;
+  max-width: min(340px, max(180px, calc((100vh - var(--fa-body-room)) * 200 / 424)));
+  max-width: min(340px, max(180px, calc((100dvh - var(--fa-body-room)) * 200 / 424)));
+}
 .fa-anatomy-figure .pcr-body-view svg { display: block; width: 100%; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; overflow: visible; }
 .fa-anatomy-figure .pcr-body-view figcaption { margin-top: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fa-muted); }
 .fa-anatomy-figure .pcr-body-side { font-size: 12px; font-weight: 700; fill: var(--fa-muted); }
