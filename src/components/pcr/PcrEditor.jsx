@@ -26,6 +26,7 @@ import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrRefusalCard from "./PcrRefusalCard.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
 import PcrAnatomy from "./PcrAnatomy.jsx";
+import { reconcileAreaNormals } from "../../lib/pcr/pcrAnatomy.js";
 import { documentationSuggestions, openSuggestions } from "../../lib/pcr/pcrQuality.js";
 import { qaStatus, reportStatus, submissionStatus } from "../../lib/pcr/pcrLifecycle.js";
 import { fieldPath, fillRecordDefaults, getValue, postCheck, sectionForPath, sectionLayout, sectionProgress, setLeaf } from "../../lib/nemsis/pcrModel.js";
@@ -268,6 +269,8 @@ export default function PcrEditor({
 
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
   const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp, commonProcedures: form.commonProcedures };
+  // Assessment: an abnormal finding charted at a location replaces the whole-area Normal (pcrAnatomy.js).
+  const examCtx = { ...ctx, setPcr: (fn) => setPcr((current) => reconcileAreaNormals(schema, fn(current))) };
   const step = STEPS.find((s) => s.id === stepId) || STEPS[0];
   const stepIndex = STEPS.indexOf(step);
   const stepSections = step.sections.filter((id) => shownIds.has(id)).map((id) => sections.find((s) => s.id === id));
@@ -412,9 +415,9 @@ export default function PcrEditor({
               {step.id === "review" ? <PcrSignatureCards ctx={ctx} report={report} setNotes={setSignatureNotes} required={form.requiredSignatures} /> : null}
               {stepSections.map((section) => (
               <Fragment key={section.id}>
-                {section.id === "exam" ? <PcrAnatomy ctx={ctx} /> : null}
+                {section.id === "exam" ? <PcrAnatomy ctx={examCtx} form={form} /> : null}
                 {section.id === "payment" ? <PcrWorkersComp ctx={ctx} notes={report.workersComp} setNotes={setWorkersComp} /> : null}
-                <PcrSectionCard section={section} layout={layouts[section.id]} ctx={ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
+                <PcrSectionCard section={section} layout={layouts[section.id]} ctx={section.id === "exam" ? examCtx : ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
                 {section.id === "disposition" ? <PcrRefusalCard ctx={ctx} report={report} setRefusal={setRefusal} setNotes={setSignatureNotes} form={form} /> : null}
                 {section.id === "payment" ? (
                   <PcrBillingFiles departmentId={departmentId} report={report} editable={editable} online={online} actor={actor} onMessage={onMessage} onError={onError} />

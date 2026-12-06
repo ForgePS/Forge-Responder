@@ -4,7 +4,7 @@
  * (src/lib/pcr/pcrAnatomy.js), so the exam fields below show the same data.
  */
 import { useState } from "react";
-import { PersonStanding, Trash2, X } from "lucide-react";
+import { CheckCheck, PersonStanding, RotateCcw, Trash2, X } from "lucide-react";
 import { Picker } from "../neris/NerisControls.jsx";
 import {
   ANATOMY_REGIONS,
@@ -23,12 +23,13 @@ import {
 import { FIGURE_OPTIONS } from "../../lib/pcr/pcrAnatomyShapes.js";
 import BodyCloseUp from "./BodyCloseUp.jsx";
 import BodyDiagram from "./BodyDiagram.jsx";
+import useAllNormal from "./useAllNormal.js";
 
 /** The first region (front view first) that offers a location, to open a charted finding from the list. */
 const regionFor = (targetId) => ANATOMY_REGIONS.find((r) => r.targets[0] === targetId) || ANATOMY_REGIONS.find((r) => r.targets.includes(targetId));
 
-/** ctx: { schema, pcr, setPcr, readOnly } (as the section cards). */
-export default function PcrAnatomy({ ctx }) {
+/** ctx: { schema, pcr, setPcr, readOnly } (as the section cards). form: the department's form settings (pcrForm.js). */
+export default function PcrAnatomy({ ctx, form }) {
   const { schema, pcr, setPcr, readOnly } = ctx;
   const [examChoice, setExamChoice] = useState(null);
   const [regionId, setRegionId] = useState(null);
@@ -40,6 +41,7 @@ export default function PcrAnatomy({ ctx }) {
   const figure = figureChoice ?? defaultFigure(schema, pcr);
   const exam = clampExam(schema, pcr, examChoice ?? exams.length - 1);
   const findings = anatomyFindings(schema, pcr, exam);
+  const allNormal = useAllNormal({ schema, pcr, setPcr, exam, form, onExam: setExamChoice });
   const charted = chartedRegions(schema, pcr, exam);
   const region = regionId ? anatomyRegion(regionId) : null;
   const targets = regionId ? regionTargets(schema, regionId) : [];
@@ -107,8 +109,32 @@ export default function PcrAnatomy({ ctx }) {
             </select>
           </label>
         ) : null}
+        {!readOnly ? (
+          <button
+            type="button"
+            className="nr-btn nr-btn-soft nr-small"
+            onClick={allNormal.fill}
+            disabled={!allNormal.blanks.length}
+            title={allNormal.blanks.length
+              ? `Chart Normal for every blank area of this exam: ${allNormal.blanks.map((b) => b.label).join(", ")}. Findings already charted are kept.`
+              : "Every area of this exam is already charted."}
+          >
+            <CheckCheck size={15} /> All normal
+          </button>
+        ) : null}
         </div>
       </header>
+
+      {allNormal.last && !readOnly ? (
+        <div className="pcr-all-normal-note" role="status">
+          <span>
+            Charted Normal for {allNormal.last.labels.join(", ")}. Each one is its own field below: change any of them without
+            affecting the others.
+          </span>
+          <button type="button" className="nr-btn nr-btn-ghost nr-small" onClick={allNormal.undo}><RotateCcw size={14} /> Undo</button>
+          <button type="button" className="nr-btn nr-btn-ghost nr-small" aria-label="Dismiss" onClick={allNormal.dismiss}><X size={14} /></button>
+        </div>
+      ) : null}
 
       <div className="pcr-anatomy-body">
         <BodyDiagram figure={figure} charted={charted} selected={regionId} onPick={pick} readOnly={readOnly} />

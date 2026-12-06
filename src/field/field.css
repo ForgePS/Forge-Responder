@@ -2883,6 +2883,11 @@ a.fa-tile:visited {
 :is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-marker { fill: #fff; stroke: #1d4ed8; stroke-width: 2; }
 :is(.fa-anatomy-figure, .fa-anatomy-panel) .pcr-body-marker.is-charted { fill: #16a34a; stroke: #fff; stroke-width: 1.8; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
 .fa-anatomy-switches { display: grid; gap: 8px; }
+/* "All normal" button and its undo note (useAllNormal.js). */
+.fa-all-normal { display: grid; gap: 6px; margin-bottom: 12px; }
+.fa-all-normal .fa-hint { margin: 0; }
+.fa-all-normal-note { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--fa-ok-bg); color: var(--fa-text); }
+.fa-all-normal-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 /* Close-up of a hand or foot (BodyCloseUp.jsx). */
 .fa-anatomy-panel .pcr-closeup { display: grid; gap: 8px; justify-items: center; margin-bottom: 12px; padding: 10px; border-radius: 14px; background: transparent; border: 0; }
 .fa-anatomy-panel .pcr-closeup svg { display: block; width: 100%; max-width: 260px; height: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; overflow: visible; }

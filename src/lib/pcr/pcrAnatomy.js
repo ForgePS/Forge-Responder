@@ -20,23 +20,29 @@ import { addGroupRow, fieldInput, getLeaf, getValue, groupRows, removeGroupRow, 
 export const ASSESSMENT_GROUP = "eExam.AssessmentGroup";
 export const ASSESSMENT_TIME_EL = "eExam.03";
 
-/** Findings kept directly on the exam row (no location). */
+/**
+ * Findings kept directly on the exam row (no location). `normal` is the area's whole-area normal finding (NEMSIS
+ * "Normal"; for eyes PERRL), as All normal charts it (pcrAllNormal.js).
+ */
 const PLAIN_AREAS = [
-  { id: "head", label: "Head", findingEl: "eExam.05" },
-  { id: "face", label: "Face", findingEl: "eExam.06" },
-  { id: "neck", label: "Neck", findingEl: "eExam.07" },
-  { id: "pelvis", label: "Pelvis/genitourinary", findingEl: "eExam.12" },
+  { id: "head", label: "Head", findingEl: "eExam.05", normal: "3505033" },
+  { id: "face", label: "Face", findingEl: "eExam.06", normal: "3506035" },
+  { id: "neck", label: "Neck", findingEl: "eExam.07", normal: "3507029" },
+  { id: "pelvis", label: "Pelvis/genitourinary", findingEl: "eExam.12", normal: "3512037" },
 ];
 
-/** Findings kept in rows of a location and its findings. */
+/** Findings kept in rows of a location and its findings. A row with no location is the whole area. */
 const GROUPED_AREAS = [
-  { id: "chest", label: "Chest", group: "eExam.ChestGroup", locationEl: "eExam.24", findingEl: "eExam.25" },
-  { id: "abdomen", label: "Abdomen", group: "eExam.AbdomenGroup", locationEl: "eExam.10", findingEl: "eExam.11" },
-  { id: "spine", label: "Back and spine", group: "eExam.SpineGroup", locationEl: "eExam.13", findingEl: "eExam.14" },
-  { id: "extremity", label: "Extremity", group: "eExam.ExtremityGroup", locationEl: "eExam.15", findingEl: "eExam.16" },
-  { id: "eye", label: "Eye", group: "eExam.EyeGroup", locationEl: "eExam.17", findingEl: "eExam.18" },
-  { id: "lung", label: "Lung", group: "eExam.LungGroup", locationEl: "eExam.22", findingEl: "eExam.23" },
+  { id: "chest", label: "Chest", group: "eExam.ChestGroup", locationEl: "eExam.24", findingEl: "eExam.25", normal: "3525029" },
+  { id: "abdomen", label: "Abdomen", group: "eExam.AbdomenGroup", locationEl: "eExam.10", findingEl: "eExam.11", normal: "3511037" },
+  { id: "spine", label: "Back and spine", group: "eExam.SpineGroup", locationEl: "eExam.13", findingEl: "eExam.14", normal: "3514027" },
+  { id: "extremity", label: "Extremity", group: "eExam.ExtremityGroup", locationEl: "eExam.15", findingEl: "eExam.16", normal: "3516049" },
+  { id: "eye", label: "Eye", group: "eExam.EyeGroup", locationEl: "eExam.17", findingEl: "eExam.18", normal: "3518047" },
+  { id: "lung", label: "Lung", group: "eExam.LungGroup", locationEl: "eExam.22", findingEl: "eExam.23", normal: "3523013" },
 ];
+
+/** Each body area's whole-area normal finding, by area id (head, chest, eye…). */
+export const AREA_NORMAL_CODES = Object.freeze(Object.fromEntries([...PLAIN_AREAS, ...GROUPED_AREAS].map((a) => [a.id, a.normal])));
 const AREA_BY_ID = new Map([...PLAIN_AREAS, ...GROUPED_AREAS].map((a) => [a.id, a]));
 
 const DEPRECATED = /\(DEPRECATED\)/i;
@@ -334,10 +340,54 @@ function requireTarget(schema, id) {
   return target;
 }
 
-/** A finding list with `code` added. "Exam finding not present" (a pertinent negative) goes: there is a finding now. */
-function withCode(raw, code) {
-  const kept = asList(raw).filter((item) => readLeaf(item).value !== undefined);
+/**
+ * Is `code` a normal finding for the area: its whole-area normal, or a finding NEMSIS names "…Normal" (Pulse-Normal,
+ * Breath Sounds-Normal). Anything else (a laceration, rales, deformity) is an abnormal finding.
+ */
+function isNormalFinding(schema, area, code) {
+  if (code === area.normal) return true;
+  const label = fieldInput(schema, area.findingEl).options?.find((o) => o.code === code)?.label ?? "";
+  return /\bNormal\b/i.test(label);
+}
+
+/**
+ * A finding list with `code` added. "Exam finding not present" (a pertinent negative) goes: there is a finding now.
+ * So does the area's whole-area Normal (`normal`) when `code` is an abnormal finding: they can't both be true.
+ */
+function withCode(raw, code, normal) {
+  const kept = asList(raw).filter((item) => readLeaf(item).value !== undefined && (!normal || text(readLeaf(item).value) !== normal));
   return codesOf(kept).includes(code) ? kept : [...kept, code];
+}
+
+/**
+ * Charting an abnormal finding at a location replaces the whole-area Normal: in each exam (or only `exam`), when an
+ * area has a located row with an abnormal finding, its whole-area normal finding is taken off the rows with no
+ * location (All normal's rows; pcrAllNormal.js), and such a row left empty goes. Other findings on those rows stay.
+ * Returns `pcr` itself when there is nothing to change. The editors run this on every Assessment change, so a hidden
+ * whole-area Normal is never left next to an abnormal finding for the same area.
+ */
+export function reconcileAreaNormals(schema, pcr, exam = null) {
+  let next = pcr ?? {};
+  const exams = groupRows(schema, next, ASSESSMENT_GROUP).map((_, i) => i).filter((i) => exam === null || i === exam);
+  for (const index of exams) {
+    const at = examAt(index);
+    for (const area of GROUPED_AREAS) {
+      const rows = groupRows(schema, next, area.group, at);
+      const located = (row) => Boolean(text(readLeaf(row?.[area.locationEl]).value));
+      const abnormal = rows.some((row) => located(row) && codesOf(row?.[area.findingEl]).some((c) => !isNormalFinding(schema, area, c)));
+      if (!abnormal) continue;
+      // Last row first, so removing a row doesn't move the ones still to do.
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        const row = rows[i];
+        if (located(row) || !codesOf(row?.[area.findingEl]).includes(area.normal)) continue;
+        const remaining = asList(row?.[area.findingEl]).filter((item) => text(readLeaf(item).value) !== area.normal);
+        const others = Object.keys(row || {}).filter((k) => k !== area.locationEl && k !== area.findingEl);
+        if (!remaining.length && !others.length) next = removeGroupRow(schema, next, area.group, i, at);
+        else next = setLeaf(schema, next, area.findingEl, remaining, { ...at, [area.group]: i });
+      }
+    }
+  }
+  return next;
 }
 
 /**
@@ -357,16 +407,20 @@ export function addAnatomyFinding(schema, pcr, { exam = 0, targetId: id, code })
     index = added.index;
   }
   const at = examAt(index);
+  const area = AREA_BY_ID.get(target.area);
+  const abnormal = !isNormalFinding(schema, area, finding);
   if (!target.group) {
-    return { pcr: setLeaf(schema, next, target.findingEl, withCode(getLeaf(schema, next, target.findingEl, at), finding), at), exam: index };
+    const list = withCode(getLeaf(schema, next, target.findingEl, at), finding, abnormal ? area.normal : null);
+    return { pcr: setLeaf(schema, next, target.findingEl, list, at), exam: index };
   }
   const existing = locationRows(schema, next, target, index)[0];
   if (existing) {
     const rowAt = { ...at, [target.group]: existing.index };
-    return { pcr: setLeaf(schema, next, target.findingEl, withCode(existing.row?.[target.findingEl], finding), rowAt), exam: index };
+    next = setLeaf(schema, next, target.findingEl, withCode(existing.row?.[target.findingEl], finding, abnormal ? area.normal : null), rowAt);
+  } else {
+    next = addGroupRow(schema, next, target.group, { [target.locationEl]: target.locationCode, [target.findingEl]: [finding] }, at).pcr;
   }
-  const added = addGroupRow(schema, next, target.group, { [target.locationEl]: target.locationCode, [target.findingEl]: [finding] }, at);
-  return { pcr: added.pcr, exam: index };
+  return { pcr: reconcileAreaNormals(schema, next, index), exam: index };
 }
 
 const isEmptyRow = (row) => !row || Object.keys(row).length === 0;
