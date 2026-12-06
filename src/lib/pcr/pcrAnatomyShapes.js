@@ -1,7 +1,7 @@
 /**
  * The drawings for the body diagram (pcrAnatomy.js), front and back, in a 200 × 424 box.
  *
- * Adults (male, female) and the child (a boy) are drawings (src/assets/anatomy/, drawn by BodyDiagram.jsx) whose outline
+ * Adults (male, female) and the child are drawings (src/assets/anatomy/, drawn by BodyDiagram.jsx) whose outline
  * was measured by scripts/anatomy/prepare-body-art.mjs (pcrAnatomyArt.js); the child's was traced from a picture by
  * scripts/anatomy/trace-child-art.mjs. The infant is a flat silhouette drawn here from body parts (head, neck, torso,
  * arms, hands, legs, feet).
@@ -128,7 +128,7 @@ const FEMALE_ART = {
   },
 };
 
-// The child (a boy of about 2 to 11): a bigger head, shoulders at 84, hands to 256 and the crotch at 234.
+// The child (about 2 to 11, boy or girl: no hair drawn): a bigger head, shoulders at 84, hands to 256 and the crotch at 234.
 const CHILD_ART = {
   side: 78,
   landmarks: {

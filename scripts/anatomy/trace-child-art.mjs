@@ -1,14 +1,14 @@
-// Traces the child body drawing (a raster picture of a boy, front view) into the vector views the body diagram uses
-// (src/components/pcr/BodyDiagram.jsx), in the same form as the adult drawings:
+// Traces the child body drawing (a raster picture of a child, front view) into the vector views the body diagram uses
+// (src/components/pcr/BodyDiagram.jsx), in the same form as the adult drawings. The hair is left out, so the one
+// figure serves boys and girls alike:
 //
 //   node scripts/anatomy/trace-child-art.mjs "<child front picture: png, webp or jpg>"
 //   node scripts/anatomy/prepare-body-art.mjs src/assets/anatomy     (then measure the outlines)
 //
 // Writes src/assets/anatomy/body-child-front.svg and body-child-back.svg. The picture is decoded in headless Chrome
 // (CHROME_PATH, as the field e2e scripts), each color (outline, skin, hair, knee lines) becomes a mask, and each mask's
-// edges are followed, smoothed and written as curves. The back is drawn from the front: the same outline seen from
-// behind (mirrored), hair over the whole back of the head (no face), and creases behind the knees in place of the
-// knee lines.
+// edges are followed, smoothed and written as curves; the hair is drawn as skin. The back is drawn from the front: the
+// same outline seen from behind (mirrored), and creases behind the knees in place of the knee lines.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,7 @@ if (!SOURCE) {
 }
 
 // The drawing's colors (as the adult drawings, so bodyArt.css draws them the same way) and the picture's own.
-const COLORS = { line: "#191919", skin: "#f3e3d3", hairBrown: "#84532f", crease: "#c27a4b" };
+const COLORS = { line: "#191919", skin: "#f3e3d3", crease: "#c27a4b" };
 const PICTURE = { line: [25, 25, 25], skin: [242, 226, 212], hair: [133, 83, 51], crease: [195, 122, 76] };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -249,7 +249,7 @@ function landmarks(body, w, h) {
 }
 
 function svg(id, viewBox, layers) {
-  const style = Object.entries({ "ba-line": COLORS.line, "ba-skin": COLORS.skin, "ba-hair-brown": COLORS.hairBrown, "ba-crease": COLORS.crease })
+  const style = Object.entries({ "ba-line": COLORS.line, "ba-skin": COLORS.skin, "ba-crease": COLORS.crease })
     .map(([name, fill]) => `      .${name} {\n        fill: ${fill};\n      }`).join("\n\n");
   const body = layers.filter(([, d]) => d).map(([name, d]) => `    <path class="${name}" fill-rule="evenodd" d="${d}"/>`).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}"><defs>\n    <style>\n${style}\n    </style>\n  </defs>\n  <g id="${id}">\n${body}\n  </g>\n</svg>\n`;
@@ -278,9 +278,8 @@ const picture = classify(await decode(SOURCE));
 const { w, h, cls } = picture;
 const body = clean(maskOf(w, h, (x, y, i) => cls[i] > 0), w, h, 400);
 const L = landmarks(body, w, h);
-// Inside the outline: skin (with hair and knee lines over it).
+// Inside the outline: skin, the hair included (with the knee lines over it).
 const inner = clean(maskOf(w, h, (x, y, i) => body[i] && cls[i] !== picture.line), w, h, 400);
-const hair = clean(maskOf(w, h, (x, y, i) => inner[i] && cls[i] === picture.hair), w, h, 400);
 const knees = clean(maskOf(w, h, (x, y, i) => inner[i] && cls[i] === picture.crease && y > L.top + (L.bottom - L.top) * 0.6), w, h, 40);
 
 const pad = 4;
@@ -290,7 +289,6 @@ const opts = { radius: 2, tolerance: 0.45 };
 fs.writeFileSync(path.join(ASSETS, "body-child-front.svg"), svg("child-front", viewBox, [
   ["ba-line", trace(body, w, h, opts)],
   ["ba-skin", trace(inner, w, h, opts)],
-  ["ba-hair-brown", trace(hair, w, h, opts)],
   ["ba-crease", trace(knees, w, h, { ...opts, minArea: 10 })],
 ]));
 
@@ -298,15 +296,6 @@ fs.writeFileSync(path.join(ASSETS, "body-child-front.svg"), svg("child-front", v
 const axis = L.middle;
 const backBody = mirror(body, w, h, axis);
 const backInner = mirror(inner, w, h, axis);
-// The back of the head, read off the picture (663 × 2000): the head is widest just above the ears (y = 228), about 100
-// either side of the middle, and the neck starts under the jaw at y = 380.
-const HEAD = { earTop: 228, half: 100, neck: 380 };
-// The hair comes in over the tops of the ears and narrows with the head down to the hairline at the nape: lowest in
-// the middle (y = 305), curving up into the sides.
-const hairHalf = (y) => HEAD.half - 24 * Math.max(0, (y - HEAD.earTop) / 60) ** 1.3;
-const hairline = (x) => 305 - 24 * Math.min(1, Math.abs(x - axis) / 80) ** 2.5;
-const backHair = clean(maskOf(w, h, (x, y, i) => backInner[i] && y < HEAD.neck
-  && (y < HEAD.earTop || (Math.abs(x - axis) <= hairHalf(y) && y <= hairline(x)))), w, h, 400);
 // Creases behind the knees: a short, flat line across the middle of each leg at the knee lines' height.
 const backKnees = new Uint8Array(w * h);
 for (const c of components(knees, w, h)) {
@@ -321,7 +310,6 @@ for (const c of components(knees, w, h)) {
 fs.writeFileSync(path.join(ASSETS, "body-child-back.svg"), svg("child-back", viewBox, [
   ["ba-line", trace(backBody, w, h, opts)],
   ["ba-skin", trace(backInner, w, h, opts)],
-  ["ba-hair-brown", trace(backHair, w, h, opts)],
   ["ba-crease", trace(backKnees, w, h, { ...opts, minArea: 10 })],
 ]));
 console.log(`body-child-front.svg, body-child-back.svg written (viewBox ${viewBox}, middle ${axis})`);

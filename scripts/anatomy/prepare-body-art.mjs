@@ -24,7 +24,7 @@ const OUT = path.join(ROOT, "src", "lib", "pcr", "pcrAnatomyArt.js");
 // The artwork's fills → class names.
 const NAMES = {
   "#f3e3d3": "skin", "#191919": "line", "#827060": "hair", "#76878e": "iris", "#f0bbb0": "lips", "#fff": "white",
-  "#84532f": "hair-brown", "#c27a4b": "crease",
+  "#c27a4b": "crease",
 };
 // The diagram's box, as pcrAnatomyShapes.js: the drawing is fitted to 416 units tall from y = 4, centred on x = 100.
 const BOX = { top: 4, height: 416, middle: 100 };

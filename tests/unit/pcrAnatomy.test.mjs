@@ -121,7 +121,7 @@ test("adults and the child are drawings, with each region's dot on the drawing a
   }
 });
 
-test("the child is the traced boy: front and back from one outline, the back with hair over the head and no face", () => {
+test("the child is one traced drawing for boys and girls: front and back from one outline, no hair or face", () => {
   const child = ANATOMY_FIGURES.child;
   const { front, back } = child.art;
   // The back is the front seen from behind: the same outline, mirrored.
@@ -136,14 +136,14 @@ test("the child is the traced boy: front and back from one outline, the back wit
   assert.ok(m.front["front-knee-r"][1] > 300 && m.front["front-knee-r"][1] < 324, "knee dot on the knee lines");
   assert.ok(m.front["front-foot-r"][1] > m.front["front-ankle-r"][1] && m.front["front-hand-r"][1] > m.front["front-wrist-r"][1]);
   assert.ok(!m.back["back-face"], "no face on the back");
-  // The drawings: outline, skin, hair and knee lines, in colors bodyArt.css draws.
+  // The drawings: outline, skin and knee lines, in colors bodyArt.css draws; no hair, so it fits any child.
   const css = fs.readFileSync(new URL("../../src/components/pcr/bodyArt.css", import.meta.url), "utf8");
   for (const view of ["front", "back"]) {
     const svg = fs.readFileSync(new URL(`../../src/assets/anatomy/body-child-${view}.svg`, import.meta.url), "utf8");
     const classes = [...new Set([...svg.matchAll(/class="([^"]+)"/g)].map((x) => x[1]))];
-    assert.deepEqual(classes, ["ba-line", "ba-skin", "ba-hair-brown", "ba-crease"], view);
+    assert.deepEqual(classes, ["ba-line", "ba-skin", "ba-crease"], view);
     for (const name of classes) assert.match(css, new RegExp(`\\.${name} \\{ fill: #[0-9a-f]{6}; \\}`), `${view}: ${name} colored`);
-    assert.ok(!/ba-(iris|lips|white)/.test(svg), `${view}: no face drawn`);
+    assert.ok(!/ba-(hair|iris|lips|white)/.test(svg), `${view}: no hair or face drawn`);
   }
 });
 
@@ -199,6 +199,7 @@ test("the figure starts from the patient's charted age and sex", () => {
   assert.equal(defaultFigure(schema, aged("18", "2516007", "9919001")), "child"); // 18 months
   assert.equal(defaultFigure(schema, aged("11", "2516009")), "child");
   assert.equal(defaultFigure(schema, aged("6", "2516009", "9919003")), "child"); // a 6-year-old boy
+  assert.equal(defaultFigure(schema, aged("6", "2516009", "9919001")), "child"); // and girl: the same drawing
   assert.equal(defaultFigure(schema, aged("12", "2516009", "9919001")), "female");
   assert.equal(defaultFigure(schema, aged("40", "2516009")), "male");
   assert.equal(defaultFigure(schema, setLeaf(schema, {}, "ePatient.15", "4")), "male"); // no units: not guessed
