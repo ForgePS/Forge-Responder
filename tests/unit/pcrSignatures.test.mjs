@@ -17,8 +17,10 @@ import {
   ensureRoleRow,
   isUnableStatus,
   roleRowIndex,
+  roleNamesSigner,
   roleRowIndexes,
   roleSignature,
+  roleSignerName,
   setRoleField,
   setRoleUnable,
   signRole,
@@ -159,4 +161,39 @@ test("signature rows validate and export: signed, signed by staff, and not signe
   assert.match(flat, /<eOther\.SignatureGroup><eOther\.12>4512005<\/eOther\.12><eOther\.13>4513007<\/eOther\.13><eOther\.15>4515021<\/eOther\.15><eOther\.20>Rivera<\/eOther\.20><eOther\.21>Dana<\/eOther\.21><\/eOther\.SignatureGroup>/);
   const result = await runNemsisSchematron(xml);
   assert.equal(result.errorCount, 0);
+});
+
+test("the signing screen can store the signer's printed name, and cards show who signed", () => {
+  // Staff type their name on the signing sheet; it is stored with the drawing (eOther.21 first, eOther.20 last).
+  let pcr = signRole(schema, {}, "facility", { dataUrl, firstName: "  Dana ", lastName: "Reyes" });
+  let sig = roleSignature(schema, pcr, "facility");
+  assert.equal(sig.firstName, "Dana");
+  assert.equal(sig.lastName, "Reyes");
+  assert.equal(sig.status, "4515033", "staff sign as Signed-Not Patient");
+  assert.equal(roleSignerName(schema, pcr, "facility"), "Dana Reyes");
+  // Signing again with blank names clears them; leaving the names out keeps what is there.
+  pcr = signRole(schema, pcr, "facility", { dataUrl, firstName: "", lastName: " " });
+  assert.equal(roleSignature(schema, pcr, "facility").firstName, "");
+  assert.equal(roleSignerName(schema, pcr, "facility"), "");
+  pcr = setRoleField(schema, pcr, "facility", "eOther.21", "Dana");
+  pcr = signRole(schema, pcr, "facility", { dataUrl });
+  assert.equal(roleSignerName(schema, pcr, "facility"), "Dana");
+
+  // The patient signing for themself is named from the patient's charted name, before and after signing.
+  let patient = setLeaf(schema, setLeaf(schema, {}, "ePatient.03", "Jane"), "ePatient.02", "Doe");
+  assert.equal(roleSignerName(schema, patient, "patient"), "Jane Doe");
+  patient = signRole(schema, patient, "patient", { dataUrl });
+  assert.equal(roleSignerName(schema, patient, "patient"), "Jane Doe");
+  // A representative is named on the row, not from the patient's name.
+  patient = setRoleField(schema, patient, "patient", "eOther.12", "4512017");
+  assert.equal(roleSignerName(schema, patient, "patient"), "");
+  patient = setRoleField(schema, patient, "patient", "eOther.21", "Sam");
+  assert.equal(roleSignerName(schema, patient, "patient"), "Sam");
+  assert.equal(roleSignerName(schema, {}, "crew"), "");
+
+  assert.equal(roleNamesSigner("facility", ""), true);
+  assert.equal(roleNamesSigner("witness", ""), true);
+  assert.equal(roleNamesSigner("patient", "4512015"), false);
+  assert.equal(roleNamesSigner("patient", "4512017"), true);
+  assert.equal(roleNamesSigner("refusal", "4512017"), true);
 });

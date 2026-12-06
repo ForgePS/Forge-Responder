@@ -2767,19 +2767,56 @@ a.fa-tile:visited {
 .fa-pcr-group[id] { scroll-margin-top: 84px; }
 .fa-pcr-group.is-target { border-color: var(--fa-primary); transition: border-color 1.2s; }
 
-/* ePCR signature pad (SignaturePad.jsx) */
+/* ePCR signatures (SignaturePad.jsx, PcrSignatureCards): the box on the form, and the full-screen signing sheet */
 .fa-sig { display: grid; gap: 8px; margin-top: 4px; }
 .fa-sig-label { font-weight: 600; }
-.fa-sig-image { width: 100%; max-width: 420px; aspect-ratio: 3 / 1; background: #fff; border: 1px solid var(--fa-border); border-radius: 10px; object-fit: contain; }
-.fa-sig-dialog { max-width: 640px; }
-.fa-sig-canvas { display: block; width: 100%; aspect-ratio: 3 / 1; background: #fff; border: 2px dashed var(--fa-border); border-radius: 12px; touch-action: none; cursor: crosshair; margin: 8px 0 14px; }
-.fa-sig-canvas.is-empty { background: #fff linear-gradient(transparent calc(75% - 1px), #c8ccd2 calc(75% - 1px), #c8ccd2 75%, transparent 75%); }
-/* Patient and receiving facility signature cards (PcrSignatureCards) */
-.fa-sig-box { display: grid; place-items: center; width: 100%; max-width: 420px; aspect-ratio: 3 / 1; padding: 0; background: #fff linear-gradient(transparent calc(75% - 1px), #c8ccd2 calc(75% - 1px), #c8ccd2 75%, transparent 75%); border: 2px dashed var(--fa-border-strong); border-radius: 12px; color: #4a5260; font: inherit; font-weight: 600; cursor: pointer; }
+.fa-sig-tile { display: grid; gap: 4px; justify-items: start; }
+.fa-sig-image { display: block; width: 100%; height: 100%; background: #fff; object-fit: contain; }
+.fa-sig-box { position: relative; display: grid; place-items: center; width: 100%; max-width: 480px; aspect-ratio: 3 / 1; padding: 0; overflow: hidden; background: #fff linear-gradient(transparent calc(75% - 1px), #c8ccd2 calc(75% - 1px), #c8ccd2 75%, transparent 75%); border: 2px dashed var(--fa-border-strong); border-radius: 12px; color: #374151; font: inherit; font-size: 1.05rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
 .fa-sig-box span { display: inline-flex; align-items: center; gap: 8px; }
-.fa-sig-box.has-image { background: #fff; border-style: solid; border-width: 1px; border-color: var(--fa-border); }
-.fa-sig-box.has-image .fa-sig-image { border: 0; }
+.fa-sig-box.has-image { border: 2px solid color-mix(in srgb, var(--fa-ok) 60%, var(--fa-border)); }
+.fa-sig-box:focus-visible { outline: 3px solid var(--fa-focus); outline-offset: 2px; }
 .fa-sig-box:disabled { cursor: default; }
+.fa-sig-caption { margin: 0; font-size: 0.9rem; color: var(--fa-muted); }
+
+.fa-signing-backdrop { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(2, 6, 12, 0.6); overscroll-behavior: contain; }
+.fa-signing-backdrop *, .fa-signing-backdrop *::before { box-sizing: border-box; }
+.fa-signing { display: flex; flex-direction: column; gap: 10px; width: min(100%, 960px); height: min(100%, 620px); padding: 14px 16px; background: var(--fa-surface); color: var(--fa-text); border-radius: 18px; box-shadow: var(--fa-shadow); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 17px; outline: none; }
+.fa-signing-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.fa-signing-who { min-width: 0; }
+.fa-signing-who h2 { margin: 0; font-size: 1.2rem; }
+.fa-signing-who p { margin: 2px 0 0; color: var(--fa-muted); font-size: 0.95rem; }
+.fa-signing-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-signing-close { flex: none; width: var(--fa-tap); padding: 0; }
+.fa-signing-rotate { display: none; align-items: center; gap: 6px; margin: 0; font-size: 0.9rem; color: var(--fa-muted); }
+/* The drawing area takes all the room the sheet has; touch-action stops the page scrolling or zooming while signing. */
+.fa-signing-pad { position: relative; flex: 1 1 auto; min-height: 140px; background: #fff; border: 2px solid var(--fa-border-strong); border-radius: 14px; overflow: hidden; }
+.fa-signing-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.fa-signing-line { position: absolute; left: 6%; right: 6%; bottom: 26%; border-bottom: 2px solid #9aa3ad; pointer-events: none; }
+.fa-signing-line span { position: absolute; left: -2px; bottom: 2px; color: #6b7280; font-size: 1.4rem; font-weight: 700; line-height: 1; }
+.fa-signing-placeholder { position: absolute; left: 0; right: 0; top: 34%; margin: 0; text-align: center; color: #9aa3ad; font-size: 1.6rem; font-weight: 600; pointer-events: none; }
+.fa-signing-names { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fa-signing-names label { display: grid; gap: 4px; font-weight: 600; font-size: 0.95rem; }
+.fa-signing-status { margin: 0; min-height: 1.2em; color: var(--fa-warn); font-weight: 600; font-size: 0.95rem; }
+.fa-signing-status:empty { display: none; }
+.fa-signing-actions, .fa-signing-discard { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: env(safe-area-inset-bottom); }
+.fa-signing-done { flex: 1 1 160px; margin-left: auto; max-width: 320px; }
+.fa-signing-discard span { flex: 1 1 100%; font-weight: 700; }
+/* Phones: the sheet fills the screen. In portrait, suggest turning the phone sideways for a wider pad. */
+@media (max-width: 760px), (max-height: 520px) {
+  .fa-signing-backdrop { padding: 0; }
+  .fa-signing { width: 100%; height: 100%; border-radius: 0; padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 10px calc(12px + env(safe-area-inset-left)); }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .fa-signing-rotate { display: flex; }
+  .fa-signing-pad { min-height: 200px; }
+}
+@media (max-height: 520px) {
+  .fa-signing { gap: 6px; }
+  .fa-signing-who p.fa-signing-detail { display: none; }
+  .fa-signing-names .fa-input { min-height: 40px; }
+  .fa-signing-actions .fa-btn, .fa-signing-discard .fa-btn { min-height: 44px; }
+}
 .fa-sig-state { display: inline-flex; align-items: center; gap: 4px; font-size: 0.85rem; color: var(--fa-muted); }
 .fa-sig-state.is-signed { color: var(--fa-ok); }
 .fa-sig-state.is-unable { color: var(--fa-warn); }
