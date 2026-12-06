@@ -60,6 +60,9 @@ test("city names drop the Census wording and stay unique within a state", () => 
   for (const file of fs.readdirSync(placesDir)) {
     const { cities } = JSON.parse(fs.readFileSync(path.join(placesDir, file), "utf8"));
     for (const [name] of cities) assert.doesNotMatch(name, / (city|town|village|CDP|borough)$/, `${file} ${name}`);
+    // No two choices in a state read alike, or a crew could pick the wrong place without knowing.
+    const labels = cities.map(([name]) => name.toLowerCase());
+    assert.equal(new Set(labels).size, labels.length, `${file} has two cities with the same label`);
     checked += cities.length;
   }
   assert.ok(checked > 30000);
