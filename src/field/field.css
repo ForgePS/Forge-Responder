@@ -2650,7 +2650,7 @@ a.fa-tile:visited {
   color: var(--fa-surface);
 }
 
-.fa-pcr-sections .fa-chip.is-active .fa-pcr-badge {
+.fa-pcr-sections .fa-chip.is-active .fa-pcr-badge:not(.is-error) {
   background: var(--fa-surface);
   color: var(--fa-info);
 }
