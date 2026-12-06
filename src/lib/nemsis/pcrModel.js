@@ -17,6 +17,20 @@ import { readLeaf, isEmptyLeaf, instancesOf, NV } from "./schema.js";
 import { validateNemsis, summarizeNemsisIssues } from "./validation.js";
 import { buildEmsDataSetXml } from "./xmlExport.js";
 import { WEIGHT_EL, weightText } from "./weight.js";
+import { placeKind, placeText } from "./places.js";
+
+/** Plainer wording for the patient's address than the NEMSIS names ("Patient's Home City" → "City"). */
+const FIELD_LABELS = Object.freeze({
+  "ePatient.05": "Patient's Address",
+  "ePatient.06": "City",
+  "ePatient.07": "County",
+  "ePatient.08": "State",
+  "ePatient.09": "ZIP Code",
+  "ePatient.10": "Country of Residence",
+});
+
+/** Fields left off the form: optional, not asked for by NEMSIS or the state, and not something a crew can know. */
+export const OMITTED_FIELDS = Object.freeze(new Set(["ePatient.11"]));
 
 const DATASET = "EMSDataSet";
 const PCR_ROOT = "PatientCareReport";
@@ -234,7 +248,7 @@ export function fieldInput(schema, name) {
   const weight = name === WEIGHT_EL;
   return {
     el: name,
-    label: weight ? "Estimated Body Weight" : info.name ?? name,
+    label: weight ? "Estimated Body Weight" : FIELD_LABELS[name] ?? info.name ?? name,
     definition: weight ? "The patient's body weight, measured or estimated. Type kilograms or pounds; the other fills in. Stored in kilograms." : info.definition ?? "",
     usage: info.usage ?? "Optional",
     national: Boolean(info.national),
@@ -250,6 +264,8 @@ export function fieldInput(schema, name) {
     attrs: node.a ?? [],
     // Phone numbers are put in NEMSIS form as they're typed (phone.js).
     ...(node.t === "PhoneNumber" ? { phone: true } : {}),
+    // States, counties, cities and countries are picked by name; the NEMSIS code is saved (places.js).
+    ...(placeKind(node.t) && !repeating ? { place: placeKind(node.t) } : {}),
   };
 }
 
@@ -267,7 +283,7 @@ export function sectionLayout(schema, sectionId) {
       const field = fieldInput(schema, node.n);
       return { type: "field", field, essential: isEssential(field) };
     }
-    const children = node.ch.map(build);
+    const children = node.ch.filter((child) => !OMITTED_FIELDS.has(child.n)).map(build);
     return {
       type: "group",
       name: node.n,
@@ -281,7 +297,7 @@ export function sectionLayout(schema, sectionId) {
   return section.containers
     .map((name) => schema.node(DATASET, name))
     .filter(Boolean)
-    .flatMap((container) => container.ch.map(build));
+    .flatMap((container) => container.ch.filter((child) => !OMITTED_FIELDS.has(child.n)).map(build));
 }
 
 /** Every leaf in a section (flattened), e.g. for completion counts. */
@@ -596,6 +612,7 @@ export function leafText(field, raw) {
     const parts = [];
     if (leaf.value !== undefined) {
       if (field.kind === "file") parts.push("Attached file");
+      else if (field.place) parts.push(placeText(field.place, leaf.value));
       else parts.push(field.options ? label(field.options, leaf.value) : String(leaf.value));
     }
     if (leaf.NV) parts.push(label(field.nv, leaf.NV));

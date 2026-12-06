@@ -38,6 +38,8 @@ import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
 import { DESTINATION_GROUP, OTHER_DESTINATION, applyDestination, clearListedDestination, destinationOptions, hasDestination, matchedDestinationId } from "../../lib/pcr/destinations.js";
+import { countyState, placeName, placeOptions, placeStateFor, placesToClear } from "../../lib/nemsis/places.js";
+import { useStatePlaces } from "../../lib/nemsis/usePlaces.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName, procedureNameOptions } from "../../lib/pcr/commonProcedures.js";
 
 /** New rows of these groups start with the time filled in. */
@@ -289,6 +291,13 @@ export function LeafEditor({ field, ctx, at }) {
     if (field.repeating) write(Array.isArray(value) ? value : [value].filter(Boolean));
     else write(composeLeaf(raw, { value: value === "" ? undefined : value, NV: undefined }));
   };
+  // A place pick; a new state also clears the address's county and city from the old state (places.js).
+  const setPlace = (value) => setPcr((current) => {
+    const read = (el) => readLeaf(getLeaf(schema, current, el, at)).value;
+    let next = setLeaf(schema, current, field.el, composeLeaf(getLeaf(schema, current, field.el, at), { value: value === "" ? undefined : value, NV: undefined }), at);
+    if (field.place === "state") for (const el of placesToClear(field.el, value, read)) next = setLeaf(schema, next, el, undefined, at);
+    return next;
+  });
   const setNot = (choice) => {
     const [kind, code] = choice.split(":");
     if (field.repeating) {
@@ -300,8 +309,16 @@ export function LeafEditor({ field, ctx, at }) {
     else write(composeLeaf(raw, { PN: code, NV: undefined }));
   };
 
+  // States, counties, cities and countries: picked by name, saved as the NEMSIS code (places.js).
+  const placeState = field.place === "city" || field.place === "county"
+    ? placeStateFor(field.el, (el) => readLeaf(getLeaf(schema, pcr, el, at)).value) || (field.place === "county" ? countyState(single.value) : "")
+    : "";
+
   let input;
-  switch (field.kind) {
+  switch (field.place ? "place" : field.kind) {
+    case "place":
+      input = <PlacePicker kind={field.place} stateFips={placeState} value={single.value} disabled={disabled} notValue={notValue} onChange={setPlace} />;
+      break;
     case "select":
       input = (
         <Picker
@@ -371,7 +388,7 @@ export function LeafEditor({ field, ctx, at }) {
   // Under the procedure name: the NEMSIS name when the department uses its own name (names only, never the code).
   const procedureHint = field.el === PROCEDURE_EL ? procedureCodeHint(single.value, ctx.commonProcedures) : "";
   const codeName = procedureHint && procedureHint !== procedureDisplayName(single.value, ctx.commonProcedures) ? procedureHint : "";
-  const help = error || codeName || field.help || (field.definition && field.definition.length < 170 ? field.definition : "");
+  const help = (field.place && error ? placeError(field) : error) || codeName || field.help || (field.definition && field.definition.length < 170 ? field.definition : "");
   const wide = field.kind === "textarea" || field.kind === "multiselect";
   return (
     <Field
@@ -405,6 +422,39 @@ export function LeafEditor({ field, ctx, at }) {
         <small className="nr-help">{[...field.nv, ...field.pn].find((o) => o.code === (notValue || pertinentNegative))?.label}</small>
       ) : null}
     </Field>
+  );
+}
+
+const PLACE_WORDS = { state: "state", county: "county", city: "city or town", country: "country" };
+
+/** Under a place field with a problem: what to do, not the NEMSIS rule ("must be a positive whole number"). */
+function placeError(field) {
+  return `Choose the ${PLACE_WORDS[field.place]} from the list.`;
+}
+
+/**
+ * A state, county, city or country by name. Counties and cities list the places in the address's state (or the
+ * incident's state until one is chosen). A saved value that isn't on the list (typed before this was a list) shows
+ * as it was saved until it's picked again.
+ */
+function PlacePicker({ kind, stateFips, value, disabled, notValue, onChange }) {
+  const needsState = kind === "city" || kind === "county";
+  const stateData = useStatePlaces(needsState ? stateFips : "");
+  const options = useMemo(() => {
+    const list = placeOptions(kind, stateData);
+    const saved = value === undefined || value === null ? "" : String(value);
+    // Keep a saved value the list doesn't have, so it still shows (and can be replaced).
+    return saved && !list.some((o) => o.value === saved) ? [{ value: saved, label: placeName(kind, saved, stateData) || saved }, ...list] : list;
+  }, [kind, stateData, value]);
+  const waiting = needsState && !stateFips;
+  return (
+    <Picker
+      value={value !== undefined && value !== null ? String(value) : ""}
+      options={options}
+      disabled={disabled || waiting}
+      placeholder={notValue ? "Not recorded" : waiting ? "Choose the state first" : needsState && !stateData ? "Loading…" : "Choose or search…"}
+      onChange={(picked) => onChange(picked)}
+    />
   );
 }
 

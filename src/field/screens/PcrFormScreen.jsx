@@ -54,6 +54,8 @@ import { reconcileAreaNormals } from "../../lib/pcr/pcrAnatomy.js";
 import { roleRowIndexes } from "../../lib/pcr/pcrSignatures.js";
 import { EMPLOYER_GROUP, INSURANCE_GROUP, removeInsuranceRow, workersCompRowIndex } from "../../lib/pcr/pcrWorkersComp.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
+import { countyState, placeName, placeOptions, placeStateFor, placesToClear } from "../../lib/nemsis/places.js";
+import { useStatePlaces } from "../../lib/nemsis/usePlaces.js";
 import { useWeightPair } from "../../components/pcr/useWeightPair.js";
 import PcrBillingPhotos from "./PcrBillingPhotos.jsx";
 import PcrFlowchart from "./PcrFlowchart.jsx";
@@ -546,6 +548,13 @@ function LeafEditor({ field, ctx, at }) {
     if (field.repeating) write(value.map((v) => v));
     else write(composeLeaf(raw, { value, NV: undefined }));
   };
+  // A place pick; a new state also clears the address's county and city from the old state (places.js).
+  const setPlace = (value) => setPcr((current) => {
+    const read = (el) => readLeaf(getLeaf(schema, current, el, at)).value;
+    let next = setLeaf(schema, current, field.el, composeLeaf(getLeaf(schema, current, field.el, at), { value: value === "" ? undefined : value, NV: undefined }), at);
+    if (field.place === "state") for (const el of placesToClear(field.el, value, read)) next = setLeaf(schema, next, el, undefined, at);
+    return next;
+  });
   const setNot = (choice) => {
     const [kind, code] = choice.split(":");
     if (field.repeating) {
@@ -563,9 +572,17 @@ function LeafEditor({ field, ctx, at }) {
   const codeName = procedureHint && procedureHint !== procedureName ? procedureHint : "";
   const hint = codeName || field.help || (field.definition && field.definition.length < 160 ? field.definition : "");
   const disabled = readOnly || Boolean(notValue);
+  // States, counties, cities and countries: picked by name, saved as the NEMSIS code (places.js).
+  const placeState = field.place === "city" || field.place === "county"
+    ? placeStateFor(field.el, (el) => readLeaf(getLeaf(schema, pcr, el, at)).value) || (field.place === "county" ? countyState(single.value) : "")
+    : "";
+  const shownError = field.place && error ? `Choose the ${PLACE_WORDS[field.place]} from the list.` : error;
 
   let input;
-  switch (field.kind) {
+  switch (field.place ? "place" : field.kind) {
+    case "place":
+      input = <PlacePicker kind={field.place} title={field.label} stateFips={placeState} value={single.value} disabled={disabled} error={shownError} onChange={setPlace} />;
+      break;
     case "select":
       input = (
         <>
@@ -651,7 +668,7 @@ function LeafEditor({ field, ctx, at }) {
   const notOptions = [...nvChoices.map((o) => ({ ...o, kind: "NV" })), ...pnChoices.map((o) => ({ ...o, kind: "PN" }))];
   const attrDefs = (field.attrs || []).filter((a) => a.codes?.length && !field.repeating);
   return (
-    <Field label={`${field.label} (${field.el})`} required={field.usage === "Mandatory" || field.departmentRequired} error={error} hint={hint}>
+    <Field label={`${field.label} (${field.el})`} required={field.usage === "Mandatory" || field.departmentRequired} error={shownError} hint={hint}>
       {input}
       {attrDefs.map((def) => (
         <label key={def.n} className="fa-pcr-attr">
@@ -674,6 +691,41 @@ function LeafEditor({ field, ctx, at }) {
         </select>
       ) : null}
     </Field>
+  );
+}
+
+const PLACE_WORDS = { state: "state", county: "county", city: "city or town", country: "country" };
+
+/**
+ * A state, county, city or country by name. Counties and cities list the places in the address's state (or the
+ * incident's state until one is chosen). A saved value that isn't on the list shows as it was saved.
+ */
+function PlacePicker({ kind, title, stateFips, value, disabled, error, onChange }) {
+  const [open, setOpen] = useState(false);
+  const needsState = kind === "city" || kind === "county";
+  const stateData = useStatePlaces(needsState ? stateFips : "");
+  const options = useMemo(() => placeOptions(kind, stateData), [kind, stateData]);
+  const saved = value === undefined || value === null ? "" : String(value);
+  const waiting = needsState && !stateFips;
+  const shown = saved ? placeName(kind, saved, stateData) || (needsState && !stateData && stateFips ? "Loading…" : saved) : "";
+  return (
+    <>
+      <PickerButton
+        value={shown}
+        placeholder={waiting ? "Choose the state first" : `Tap to choose a ${PLACE_WORDS[kind]}`}
+        onClick={() => !disabled && !waiting && setOpen(true)}
+        error={error}
+      />
+      <PickerSheet
+        open={open}
+        title={title}
+        options={options}
+        searchPlaceholder={`Search ${kind === "city" ? "cities and towns" : kind === "county" ? "counties" : kind === "state" ? "states" : "countries"}`}
+        onPick={(picked) => { onChange(picked); setOpen(false); }}
+        onClose={() => setOpen(false)}
+        selected={saved ? [saved] : []}
+      />
+    </>
   );
 }
 

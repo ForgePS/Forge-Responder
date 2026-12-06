@@ -10,6 +10,7 @@ import { parseXmlTree, canonical, firstDifference } from "./helpers/xmlTree.mjs"
 import { importNemsisTree, splitEmsDataSet } from "../../src/lib/nemsis/xmlImport.js";
 import { instancesOf, NV } from "../../src/lib/nemsis/schema.js";
 import {
+  OMITTED_FIELDS,
   PCR_SECTIONS,
   sectionLayout,
   sectionFields,
@@ -95,7 +96,8 @@ test("charting sections cover every NEMSIS PatientCareReport section exactly onc
   const covered = PCR_SECTIONS.flatMap((s) => s.containers).sort();
   assert.deepEqual(covered, pcrNode.ch.map((c) => c.n).sort());
   const fields = PCR_SECTIONS.flatMap((s) => sectionFields(schema, s.id).map((f) => f.el));
-  assert.deepEqual(fields.sort(), pcrLeaves().sort());
+  // Every field except the few deliberately left off the form (OMITTED_FIELDS, e.g. the patient's census tract).
+  assert.deepEqual(fields.sort(), pcrLeaves().filter((el) => !OMITTED_FIELDS.has(el)).sort());
 });
 
 test("field descriptors carry labels, input kinds, codes and NV/PN options", () => {
