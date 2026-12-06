@@ -2,14 +2,16 @@
  * Signatures in the RMS report editor (patient, receiving facility, crew, driver, witness; the refusal and its witness
  * are in PcrRefusalCard): a signature box to sign in (mouse, touch or stylus), who signed, and an "unable to sign"
  * section with a NEMSIS reason and written documentation. Each card says whether this report needs it and whether
- * the department requires it before posting.
+ * the department requires it before posting. The box can go full screen (for signing on a tablet), has Undo and
+ * Clear, says when a drawing isn't saved yet, and a saved signature shows who signed and when.
  * The rows themselves are NEMSIS signature rows (src/lib/pcr/pcrSignatures.js); the documentation is kept on the
  * report (report.signatureNotes).
  */
-import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Eraser, PenLine, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, Eraser, Maximize2, Minimize2, PenLine, RotateCcw, Trash2 } from "lucide-react";
 import { Field, Picker, TextArea, TextInput } from "../neris/NerisControls.jsx";
 import { getValue, signatureImage } from "../../lib/nemsis/pcrModel.js";
+import { signatureCaption } from "../../lib/pcr/signatureInk.js";
 import {
   PAPER_COPY,
   PATIENT_SIGNERS,
@@ -19,7 +21,9 @@ import {
   roleCards,
   roleDone,
   roleExpected,
+  roleNamesSigner,
   roleSignature,
+  roleSignerName,
   signatureContext,
   setRoleField,
   setRoleUnable,
@@ -31,11 +35,6 @@ import { useSignatureCanvas } from "./useSignatureCanvas.js";
 
 const codeOptions = (schema, el, codes) => codes.map((code) => ({ value: code, label: schema.codeLabel(el, code, "EMSDataSet") || code }));
 const allOptions = (schema, el) => Object.keys(schema.codes(el, "EMSDataSet") ?? {}).map((code) => ({ value: code, label: schema.codeLabel(el, code, "EMSDataSet") || code }));
-
-function formatTime(value) {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
-}
 
 /**
  * ctx: { schema, pcr, setPcr, readOnly }; report: the whole report (for signatureNotes); setNotes(fn) changes it;
@@ -64,8 +63,6 @@ export default function PcrSignatureCards({ ctx, report, setNotes, required = []
 
 /** Who signs for the patient (patient, refusal): the patient or a representative, with what they sign for. */
 const PATIENT_ROLES = new Set(["patient", "refusal"]);
-/** Roles whose signer is named on the card. */
-const NAMED_ROLES = new Set(["facility", "crew", "driver", "witness"]);
 const NAME_LABELS = { facility: "Staff", crew: "Provider", driver: "Crew member", witness: "Witness" };
 
 export function RoleCard({ roleId, ctx, report, setNotes, context, required = [] }) {
@@ -85,9 +82,10 @@ export function RoleCard({ roleId, ctx, report, setNotes, context, required = []
   const done = roleDone(schema, pcr, roleId, report?.signatureNotes);
   const departmentRequired = required.includes(roleId);
   const reminder = expected && !done;
+  const signerName = roleSignerName(schema, pcr, roleId);
 
   let status = "Not signed yet";
-  if (image) status = `Signed${sig.signedAt ? ` ${formatTime(sig.signedAt)}` : ""}`;
+  if (image) status = "Signed";
   else if (sig.unable) status = sig.status === PAPER_COPY ? "Signed on paper" : "Unable to sign";
 
   return (
@@ -126,7 +124,7 @@ export function RoleCard({ roleId, ctx, report, setNotes, context, required = []
             </Field>
           </>
         ) : null}
-        {NAMED_ROLES.has(roleId) || representative ? (
+        {roleNamesSigner(roleId, sig.signer) ? (
           <>
             <Field label={NAME_LABELS[roleId] ? `${NAME_LABELS[roleId]} first name` : "First name"}>
               <TextInput value={sig.firstName} disabled={readOnly} onChange={(v) => set("eOther.21", v)} />
@@ -141,6 +139,8 @@ export function RoleCard({ roleId, ctx, report, setNotes, context, required = []
       {!unable ? (
         <SignatureBox
           image={image}
+          caption={image ? signatureCaption({ name: signerName, signedAt: sig.signedAt }) : ""}
+          signer={signerName}
           readOnly={readOnly}
           label={role.label}
           onSave={(dataUrl) => setPcr((current) => signRole(schema, current, roleId, { dataUrl }))}
@@ -196,14 +196,20 @@ export function RoleCard({ roleId, ctx, report, setNotes, context, required = []
   );
 }
 
-/** The signature, or an empty box to sign in. */
-export function SignatureBox({ image, readOnly, label = "Signature", onSave, onRemove }) {
+/**
+ * The signature, or an empty box to sign in. caption: who signed and when, under a saved signature; signer: the
+ * printed name shown while signing.
+ */
+export function SignatureBox({ image, caption = "", signer = "", readOnly, label = "Signature", onSave, onRemove }) {
   const [resign, setResign] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   if (image && !resign) {
     return (
       <div className="pcr-sig-box-wrap">
-        <img className="pcr-signature" src={image} alt={`${label} (captured)`} />
+        <figure className="pcr-sig-saved">
+          <img className="pcr-signature" src={image} alt={`${label}${caption ? `, ${caption}` : ""}`} />
+          {caption ? <figcaption>{caption}</figcaption> : null}
+        </figure>
         {!readOnly ? (
           <div className="pcr-sig-actions">
             <button type="button" className="nr-btn nr-btn-ghost nr-small" onClick={() => setResign(true)}><PenLine size={14} /> Sign again</button>
@@ -222,28 +228,91 @@ export function SignatureBox({ image, readOnly, label = "Signature", onSave, onR
     );
   }
   if (readOnly) return <p className="nr-help">Not signed.</p>;
-  return <DrawBox label={label} onSave={(dataUrl) => { setResign(false); onSave(dataUrl); }} onCancel={image ? () => setResign(false) : null} />;
+  return <DrawBox label={label} signer={signer} onSave={(dataUrl) => { setResign(false); onSave(dataUrl); }} onCancel={image ? () => setResign(false) : null} />;
 }
 
-function DrawBox({ label, onSave, onCancel }) {
+/**
+ * The box to sign in. "Full screen" turns the same box into a large signing panel over the page (for a patient or
+ * nurse signing on a tablet); the ink carries over either way.
+ */
+function DrawBox({ label, signer, onSave, onCancel }) {
   const pad = useSignatureCanvas();
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    if (!expanded) return undefined;
+    const before = document.activeElement;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    panelRef.current?.focus();
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setExpanded(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      before?.focus?.();
+    };
+  }, [expanded]);
+
   const save = () => {
     try {
       onSave(pad.toDataUrl());
       setError("");
+      setExpanded(false);
     } catch {
       setError("That signature couldn't be saved. Clear the box and sign again.");
     }
   };
+
+  let hint = "";
+  if (!pad.empty) hint = pad.ready ? "Not saved yet: press Save signature when done." : "That's only a mark. Sign the whole signature.";
+
   return (
-    <div className="pcr-sig-box-wrap">
-      <canvas ref={pad.canvasRef} className={`pcr-sig-box${pad.empty ? " is-empty" : ""}`} aria-label={`${label}: sign here`} {...pad.handlers} />
-      {error ? <p className="nr-error" role="alert">{error}</p> : null}
-      <div className="pcr-sig-actions">
-        <button type="button" className="nr-btn nr-btn-primary nr-small" disabled={pad.empty} onClick={save}><CheckCircle2 size={14} /> Save signature</button>
-        <button type="button" className="nr-btn nr-btn-ghost nr-small" disabled={pad.empty} onClick={pad.clear}><Eraser size={14} /> Clear</button>
-        {onCancel ? <button type="button" className="nr-btn nr-btn-ghost nr-small" onClick={onCancel}>Cancel</button> : null}
+    <div className={`pcr-sig-draw${expanded ? " is-expanded" : ""}`}>
+      <div
+        ref={panelRef}
+        className="pcr-sig-draw-panel"
+        role={expanded ? "dialog" : undefined}
+        aria-modal={expanded ? "true" : undefined}
+        aria-label={expanded ? label : undefined}
+        tabIndex={expanded ? -1 : undefined}
+      >
+        {expanded ? (
+          <header className="pcr-sig-draw-head">
+            <h4>{label}</h4>
+            {signer ? <span>{signer}</span> : null}
+          </header>
+        ) : null}
+        <div className={`pcr-sig-pad${pad.empty ? " is-empty" : ""}`}>
+          <canvas
+            ref={pad.canvasRef}
+            className="pcr-sig-box"
+            role="img"
+            aria-label={`${label}: draw the signature here with a mouse, finger or stylus`}
+            {...pad.handlers}
+          />
+          <div className="pcr-sig-line" aria-hidden="true"><span>✕</span></div>
+          {pad.empty ? <p className="pcr-sig-placeholder" aria-hidden="true">Sign here</p> : null}
+        </div>
+        {!expanded && signer ? <p className="pcr-sig-printed">{signer}</p> : null}
+        {error ? <p className="nr-error" role="alert">{error}</p> : null}
+        <p className={`pcr-sig-hint${pad.ready ? " is-unsaved" : ""}`} role="status" aria-live="polite">{hint}</p>
+        <div className="pcr-sig-actions">
+          <button type="button" className="nr-btn nr-btn-primary nr-small" disabled={!pad.ready} onClick={save}><CheckCircle2 size={14} /> Save signature</button>
+          <button type="button" className="nr-btn nr-btn-ghost nr-small" disabled={pad.empty} onClick={pad.undo}><RotateCcw size={14} /> Undo</button>
+          <button type="button" className="nr-btn nr-btn-ghost nr-small" disabled={pad.empty} onClick={pad.clear}><Eraser size={14} /> Clear</button>
+          <button type="button" className="nr-btn nr-btn-ghost nr-small" onClick={() => setExpanded((open) => !open)}>
+            {expanded ? <><Minimize2 size={14} /> Exit full screen</> : <><Maximize2 size={14} /> Full screen</>}
+          </button>
+          {onCancel ? <button type="button" className="nr-btn nr-btn-ghost nr-small" onClick={onCancel}>Cancel</button> : null}
+        </div>
       </div>
     </div>
   );

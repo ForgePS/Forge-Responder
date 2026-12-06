@@ -202,8 +202,31 @@
 .pcr-sig-card.is-signed .pcr-sig-status { color: var(--nr-ok); }
 .pcr-sig-card.is-unable .pcr-sig-status { color: var(--nr-warn); }
 .pcr-sig-box-wrap { display: grid; gap: 8px; }
-.pcr-sig-box { display: block; width: 100%; max-width: 480px; aspect-ratio: 3 / 1; background: #fff; border: 2px dashed var(--nr-border); border-radius: 10px; touch-action: none; cursor: crosshair; }
-.pcr-sig-box.is-empty { background: #fff linear-gradient(transparent calc(75% - 1px), #c8ccd2 calc(75% - 1px), #c8ccd2 75%, transparent 75%); }
+.pcr-sig-saved { display: grid; gap: 4px; margin: 0; }
+.pcr-sig-saved .pcr-signature { max-width: 420px; border: 2px solid color-mix(in srgb, var(--nr-ok) 50%, var(--nr-border)); }
+.pcr-sig-saved figcaption { font-size: 0.82rem; color: var(--nr-muted); }
+/* The box to sign in (DrawBox): a white pad with a line and an X to sign on; touch-action stops the page scrolling. */
+.pcr-sig-draw-panel { display: grid; gap: 8px; outline: none; }
+.pcr-sig-pad { position: relative; width: 100%; max-width: 600px; aspect-ratio: 3 / 1; min-height: 150px; background: #fff; border: 2px dashed var(--nr-border); border-radius: 10px; overflow: hidden; }
+.pcr-sig-pad:not(.is-empty) { border-style: solid; }
+.pcr-sig-box { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pcr-sig-line { position: absolute; left: 5%; right: 5%; bottom: 24%; border-bottom: 1.5px solid #a3abb5; pointer-events: none; }
+.pcr-sig-line span { position: absolute; left: -2px; bottom: 2px; color: #6b7280; font-weight: 700; font-size: 1.1rem; line-height: 1; }
+.pcr-sig-placeholder { position: absolute; left: 0; right: 0; top: 30%; margin: 0; text-align: center; color: #a3abb5; font-size: 1.25rem; font-weight: 600; pointer-events: none; }
+.pcr-sig-printed { margin: -2px 0 0; font-size: 0.84rem; color: var(--nr-muted); }
+.pcr-sig-hint { margin: 0; font-size: 0.84rem; color: var(--nr-warn); }
+.pcr-sig-hint:empty { display: none; }
+.pcr-sig-hint.is-unsaved { color: var(--nr-muted); font-weight: 600; }
+/* Full screen: the same box as a large panel over the page, for signing on a tablet. */
+.pcr-sig-draw.is-expanded { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(2, 6, 12, 0.6); overscroll-behavior: contain; }
+.pcr-sig-draw.is-expanded .pcr-sig-draw-panel { display: flex; flex-direction: column; gap: 10px; width: min(100%, 1040px); height: min(100%, 640px); padding: 16px; background: var(--nr-surface, #fff); border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }
+.pcr-sig-draw.is-expanded .pcr-sig-pad { flex: 1 1 auto; max-width: none; aspect-ratio: auto; }
+.pcr-sig-draw.is-expanded .pcr-sig-placeholder { font-size: 1.8rem; top: 32%; }
+.pcr-sig-draw.is-expanded .pcr-sig-actions .nr-btn { min-height: 44px; padding-inline: 16px; font-size: 0.95rem; }
+.pcr-sig-draw-head { display: flex; align-items: baseline; gap: 12px; }
+.pcr-sig-draw-head h4 { margin: 0; font-size: 1.1rem; }
+.pcr-sig-draw-head span { color: var(--nr-muted); }
+@media (max-width: 700px) { .pcr-sig-draw.is-expanded { padding: 0; } .pcr-sig-draw.is-expanded .pcr-sig-draw-panel { width: 100%; height: 100%; border-radius: 0; } }
 .pcr-sig-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pcr-sig-unable-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; cursor: pointer; }
 .pcr-sig-unable { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--nr-border); border-radius: 8px; }

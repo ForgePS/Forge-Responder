@@ -248,12 +248,35 @@ export function setRoleField(schema, pcr, roleId, el, value) {
   return next;
 }
 
-/** Store a drawn signature (PNG data: URL) for the role. Signing replaces any "unable to sign" status. */
-export function signRole(schema, pcr, roleId, { dataUrl, signedAt }) {
-  const { pcr: withRow, at } = ensureRoleRow(schema, pcr, roleId);
+/**
+ * Store a drawn signature (PNG data: URL) for the role. Signing replaces any "unable to sign" status. firstName and
+ * lastName, when given, are the signer's printed name (eOther.21/.20), typed on the signing screen.
+ */
+export function signRole(schema, pcr, roleId, { dataUrl, signedAt, firstName, lastName }) {
+  let { pcr: withRow, at } = ensureRoleRow(schema, pcr, roleId);
+  if (firstName !== undefined) withRow = setLeaf(schema, withRow, "eOther.21", String(firstName).trim() || undefined, at);
+  if (lastName !== undefined) withRow = setLeaf(schema, withRow, "eOther.20", String(lastName).trim() || undefined, at);
   const status = getValue(schema, withRow, "eOther.15", at);
   const cleared = isUnableStatus(status) ? setLeaf(schema, withRow, "eOther.15", undefined, at) : withRow;
   return matchSignedStatus(schema, setSignature(schema, cleared, at, { dataUrl, signedAt }), at);
+}
+
+/** Whether a role's card asks for the signer's printed name: staff, crew and witnesses, and a representative. */
+export function roleNamesSigner(roleId, signer) {
+  return ["facility", "crew", "driver", "witness"].includes(roleId) || signer === REPRESENTATIVE;
+}
+
+/**
+ * The signer's printed name for a role: the names on its row, or the patient's charted name when the patient signs
+ * for themself. "" when nobody is named yet.
+ */
+export function roleSignerName(schema, pcr, roleId) {
+  const sig = roleSignature(schema, pcr, roleId);
+  const named = [sig.firstName, sig.lastName].map((part) => part.trim()).filter(Boolean).join(" ");
+  if (named) return named;
+  const signer = sig.signer || String(defaultsFor(role(roleId), schema, pcr)["eOther.12"] ?? "");
+  if (signer !== PATIENT) return "";
+  return [getValue(schema, pcr, "ePatient.03"), getValue(schema, pcr, "ePatient.02")].map((part) => String(part ?? "").trim()).filter(Boolean).join(" ");
 }
 
 /** Remove the role's drawn signature (who signed and the names stay). */

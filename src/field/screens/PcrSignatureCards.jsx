@@ -2,10 +2,12 @@
  * FORGE FIELD: signatures on the "Signatures and files" step (patient, receiving facility, crew, driver, witness; the
  * refusal and its witness are in PcrRefusalCard on the Disposition step). Each card has a signature box (tap to sign
  * on a full-width pad), who signed, an "unable to sign" section with a NEMSIS reason and written documentation, and a
- * reminder when this report needs it. Works offline: everything is part of the encrypted report on the device.
+ * reminder when this report needs it. Tapping the box opens a full-screen signing sheet (SignaturePad.jsx); a signed
+ * box shows who signed and when. Works offline: everything is part of the encrypted report on the device.
  */
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, PenLine, Trash2 } from "lucide-react";
+import { signatureCaption } from "../../lib/pcr/signatureInk.js";
 import { getValue, signatureImage } from "../../lib/nemsis/pcrModel.js";
 import {
   PAPER_COPY,
@@ -16,7 +18,9 @@ import {
   roleCards,
   roleDone,
   roleExpected,
+  roleNamesSigner,
   roleSignature,
+  roleSignerName,
   signatureContext,
   setRoleField,
   setRoleUnable,
@@ -25,14 +29,9 @@ import {
   withSignatureNote,
 } from "../../lib/pcr/pcrSignatures.js";
 import { Chips, Confirm, Field, Section, Segmented, TextArea, TextInput, cx } from "../ui.jsx";
-import { DrawDialog } from "./SignaturePad.jsx";
+import { SignatureTile, SigningSheet } from "./SignaturePad.jsx";
 
 const codeOptions = (schema, el, codes) => codes.map((code) => ({ value: code, label: schema.codeLabel(el, code, "EMSDataSet") || code }));
-
-function formatTime(value) {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
-}
 
 /**
  * ctx: { schema, pcr, setPcr, readOnly }; notes: report.signatureNotes; setNotes(fn) changes them; required: the
@@ -50,7 +49,6 @@ export default function PcrSignatureCards({ ctx, notes, setNotes, required = [] 
 }
 
 const PATIENT_ROLES = new Set(["patient", "refusal"]);
-const NAMED_ROLES = new Set(["facility", "crew", "driver", "witness"]);
 const NAME_LABELS = { facility: "Staff", crew: "Provider", driver: "Crew member", witness: "Witness" };
 
 export function RoleCard({ roleId, ctx, notes, setNotes, context, required = [] }) {
@@ -72,14 +70,18 @@ export function RoleCard({ roleId, ctx, notes, setNotes, context, required = [] 
   const expected = roleExpected(roleId, context || {});
   const departmentRequired = required.includes(roleId);
   const reminder = expected && !roleDone(schema, pcr, roleId, notes);
+  const namesSigner = roleNamesSigner(roleId, sig.signer);
+  const signerName = roleSignerName(schema, pcr, roleId);
+  const caption = image ? signatureCaption({ name: signerName, signedAt: sig.signedAt }) : "";
+  const signingFor = sig.reasons.map((r) => schema.codeLabel("eOther.13", r, "EMSDataSet") || r).join(", ");
 
   let status = "Not signed yet";
-  if (image) status = `Signed${sig.signedAt ? ` ${formatTime(sig.signedAt)}` : ""}`;
+  if (image) status = "Signed";
   else if (sig.unable) status = sig.status === PAPER_COPY ? "Signed on paper" : "Unable to sign";
 
-  const save = (dataUrl) => {
+  const save = (dataUrl, names = {}) => {
     try {
-      setPcr((current) => signRole(schema, current, roleId, { dataUrl }));
+      setPcr((current) => signRole(schema, current, roleId, { dataUrl, ...names }));
       setDrawing(false);
       setError("");
     } catch {
@@ -122,7 +124,7 @@ export function RoleCard({ roleId, ctx, notes, setNotes, context, required = [] 
           </Field>
         </>
       ) : null}
-      {NAMED_ROLES.has(roleId) || representative ? (
+      {namesSigner ? (
         <div className="fa-pcr-pair">
           <Field label={NAME_LABELS[roleId] ? `${NAME_LABELS[roleId]} first name` : "First name"}>
             <TextInput value={sig.firstName} disabled={readOnly} autoComplete="off" onChange={(v) => set("eOther.21", v)} />
@@ -135,15 +137,7 @@ export function RoleCard({ roleId, ctx, notes, setNotes, context, required = [] 
 
       {!unable ? (
         <div className="fa-sig">
-          <button
-            type="button"
-            className={cx("fa-sig-box", image && "has-image")}
-            disabled={readOnly}
-            aria-label={image ? `${role.label}: sign again` : `${role.label}: tap to sign`}
-            onClick={() => setDrawing(true)}
-          >
-            {image ? <img className="fa-sig-image" src={image} alt={`${role.label} (captured)`} /> : <span><PenLine size={20} /> Tap to sign</span>}
-          </button>
+          <SignatureTile image={image} caption={caption} label={role.label} readOnly={readOnly} onSign={() => setDrawing(true)} />
           {error ? <p className="fa-error-text" role="alert">{error}</p> : null}
           {image && !readOnly ? (
             <div className="fa-inline-actions">
@@ -198,7 +192,16 @@ export function RoleCard({ roleId, ctx, notes, setNotes, context, required = [] 
         </fieldset>
       ) : null}
 
-      {drawing ? <DrawDialog title={role.label} onCancel={() => setDrawing(false)} onSave={save} /> : null}
+      {drawing ? (
+        <SigningSheet
+          title={role.label}
+          signer={signerName}
+          detail={forPatient && signingFor ? `${roleId === "refusal" ? "Refusing" : "Signing for"}: ${signingFor}` : ""}
+          nameFields={namesSigner ? { firstName: sig.firstName, lastName: sig.lastName, label: NAME_LABELS[roleId] || (representative ? "Representative" : "") } : null}
+          onCancel={() => setDrawing(false)}
+          onSave={save}
+        />
+      ) : null}
       <Confirm
         open={confirmRemove}
         title="Remove this signature?"
