@@ -14,6 +14,7 @@ import {
   fieldPath,
   fromLocalInput,
   getLeaf,
+  getValue,
   groupRows,
   nemsisDateTime,
   removeGroupRow,
@@ -40,6 +41,7 @@ import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nems
 import { DESTINATION_GROUP, OTHER_DESTINATION, applyDestination, clearListedDestination, destinationOptions, hasDestination, matchedDestinationId } from "../../lib/pcr/destinations.js";
 import { countyState, placeName, placeOptions, placeStateFor, placesToClear } from "../../lib/nemsis/places.js";
 import { useStatePlaces } from "../../lib/nemsis/usePlaces.js";
+import { OTHER_CHOICE, LISTED_FIELDS, UNIT_FIELDS, listedFieldOptions, listedFieldValue, pickListedField } from "../../lib/pcr/crewUnitLists.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName, procedureNameOptions } from "../../lib/pcr/commonProcedures.js";
 
 /** New rows of these groups start with the time filled in. */
@@ -47,7 +49,7 @@ const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.Medicati
 
 /**
  * One charting section as a card: essential fields first, the rest behind "More fields".
- * ctx: { schema, pcr, setPcr, issues, readOnly, commonProcedures? }
+ * ctx: { schema, pcr, setPcr, issues, readOnly, commonProcedures?, destinations?, crewUnitLists? }
  */
 export function PcrSectionCard({ section, layout, ctx, icon: Icon, blocking = 0 }) {
   const [showAll, setShowAll] = useState(false);
@@ -84,7 +86,12 @@ function LayoutItems({ items, ctx, at, showAll }) {
     // The employer is edited in the workers' comp card (PcrWorkersComp).
     .filter((item) => item.name !== EMPLOYER_GROUP)
     .map((item) => {
-      if (item.type === "field") return <LeafEditor key={item.field.el} field={item.field} ctx={ctx} at={at} />;
+      if (item.type === "field") {
+        if (LISTED_FIELDS[item.field.el] && listedFieldOptions(item.field.el, ctx.crewUnitLists).length) {
+          return <ListedField key={item.field.el} field={item.field} ctx={ctx} at={at} />;
+        }
+        return <LeafEditor key={item.field.el} field={item.field} ctx={ctx} at={at} />;
+      }
       if (item.repeating) return <RepeatGroup key={item.name} item={item} ctx={ctx} at={at} showAll={showAll} />;
       return (
         <fieldset key={item.name} className="pcr-group nr-wide">
@@ -133,6 +140,55 @@ function DestinationPicker({ ctx }) {
           : value === OTHER_DESTINATION ? "Not on your department's list: type the destination in below." : "Picking one fills in the name, address and type below."}
       </span>
     </label>
+  );
+}
+
+/**
+ * A unit number, call sign, crew member or device field as a drop-down of the department's list (Form settings,
+ * crewUnitLists.js). Picking fills in the NEMSIS field (a unit also its call sign and capability; a crew member also
+ * their level). "Other / not listed" shows the field itself to type in.
+ */
+function ListedField({ field, ctx, at }) {
+  const { schema, pcr, setPcr, readOnly, crewUnitLists: lists, update } = ctx;
+  const [other, setOther] = useState(false);
+  const spec = LISTED_FIELDS[field.el];
+  const options = useMemo(() => listedFieldOptions(field.el, lists), [field.el, lists]);
+  const matched = listedFieldValue(schema, pcr, field.el, lists, at);
+  const current = readLeaf(getLeaf(schema, pcr, field.el, at));
+  const typed = current.value !== undefined || Boolean(current.NV) || Boolean(current.PN);
+  const value = matched || (other || typed ? OTHER_CHOICE : "");
+  const unitField = field.el === UNIT_FIELDS.number || field.el === UNIT_FIELDS.callSign;
+  const pick = (choice) => {
+    setOther(choice === OTHER_CHOICE);
+    const apply = (nemsis) => pickListedField(schema, nemsis || {}, field.el, lists, choice, at);
+    // The report's unit (CAD times, lists) follows the call sign.
+    if (unitField && update) {
+      update((report) => {
+        const nemsis = apply(report.nemsis);
+        return { nemsis, unit: String(getValue(schema, nemsis, UNIT_FIELDS.callSign) ?? getValue(schema, nemsis, UNIT_FIELDS.number) ?? report.unit ?? "") };
+      });
+    } else {
+      setPcr((nemsis) => apply(nemsis));
+    }
+  };
+  // Plain words ("Unit number", "Crew member") unless the department renamed the field.
+  const label = field.label && field.label !== field.nemsisLabel ? field.label : spec.title;
+  return (
+    <>
+      <label className="nr-field pcr-listed-field">
+        <span className="nr-label">{label}</span>
+        <select className="nr-input" value={value} disabled={readOnly} onChange={(e) => pick(e.target.value)} aria-label={`Choose the ${spec.noun}`}>
+          <option value="" disabled>Choose a {spec.noun}…</option>
+          {options.map((o) => <option key={o.value} value={o.value} title={o.detail}>{o.detail ? `${o.label} (${o.detail})` : o.label}</option>)}
+          <option value={OTHER_CHOICE}>Other / not listed</option>
+        </select>
+        <span className="nr-help">
+          {matched ? `From your department's list. ${field.nemsisLabel || field.el}: ${current.value ?? ""}`
+            : value === OTHER_CHOICE ? "Not on your department's list: type it in below." : `${field.nemsisLabel || field.el} (${field.el}).`}
+        </span>
+      </label>
+      {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={ctx} at={at} /> : null}
+    </>
   );
 }
 

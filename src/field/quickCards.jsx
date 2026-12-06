@@ -22,6 +22,7 @@ import {
   Siren,
   Stethoscope,
   Syringe,
+  Users,
   Waves,
 } from "lucide-react";
 import { useField } from "./fieldContext.jsx";
@@ -30,10 +31,11 @@ import { localDate } from "./fieldValidation.js";
 import { rmsPathFromFieldPath } from "./fieldPaths.js";
 import { usableContacts, usableDrugDosages } from "./fieldAppConfig.js";
 import { PILL_IDENTIFIER_URL } from "./fieldReference.js";
+import { isShiftActive, normalizeCrewMembers, normalizeDevices, normalizeUnits, resolveShift, shiftSummary } from "../lib/pcr/crewUnitLists.js";
 
 
 export function useQuickCards() {
-  const { caps, config, refData, records, navigate, online } = useField();
+  const { caps, config, refData, records, navigate, online, emsShift } = useField();
   const referenceDocs = refItems(refData, "referenceDocs");
   const emsDocs = referenceDocs.filter((doc) => doc.kind === "ems").length;
   const hazmatDocs = referenceDocs.filter((doc) => doc.kind === "hazmat").length;
@@ -71,6 +73,14 @@ export function useQuickCards() {
   ].filter(Boolean));
   const unsentIncidents = records.filter((record) => record.kind === "incident" && record.status !== "synced").length;
   const openPcrs = records.filter((record) => record.kind === "pcr" && record.status !== "synced");
+  // Today's crew and unit, from the department's lists (RMS Patient Care Reports → Form settings).
+  const crewUnitLists = useMemo(() => ({
+    crewMembers: normalizeCrewMembers(config?.emsForm?.crewMembers),
+    units: normalizeUnits(config?.emsForm?.units),
+    devices: normalizeDevices(config?.emsForm?.devices),
+  }), [config]);
+  const hasCrewUnitLists = Boolean(crewUnitLists.crewMembers.length || crewUnitLists.units.length || crewUnitLists.devices.length);
+  const shiftText = isShiftActive(emsShift) ? shiftSummary(resolveShift(emsShift, crewUnitLists)) : "";
 
   // Quick cards. Daily log and supply check-offs stay in the RMS.
   const cards = [
@@ -124,6 +134,14 @@ export function useQuickCards() {
             ? `${openPcrs.length} on this device not sent or posted yet`
             : "NEMSIS ePCR · works offline, encrypted on this phone",
           onClick: () => navigate("pcrForm"),
+        },
+        caps.pcr && {
+          key: "ems-shift",
+          icon: <Users size={24} />,
+          title: "Crew and unit",
+          detail: !hasCrewUnitLists ? "Not set up by your department yet"
+            : shiftText ? `${shiftText} · filled into new reports` : "Set today's crew, unit and monitor",
+          onClick: () => navigate("emsShift"),
         },
         caps.pcr && openPcrs.length > 0 && {
           key: "pcr-open",

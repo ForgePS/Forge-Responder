@@ -13,6 +13,11 @@ import { writeAuditLog } from "./auditService.js";
 import { EMS_SETTINGS_DOC, normalizeEmsSettings } from "./nemsis/emsSettings.js";
 import { EMS_FORM_DOC, normalizePcrForm } from "./pcr/pcrForm.js";
 import { destinationsFromDem, normalizeDestinations } from "./pcr/destinations.js";
+import { crewFromPersonnel, listsFromDem, normalizeCrewMembers, normalizeDevices, normalizeUnits, unitsFromApparatus } from "./pcr/crewUnitLists.js";
+import { restoreFromFirestore } from "./firestoreSanitize.js";
+import { getPersonDisplayName } from "./personnelSchema.js";
+import { resolvePersonEmsLevel } from "./personnelEmsCredentials.js";
+import { legacyApparatusToFleetAsset, listFleetAssets } from "./fleet/fleetAssetService.js";
 import { getPath, setPath, threeWayMerge } from "../field/fieldMerge.js";
 import { stripUndefined } from "../field/fieldPcr.js";
 import { readTenantList } from "./tenantListStore.js";
@@ -229,6 +234,59 @@ export async function loadDemDestinations(departmentId) {
   if (!db || !departmentId) return [];
   const snap = await getDoc(doc(db, "departments", departmentId, "settings", "emsDem"));
   return snap.exists() ? destinationsFromDem(snap.data()?.report) : [];
+}
+
+/**
+ * Only the crew, unit and device lists (the department setup wizard): merged into settings/emsForm so the rest of the
+ * form is left as it is. Returns the saved lists.
+ */
+export async function savePcrCrewUnitLists(departmentId, lists, actor = {}) {
+  const db = getFirestoreDb();
+  const saved = { crewMembers: normalizeCrewMembers(lists?.crewMembers), units: normalizeUnits(lists?.units), devices: normalizeDevices(lists?.devices) };
+  await setDoc(
+    doc(db, "departments", departmentId, "settings", EMS_FORM_DOC),
+    { ...saved, updatedAt: new Date().toISOString(), updatedBy: actor.actorName || actor.actorUid || "" },
+    { merge: true },
+  );
+  await writeAuditLog(departmentId, {
+    ...actor,
+    action: "ems.form-settings",
+    module: AUDIT_MODULE,
+    summary: `Updated the patient care report crew (${saved.crewMembers.length}), units (${saved.units.length}) and devices (${saved.devices.length})`,
+  });
+  return saved;
+}
+
+/**
+ * Starting entries for the crew, unit and device lists: { dem: { crewMembers, units, devices }, personnel, apparatus }.
+ * dem from the agency's NEMSIS DEM record (settings/emsDem.report); personnel (active members) and apparatus (fleet,
+ * retired ones left out) from the RMS. A source the person can't read, or that isn't set up, gives nothing.
+ */
+export async function loadCrewUnitSources(departmentId) {
+  const empty = { dem: { crewMembers: [], units: [], devices: [] }, personnel: [], apparatus: [] };
+  const db = getFirestoreDb();
+  if (!db || !departmentId) return empty;
+  const [dem, personnel, apparatus] = await Promise.all([
+    getDoc(doc(db, "departments", departmentId, "settings", "emsDem"))
+      .then((snap) => (snap.exists() ? listsFromDem(snap.data()?.report) : empty.dem))
+      .catch(() => empty.dem),
+    readTenantList(db, departmentId, LIST_KEYS.personnel)
+      .then((list) => crewFromPersonnel((list?.items || [])
+        .map((item) => restoreFromFirestore(item))
+        .filter((person) => !/inactive|terminated|retired|separated/i.test(String(person.status || "")))
+        .map((person) => ({ name: getPersonDisplayName(person), emsLevel: resolvePersonEmsLevel(person) }))
+        .filter((person) => person.name && person.name !== "Unknown")))
+      .catch(() => []),
+    // Fleet, or the older apparatus list when the department hasn't moved to Fleet (as FORGE FIELD does).
+    listFleetAssets(departmentId)
+      .then(async (assets) => (assets?.length ? assets
+        : ((await readTenantList(db, departmentId, LIST_KEYS.apparatus).catch(() => null))?.items || []).map((item) => legacyApparatusToFleetAsset(item, departmentId))))
+      .then((assets) => unitsFromApparatus((assets || [])
+        .filter((asset) => !/retired|disposed|sold/i.test(String(asset.status || asset.lifecycleStatus || "")))
+        .map((asset) => ({ fleetNumber: asset.fleetNumber || "", unitDesignation: asset.unitDesignation || "", name: asset.name || "", type: asset.type || "" }))))
+      .catch(() => []),
+  ]);
+  return { dem, personnel, apparatus };
 }
 
 // ---------------------------------------------------------------------------

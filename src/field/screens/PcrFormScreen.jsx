@@ -23,6 +23,7 @@ import {
   fillRecordDefaults,
   fromLocalInput,
   getLeaf,
+  getValue,
   groupRows,
   nemsisDateTime,
   postCheck,
@@ -45,6 +46,20 @@ import SignaturePad from "./SignaturePad.jsx";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
 import { DESTINATION_GROUP, OTHER_DESTINATION, applyDestination, clearListedDestination, destinationOptions, hasDestination, matchedDestinationId } from "../../lib/pcr/destinations.js";
+import {
+  DEVICE_FIELDS,
+  DEVICE_GROUP,
+  LISTED_FIELDS,
+  OTHER_CHOICE,
+  UNIT_FIELDS,
+  applyShiftExtras,
+  isShiftActive,
+  listedFieldOptions,
+  listedFieldValue,
+  pickListedField,
+  resolveShift,
+  shiftReportInput,
+} from "../../lib/pcr/crewUnitLists.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeHint, procedureDisplayName } from "../../lib/pcr/commonProcedures.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrRefusalCard from "./PcrRefusalCard.jsx";
@@ -99,14 +114,14 @@ function useUnlockCheck(localId) {
 }
 
 export default function PcrFormScreen({ params = {} }) {
-  const { back } = useField();
+  const { back, emsShiftLoaded } = useField();
   const { schema, error } = useNemsisSchema();
   const unlockChecked = useUnlockCheck(params.localId);
   const { refData } = useField();
   // A new report can start from a recent dispatch (Active911): times, address and location filled in.
   const dispatches = useMemo(() => (params.localId ? [] : recentDispatches(refItems(refData, "dispatches"))), [params.localId, refData]);
   const [start, setStart] = useState(params.localId ? { chosen: true } : null);
-  if (!schema || !unlockChecked) {
+  if (!schema || !unlockChecked || (!params.localId && !emsShiftLoaded)) {
     return (
       <Screen title="Patient care report" onBack={back}>
         {error ? <Banner tone="warn" icon={<AlertTriangle size={22} />}>{error}</Banner> : (
@@ -146,20 +161,25 @@ function DispatchPicker({ dispatches, onPick, onBlank }) {
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
 
 function PcrEditor({ schema, params, dispatch = null }) {
-  const { snapshot, back, caps, online, config, recent } = useField();
+  const { snapshot, back, caps, online, config, recent, emsShift } = useField();
   // The department's form settings (RMS Patient Care Reports → Form settings).
   const pcrForm = useMemo(() => normalizePcrForm(config?.emsForm), [config]);
   const [initial] = useState(() => {
+    // Today's crew and unit (the EMS card's "Crew and unit"), when set on this device.
+    const form = normalizePcrForm(config?.emsForm);
+    const shift = isShiftActive(emsShift) ? resolveShift(emsShift, form) : null;
+    const fromShift = shiftReportInput(shift);
     const record = newPcrRecordData(schema, {
     uuid: globalThis.crypto.randomUUID(),
     number: fieldPcrNumber(),
     softwareVersion: APP_VERSION,
     uid: snapshot.uid,
     agency: { number: config?.ems?.agencyNumber || "", name: config?.ems?.agencyName || snapshot.departmentName || "" },
-    unit: recent.unit ? { callSign: recent.unit, vehicleNumber: recent.unit } : undefined,
+    unit: fromShift.unit || (recent.unit ? { callSign: recent.unit, vehicleNumber: recent.unit } : undefined),
+    crew: fromShift.crew,
     cad: { notified: params.notified || "", ...dispatchPrefill(dispatch) },
     });
-    return { ...record, nemsis: applyFormDefaults(schema, record.nemsis, normalizePcrForm(config?.emsForm)) };
+    return { ...record, nemsis: applyShiftExtras(schema, applyFormDefaults(schema, record.nemsis, form), shift) };
   });
   const form = useRecordForm({ kind: "pcr", localId: params.localId, initialData: initial, describe: describePcr, validate: () => ({}) });
   const { data, update, submit, saving, existingStatus, loaded } = form;
@@ -181,8 +201,12 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const posted = data.status === "posted";
   const readOnly = !caps.pcr || existingStatus === "syncing" || (posted && existingStatus === "synced");
   const setPcr = (fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) }));
+  // The department's crew members, units and devices: drop-downs on the Crew, Response and Devices sections. A new
+  // device row starts with today's monitor.
+  const crewUnitLists = useMemo(() => ({ crewMembers: pcrForm.crewMembers, units: pcrForm.units, devices: pcrForm.devices }), [pcrForm]);
+  const shiftDevice = useMemo(() => (isShiftActive(emsShift) ? resolveShift(emsShift, pcrForm).device : null), [emsShift, pcrForm]);
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
-  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp, commonProcedures: pcrForm.commonProcedures, destinations: pcrForm.destinations };
+  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp, commonProcedures: pcrForm.commonProcedures, destinations: pcrForm.destinations, crewUnitLists, shiftDevice };
   // Assessment: an abnormal finding charted at a location replaces the whole-area Normal (pcrAnatomy.js).
   const examCtx = { ...ctx, setPcr: (fn) => setPcr((current) => reconcileAreaNormals(schema, fn(current))) };
   const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
@@ -293,7 +317,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
         })}
       </nav>
 
-      {sectionId === "response" && !readOnly ? (
+      {sectionId === "response" && !readOnly && !pcrForm.units.length ? (
         <Section>
           <UnitField
             label="Unit"
@@ -379,7 +403,12 @@ function LayoutItems({ items, ctx, at, showAll }) {
     // The employer is edited in the workers' comp card (PcrWorkersComp).
     .filter((item) => item.name !== EMPLOYER_GROUP)
     .map((item) => {
-      if (item.type === "field") return <LeafEditor key={item.field.el} field={item.field} ctx={ctx} at={at} />;
+      if (item.type === "field") {
+        if (LISTED_FIELDS[item.field.el] && listedFieldOptions(item.field.el, ctx.crewUnitLists).length) {
+          return <ListedField key={item.field.el} field={item.field} ctx={ctx} at={at} />;
+        }
+        return <LeafEditor key={item.field.el} field={item.field} ctx={ctx} at={at} />;
+      }
       if (item.repeating) return <RepeatGroup key={item.name} item={item} ctx={ctx} at={at} showAll={showAll} />;
       return (
         <fieldset key={item.name} className="fa-pcr-group">
@@ -439,6 +468,65 @@ function DestinationPicker({ ctx }) {
   );
 }
 
+/**
+ * A unit number, call sign, crew member or device field as a drop-down of the department's list (RMS Form settings,
+ * crewUnitLists.js). Picking fills in the NEMSIS field (a unit also its call sign and capability; a crew member also
+ * their level). "Other / not listed" shows the field itself to type in.
+ */
+function ListedField({ field, ctx, at }) {
+  const { schema, pcr, setPcr, readOnly, crewUnitLists: lists, update } = ctx;
+  const [open, setOpen] = useState(false);
+  const [other, setOther] = useState(false);
+  const spec = LISTED_FIELDS[field.el];
+  const options = useMemo(() => [
+    ...listedFieldOptions(field.el, lists),
+    { value: OTHER_CHOICE, label: "Other / not listed", detail: "Type it in" },
+  ], [field.el, lists]);
+  const matched = listedFieldValue(schema, pcr, field.el, lists, at);
+  const current = readLeaf(getLeaf(schema, pcr, field.el, at));
+  const typed = current.value !== undefined || Boolean(current.NV) || Boolean(current.PN);
+  const value = matched || (other || typed ? OTHER_CHOICE : "");
+  const shown = options.find((o) => o.value === value)?.label || "";
+  const unitField = field.el === UNIT_FIELDS.number || field.el === UNIT_FIELDS.callSign;
+  const pick = (choice) => {
+    setOpen(false);
+    setOther(choice === OTHER_CHOICE);
+    const apply = (nemsis) => pickListedField(schema, nemsis || {}, field.el, lists, choice, at);
+    // The report's unit (shown in lists, remembered for next time) follows the call sign.
+    if (unitField) {
+      update((report) => {
+        const nemsis = apply(report.nemsis);
+        return { nemsis, unit: String(getValue(schema, nemsis, UNIT_FIELDS.callSign) ?? getValue(schema, nemsis, UNIT_FIELDS.number) ?? report.unit ?? "") };
+      });
+    } else {
+      setPcr((nemsis) => apply(nemsis));
+    }
+  };
+  // Plain words ("Unit number", "Crew member") unless the department renamed the field.
+  const label = field.label && field.label !== field.nemsisLabel ? field.label : spec.title;
+  return (
+    <>
+      <Field
+        label={label}
+        hint={matched ? `From your department's list${current.value && current.value !== shown ? ` · ${current.value}` : ""}.`
+          : value === OTHER_CHOICE ? "Not on your department's list: type it in below." : undefined}
+      >
+        <PickerButton value={shown} placeholder={`Tap to choose a ${spec.noun}`} onClick={() => !readOnly && setOpen(true)} />
+        <PickerSheet
+          open={open}
+          title={label}
+          options={options}
+          searchPlaceholder={`Search ${spec.noun}s`}
+          onPick={pick}
+          onClose={() => setOpen(false)}
+          selected={value ? [value] : []}
+        />
+      </Field>
+      {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={ctx} at={at} /> : null}
+    </>
+  );
+}
+
 function RepeatGroup({ item, ctx, at, showAll }) {
   const { schema, pcr, setPcr, readOnly } = ctx;
   const rows = groupRows(schema, pcr, item.name, at);
@@ -459,6 +547,8 @@ function RepeatGroup({ item, ctx, at, showAll }) {
   const add = () => setPcr((current) => {
     const prefill = PREFILL_NOW[item.name];
     const row = prefill ? { [prefill]: nemsisDateTime() } : {};
+    // A device event starts with today's monitor (the EMS card's "Crew and unit").
+    if (item.name === DEVICE_GROUP && ctx.shiftDevice?.serial) row[DEVICE_FIELDS.serial] = ctx.shiftDevice.serial;
     const target = rows.length || !item.required ? addGroupRow(schema, current, item.name, row, at).pcr
       // The required first row is shown but not stored yet: store it, then add the next.
       : addGroupRow(schema, addGroupRow(schema, current, item.name, {}, at).pcr, item.name, row, at).pcr;

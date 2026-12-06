@@ -13,6 +13,9 @@
  *     commonProcedures: [{ code, label? }], // the Procedures step's drop-down (commonProcedures.js); never saved = starter list
  *     destinations: [{ id, name, code?, address?, city?, state?, county?, zip?, type?, handoffEmail? }],
  *                                        // the Destination section's drop-down (destinations.js); never saved = none
+ *     crewMembers: [{ id, name, memberId?, level? }], units: [{ id, number, callSign?, capability? }],
+ *     devices: [{ id, name, serial, manufacturer? }],
+ *                                        // the crew, unit and device drop-downs (crewUnitLists.js); never saved = none
  *   }
  *
  *   - label / help: the department's wording (the NEMSIS name stays visible next to it)
@@ -31,6 +34,7 @@ import { SIGNATURE_ROLE_IDS, requiredSignatureIssues } from "./pcrSignatures.js"
 import { REFUSAL_CARD_PATH, REFUSAL_REASON_EL, isRefusal, refusalChecklist } from "./pcrRefusal.js";
 import { normalizeCommonProcedures } from "./commonProcedures.js";
 import { normalizeDestinations } from "./destinations.js";
+import { normalizeCrewMembers, normalizeDevices, normalizeUnits } from "./crewUnitLists.js";
 
 export const EMS_FORM_DOC = "emsForm";
 
@@ -79,6 +83,9 @@ export function normalizePcrForm(raw) {
     requireRefusalChecklist: data.requireRefusalChecklist === true,
     commonProcedures: normalizeCommonProcedures(data.commonProcedures),
     destinations: normalizeDestinations(data.destinations),
+    crewMembers: normalizeCrewMembers(data.crewMembers),
+    units: normalizeUnits(data.units),
+    devices: normalizeDevices(data.devices),
   };
 }
 
