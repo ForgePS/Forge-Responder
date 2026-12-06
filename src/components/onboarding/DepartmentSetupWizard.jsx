@@ -364,10 +364,7 @@ export default function DepartmentSetupWizard({
 
           {step.id === "destinations" && (
             <div className="nr-page setup-wizard-destinations">
-              <p className="auth-help">
-                The hospitals and facilities your crews transport to. On a patient care report they pick one by name and its
-                address and NEMSIS details fill in. You can skip this and add them later in Patient Care Reports → Form settings.
-              </p>
+              <p className="auth-help">You can skip this and add them later in Patient Care Reports → Form settings.</p>
               {destinations ? (
                 <PcrDestinationsEditor
                   list={destinations}
