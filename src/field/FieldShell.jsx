@@ -19,6 +19,7 @@ import { listRecords, subscribeRecords, summarizeRecords } from "./fieldRecords.
 import { loadRecent, loadRefData, refConfig, refreshRefData } from "./fieldRefData.js";
 import { formFieldRules } from "./fieldAppConfig.js";
 import { loadCrewSession, saveCrewSession } from "./fieldCrew.js";
+import { clearEmsShift, loadEmsShift, loadThisReportDevice, saveEmsShift, saveThisReportDevice } from "./fieldEmsShift.js";
 import { getSyncState, startSync, stopSync, subscribeSync, syncNow } from "./fieldSync.js";
 import { activateUpdate, subscribeUpdateReady } from "./registerFieldSW.js";
 import { cx } from "./ui.jsx";
@@ -40,6 +41,7 @@ import DailyLogFormScreen from "./screens/DailyLogFormScreen.jsx";
 import IncidentsScreen from "./screens/IncidentsScreen.jsx";
 import IncidentFormScreen from "./screens/IncidentFormScreen.jsx";
 import PcrFormScreen from "./screens/PcrFormScreen.jsx";
+import EmsShiftScreen from "./screens/EmsShiftScreen.jsx";
 import { CheckoffFormScreen, CheckoffListsScreen } from "./screens/CheckoffScreens.jsx";
 import { InspectionFormScreen, InspectionNewScreen, InspectionsScreen } from "./screens/InspectionScreens.jsx";
 import { PlanEditScreen, PlanUpdateScreen, PlanViewScreen, PlansScreen } from "./screens/PlanScreens.jsx";
@@ -70,6 +72,7 @@ const SCREENS = {
   incidents: IncidentsScreen,
   incidentForm: IncidentFormScreen,
   pcrForm: PcrFormScreen,
+  emsShift: EmsShiftScreen,
   checkoffs: CheckoffListsScreen,
   checkoffForm: CheckoffFormScreen,
   inspections: InspectionsScreen,
@@ -155,6 +158,11 @@ export default function FieldShell({ snapshot, online, accessLive }) {
   // The saved crew session loads in the background; screens wait for it before
   // starting a new one, so a saved choice is never overwritten.
   const [crewLoaded, setCrewLoaded] = useState(false);
+  // Today's EMS crew and unit on this device (fieldEmsShift.js): new patient care reports start with them.
+  const [emsShift, setEmsShiftState] = useState(null);
+  const [emsShiftLoaded, setEmsShiftLoaded] = useState(false);
+  // Which of the department's listed tablets and phones this device is ("" = not set): recorded on new reports.
+  const [thisReportDevice, setThisReportDeviceState] = useState("");
   const [updateReady, setUpdateReady] = useState(false);
   const refRef = useRef(refData);
   const capsRef = useRef(caps);
@@ -220,6 +228,30 @@ export default function FieldShell({ snapshot, online, accessLive }) {
       .then(setCrewState)
       .catch(() => null)
       .finally(() => setCrewLoaded(true));
+  }, [snapshot.departmentId]);
+
+  useEffect(() => {
+    setEmsShiftLoaded(false);
+    Promise.all([
+      loadEmsShift(snapshot.departmentId).then(setEmsShiftState).catch(() => null),
+      loadThisReportDevice(snapshot.departmentId).then(setThisReportDeviceState).catch(() => null),
+    ]).finally(() => setEmsShiftLoaded(true));
+  }, [snapshot.departmentId]);
+
+  /** Save today's picks ({ unitId, crewIds, deviceId }), or clear them with null. */
+  const setEmsShift = useCallback(async (picks) => {
+    if (!picks) {
+      await clearEmsShift(snapshot.departmentId);
+      setEmsShiftState(null);
+      return null;
+    }
+    const saved = await saveEmsShift(snapshot.departmentId, picks);
+    setEmsShiftState(saved);
+    return saved;
+  }, [snapshot.departmentId]);
+
+  const setThisReportDevice = useCallback(async (id) => {
+    setThisReportDeviceState(await saveThisReportDevice(snapshot.departmentId, id));
   }, [snapshot.departmentId]);
 
   const setCrew = useCallback(async (session) => {
@@ -321,6 +353,11 @@ export default function FieldShell({ snapshot, online, accessLive }) {
     crew,
     crewLoaded,
     setCrew,
+    emsShift,
+    emsShiftLoaded,
+    setEmsShift,
+    thisReportDevice,
+    setThisReportDevice,
     online,
     refData,
     refLoading,
@@ -335,7 +372,7 @@ export default function FieldShell({ snapshot, online, accessLive }) {
     back,
     toast,
     actor,
-  }), [snapshot, caps, config, rulesFor, crew, crewLoaded, setCrew, online, refData, refLoading, refError, refresh, records, counts, recent, sync, navigate, back, toast, actor]);
+  }), [snapshot, caps, config, rulesFor, crew, crewLoaded, setCrew, emsShift, emsShiftLoaded, setEmsShift, thisReportDevice, setThisReportDevice, online, refData, refLoading, refError, refresh, records, counts, recent, sync, navigate, back, toast, actor]);
 
   const isTab = TAB_ROOTS.has(route.name);
 

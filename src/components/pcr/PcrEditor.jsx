@@ -14,7 +14,7 @@ import {
   Wifi, WifiOff,
 } from "lucide-react";
 import { Field, ProgressRing, TextInput } from "../neris/NerisControls.jsx";
-import { PcrSectionCard } from "./PcrFields.jsx";
+import { PcrReportDeviceCard, PcrSectionCard } from "./PcrFields.jsx";
 import PcrNarrativePanel from "./PcrNarrativePanel.jsx";
 import PcrReview, { formatWhen, friendlyError } from "./PcrReview.jsx";
 import { PcrCadImportDialog } from "./PcrCadDialogs.jsx";
@@ -34,6 +34,7 @@ import { version as APP_VERSION } from "../../../package.json";
 import { pcrMergePaths } from "../../field/fieldPcr.js";
 import { postIssues, rebaseEdits } from "../../lib/pcr/pcrEditing.js";
 import { customizeLayout, visibleSections, withDepartmentIssues } from "../../lib/pcr/pcrForm.js";
+import { applyUnit, unitCallSign } from "../../lib/pcr/crewUnitLists.js";
 import { applyCadChanges, cadLink, cadRefresh } from "../../lib/pcr/pcrCad.js";
 import { requestPcrNarrative, savePcr } from "../../lib/pcrService.js";
 import { watchStateConnection } from "../../lib/nemsisStateService.js";
@@ -267,14 +268,17 @@ export default function PcrEditor({
     if (await doSave({ post: true })) onMessage(`${report.number} posted. The NEMSIS check runs on the server now.`);
   };
 
+  // The department's crew members, units and devices: drop-downs on the Crew, Response and Devices sections.
+  const crewUnitLists = useMemo(() => ({ crewMembers: form.crewMembers, units: form.units, devices: form.devices }), [form.crewMembers, form.units, form.devices]);
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
-  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp, commonProcedures: form.commonProcedures, destinations: form.destinations };
+  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp, commonProcedures: form.commonProcedures, destinations: form.destinations, crewUnitLists };
   // Assessment: an abnormal finding charted at a location replaces the whole-area Normal (pcrAnatomy.js).
   const examCtx = { ...ctx, setPcr: (fn) => setPcr((current) => reconcileAreaNormals(schema, fn(current))) };
   const step = STEPS.find((s) => s.id === stepId) || STEPS[0];
   const stepIndex = STEPS.indexOf(step);
   const stepSections = step.sections.filter((id) => shownIds.has(id)).map((id) => sections.find((s) => s.id === id));
-  const unitOptions = [...new Set(cadRecords.flatMap((r) => (r.units || []).map((u) => u.id)))];
+  // CAD units, then the department's listed call signs.
+  const unitOptions = [...new Set([...cadRecords.flatMap((r) => (r.units || []).map((u) => u.id)), ...(form.units || []).map(unitCallSign)])];
 
   return (
     <div className="nr-editor pcr-editor">
@@ -381,10 +385,12 @@ export default function PcrEditor({
                     disabled={readOnly}
                     list="pcr-unit-options"
                     placeholder="Medic 1"
-                    onChange={(unit) => update((current) => ({
-                      unit,
-                      nemsis: setLeaf(schema, setLeaf(schema, current.nemsis || {}, "eResponse.14", unit || undefined), "eResponse.13", unit || undefined),
-                    }))}
+                    onChange={(unit) => update((current) => {
+                      // A listed call sign fills that unit's number, call sign and capability (by call sign only, so typing isn't changed).
+                      const listed = (form.units || []).find((u) => unitCallSign(u).toLowerCase() === unit.trim().toLowerCase());
+                      if (listed) return { unit: unitCallSign(listed), nemsis: applyUnit(schema, current.nemsis || {}, listed) };
+                      return { unit, nemsis: setLeaf(schema, setLeaf(schema, current.nemsis || {}, "eResponse.14", unit || undefined), "eResponse.13", unit || undefined) };
+                    })}
                   />
                   <datalist id="pcr-unit-options">{unitOptions.map((u) => <option key={u} value={u} />)}</datalist>
                 </Field>
@@ -418,6 +424,9 @@ export default function PcrEditor({
                 {section.id === "exam" ? <PcrAnatomy ctx={examCtx} form={form} /> : null}
                 {section.id === "payment" ? <PcrWorkersComp ctx={ctx} notes={report.workersComp} setNotes={setWorkersComp} /> : null}
                 <PcrSectionCard section={section} layout={layouts[section.id]} ctx={section.id === "exam" ? examCtx : ctx} icon={SECTION_ICONS[section.id]} blocking={blockingBySection[section.id] || 0} />
+                {section.id === "devices" ? (
+                  <PcrReportDeviceCard value={report.reportDevice} list={form.reportDevices} readOnly={readOnly} onChange={(reportDevice) => update({ reportDevice })} />
+                ) : null}
                 {section.id === "disposition" ? <PcrRefusalCard ctx={ctx} report={report} setRefusal={setRefusal} setNotes={setSignatureNotes} form={form} /> : null}
                 {section.id === "payment" ? (
                   <PcrBillingFiles departmentId={departmentId} report={report} editable={editable} online={online} actor={actor} onMessage={onMessage} onError={onError} />

@@ -2,7 +2,8 @@
  * Department form settings for patient care reports (settings/emsForm, src/lib/pcr/pcrForm.js): rename fields,
  * add help, choose and order the drop-down choices, add drop-downs to text fields, set defaults, require fields,
  * hide fields and sections, choose which signatures block posting, list the common procedures offered on the Procedures
- * step and the destinations offered on the Destination section, and switch the AI narrator on. Applied in the RMS editor and in FORGE FIELD.
+ * step, the destinations offered on the Destination section and the crew members, units and devices offered on the
+ * Crew, Response and Devices sections, and switch the AI narrator on. Applied in the RMS editor and in FORGE FIELD.
  */
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronRight, Eye, EyeOff, Loader2, PenLine, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Star, Stethoscope, Trash2 } from "lucide-react";
@@ -13,6 +14,8 @@ import { MAX_COMMON_PROCEDURES, STARTER_PROCEDURES } from "../../lib/pcr/commonP
 import { procedureLabel, searchProcedures } from "../../lib/nemsis/procedureList.js";
 import { destinationListProblems } from "../../lib/pcr/destinations.js";
 import PcrDestinationsEditor from "./PcrDestinationsEditor.jsx";
+import PcrCrewUnitEditor from "./PcrCrewUnitEditor.jsx";
+import { crewUnitProblemMessage } from "../../lib/pcr/crewUnitLists.js";
 
 /** When each signature is needed (pcrSignatures.js roleExpected), in words. */
 const ROLE_WHEN = {
@@ -54,6 +57,11 @@ export default function PcrFormSettings({ schema, initial, onSave, onClose, depa
   const save = async () => {
     if (destinationProblems.length) {
       setError(`Fix the destination${destinationProblems.length === 1 ? "" : "s"} marked below before saving: ${destinationProblems.map((p) => p.name || `number ${p.index + 1}`).join(", ")}.`);
+      return;
+    }
+    const crewUnitProblem = crewUnitProblemMessage(form);
+    if (crewUnitProblem) {
+      setError(crewUnitProblem);
       return;
     }
     setSaving(true);
@@ -148,6 +156,13 @@ export default function PcrFormSettings({ schema, initial, onSave, onClose, depa
         departmentId={departmentId}
         schema={schema}
         defaultState={defaultState}
+      />
+
+      <PcrCrewUnitEditor
+        lists={{ crewMembers: form.crewMembers, units: form.units, devices: form.devices, reportDevices: form.reportDevices }}
+        onChange={(lists) => change({ ...form, ...lists })}
+        departmentId={departmentId}
+        schema={schema}
       />
 
       <div className="pcr-settings-body">

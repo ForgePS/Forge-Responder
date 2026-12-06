@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Ambulance, Building2, Check, ChevronLeft, ChevronRight, Clock, MailPlus, MapPin, Users, X } from "lucide-react";
+import { Ambulance, Building2, Check, ChevronLeft, ChevronRight, Clock, MailPlus, MapPin, Stethoscope, Users, X } from "lucide-react";
 import { doc, setDoc } from "firebase/firestore";
 import { getFirestoreDb } from "../../lib/firebaseClient.js";
 import { buildDepartmentLogoPath } from "../../lib/storagePaths.js";
@@ -20,7 +20,9 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { limitCheck, limitMessage } from "../../lib/moduleAccess.js";
 import { friendlyError } from "../../lib/friendlyError.js";
 import PcrDestinationsEditor from "../pcr/PcrDestinationsEditor.jsx";
-import { loadPcrForm, savePcrDestinations } from "../../lib/pcrService.js";
+import PcrCrewUnitEditor from "../pcr/PcrCrewUnitEditor.jsx";
+import { loadPcrForm, savePcrCrewUnitLists, savePcrDestinations } from "../../lib/pcrService.js";
+import { crewUnitProblemMessage } from "../../lib/pcr/crewUnitLists.js";
 import { destinationListProblems, destinationStateCode } from "../../lib/pcr/destinations.js";
 
 const STEPS = [
@@ -31,6 +33,8 @@ const STEPS = [
   { id: "team", label: "Invite team", icon: MailPlus },
   // Only when the department has EMS Patient Care Reports: the hospitals and facilities crews pick on a report.
   { id: "destinations", label: "Destinations", icon: Ambulance, module: "ems" },
+  // EMS too: the crew members, units and monitors offered on a report and for FORGE FIELD's crew and unit.
+  { id: "crewUnits", label: "Crew and units", icon: Stethoscope, module: "ems" },
   { id: "done", label: "Finish", icon: Check },
 ];
 
@@ -91,6 +95,9 @@ export default function DepartmentSetupWizard({
   // The department's ePCR destinations (settings/emsForm.destinations): loaded when the step opens.
   const [destinations, setDestinations] = useState(null);
   const [destinationsDirty, setDestinationsDirty] = useState(false);
+  // The crew members, units and devices (settings/emsForm.crewMembers / .units / .devices): loaded when the step opens.
+  const [crewUnits, setCrewUnits] = useState(null);
+  const [crewUnitsDirty, setCrewUnitsDirty] = useState(false);
 
   const step = steps[Math.min(stepIndex, steps.length - 1)];
   const db = getFirestoreDb();
@@ -107,6 +114,13 @@ export default function DepartmentSetupWizard({
     loadPcrForm(departmentId)
       .then((form) => setDestinations(form.destinations))
       .catch(() => setDestinations([]));
+  }, [step.id, departmentId]);
+
+  useEffect(() => {
+    if (step.id !== "crewUnits" || crewUnits) return;
+    loadPcrForm(departmentId)
+      .then((form) => setCrewUnits({ crewMembers: form.crewMembers, units: form.units, devices: form.devices, reportDevices: form.reportDevices }))
+      .catch(() => setCrewUnits({ crewMembers: [], units: [], devices: [], reportDevices: [] }));
   }, [step.id, departmentId]);
 
   // Keep the rotation's shift names in step with the shift list.
@@ -135,6 +149,10 @@ export default function DepartmentSetupWizard({
     if (step.id === "destinations" && destinations) {
       const problems = destinationListProblems(destinations);
       if (problems.length) return `Fix the destination${problems.length === 1 ? "" : "s"} marked below: ${problems.map((p) => p.name || `number ${p.index + 1}`).join(", ")}.`;
+    }
+    if (step.id === "crewUnits" && crewUnits) {
+      const problem = crewUnitProblemMessage(crewUnits);
+      if (problem) return problem;
     }
     return "";
   }
@@ -165,6 +183,10 @@ export default function DepartmentSetupWizard({
     if (step.id === "destinations" && destinations && destinationsDirty) {
       setDestinations(await savePcrDestinations(departmentId, destinations, { actorUid: user?.uid || "", actorName: user?.displayName || user?.email || "" }));
       setDestinationsDirty(false);
+    }
+    if (step.id === "crewUnits" && crewUnits && crewUnitsDirty) {
+      setCrewUnits(await savePcrCrewUnitLists(departmentId, crewUnits, { actorUid: user?.uid || "", actorName: user?.displayName || user?.email || "" }));
+      setCrewUnitsDirty(false);
     }
   }
 
@@ -376,6 +398,19 @@ export default function DepartmentSetupWizard({
             </div>
           )}
 
+          {step.id === "crewUnits" && (
+            <div className="nr-page setup-wizard-destinations">
+              <p className="auth-help">The crew members, units, monitors and tablets crews pick on a patient care report and for their shift in FORGE FIELD. You can skip this and add them later in Patient Care Reports → Form settings.</p>
+              {crewUnits ? (
+                <PcrCrewUnitEditor
+                  lists={crewUnits}
+                  onChange={(next) => { setCrewUnits(next); setCrewUnitsDirty(true); }}
+                  departmentId={departmentId}
+                />
+              ) : <p className="auth-help">Loading…</p>}
+            </div>
+          )}
+
           {step.id === "done" && (
             <div className="setup-wizard-panel">
               <h3>You're all set</h3>
@@ -385,6 +420,7 @@ export default function DepartmentSetupWizard({
                 <li><strong>Shifts:</strong> {shiftNames.join(", ") || "—"}</li>
                 <li><strong>Personnel:</strong> {personnelCount}</li>
                 {steps.some((s) => s.id === "destinations") ? <li><strong>EMS destinations:</strong> {destinations ? destinations.length : "—"}</li> : null}
+                {steps.some((s) => s.id === "crewUnits") ? <li><strong>EMS crew, units and devices:</strong> {crewUnits ? `${crewUnits.crewMembers.length}, ${crewUnits.units.length}, ${crewUnits.devices.length} and ${crewUnits.reportDevices.length} tablets and phones` : "—"}</li> : null}
               </ul>
               <p className="auth-help">Next: review modules and permissions in System Admin, and add apparatus under Fleet.</p>
             </div>
@@ -398,7 +434,7 @@ export default function DepartmentSetupWizard({
           <button type="button" className="secondary-button" onClick={() => goTo(stepIndex - 1, { save: false })} disabled={saving || stepIndex === 0}>
             <ChevronLeft size={14} /> Back
           </button>
-          {["personnel", "team", "destinations"].includes(step.id) && (
+          {["personnel", "team", "destinations", "crewUnits"].includes(step.id) && (
             <button type="button" className="text-button" onClick={() => goTo(stepIndex + 1, { save: false })} disabled={saving}>
               Skip
             </button>

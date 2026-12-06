@@ -32,6 +32,7 @@ import { emsSettingsErrors, missingEmsSettings, normalizeEmsSettings } from "../
 import { normalizePcrForm, applyFormDefaults } from "../lib/pcr/pcrForm.js";
 import { applyCadChanges, cadChanges, cadLink, cadValues } from "../lib/pcr/pcrCad.js";
 import { newPcrRecordData } from "../field/fieldPcr.js";
+import { APP_NAMES, newReportDevice } from "../lib/pcr/reportDevice.js";
 import { pcrSummary, sectionProgress } from "../lib/nemsis/pcrModel.js";
 import "../styles/pcr-desktop.css";
 
@@ -219,6 +220,8 @@ export default function PatientCareReportsPage({
         uid,
         agency: { number: settings.agencyNumber, name: settings.agencyName },
         unit: unit ? { callSign: unit, vehicleNumber: unit } : undefined,
+        // Department-only, not NEMSIS: which kind of device the report was started on (reportDevice.js).
+        reportDevice: newReportDevice({ app: APP_NAMES.rms, nav: globalThis.navigator || {} }),
       });
       let nemsis = applyFormDefaults(schema, data.nemsis, form);
       if (record) nemsis = applyCadChanges(schema, nemsis, cadChanges(schema, nemsis, values, null, { overwrite: true }));
