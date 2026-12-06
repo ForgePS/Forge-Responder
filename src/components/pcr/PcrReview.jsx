@@ -5,7 +5,8 @@
  */
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardList, Download, EyeOff, Lightbulb, Loader2, LockOpen, Mail, Printer, ShieldCheck, X } from "lucide-react";
-import { PCR_SECTIONS, pcrXml, sectionForPath, withAttachedFiles } from "../../lib/nemsis/pcrModel.js";
+import { PCR_SECTIONS, getValue, pcrXml, sectionForPath, withAttachedFiles } from "../../lib/nemsis/pcrModel.js";
+import { loadPlacesFor } from "../../lib/nemsis/usePlaces.js";
 import { pcrFilesForExport } from "../../lib/pcrFilesService.js";
 import { pcrPrintHtml } from "../../lib/nemsis/pcrPrint.js";
 import { emsSettingsAgency, missingEmsSettings } from "../../lib/nemsis/emsSettings.js";
@@ -76,6 +77,9 @@ export default function PcrReview({
     return () => { live = false; };
   }, [posted, report]);
 
+  // County and city names for print and handoff (they're saved as codes).
+  const loadReportPlaces = () => loadPlacesFor((el) => getValue(schema, nemsis, el));
+
   const handoff = async () => {
     const win = window.open("", "_blank");
     if (!win) {
@@ -83,7 +87,7 @@ export default function PcrReview({
       return;
     }
     try {
-      await recordPcrPrint(departmentId, report, actor);
+      await Promise.all([recordPcrPrint(departmentId, report, actor), loadReportPlaces()]);
       win.document.open();
       win.document.write(handoffHtml(handoffSummary(schema, report), { agencyName: settings.agencyName, printedBy: actor?.actorName, printedAt: formatWhen(new Date().toISOString()), printButton: true }));
       win.document.close();
@@ -137,7 +141,7 @@ export default function PcrReview({
       return;
     }
     try {
-      await recordPcrPrint(departmentId, report, actor);
+      await Promise.all([recordPcrPrint(departmentId, report, actor), loadReportPlaces()]);
       win.document.open();
       win.document.write(pcrPrintHtml(schema, report, { agencyName: settings.agencyName, printedBy: actor?.actorName, printedAt: new Date().toISOString(), when: formatWhen }));
       win.document.close();
