@@ -41,7 +41,7 @@ import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nems
 import { DESTINATION_GROUP, OTHER_DESTINATION, applyDestination, clearListedDestination, destinationOptions, hasDestination, matchedDestinationId } from "../../lib/pcr/destinations.js";
 import { countyState, placeName, placeOptions, placeStateFor, placesToClear } from "../../lib/nemsis/places.js";
 import { useStatePlaces } from "../../lib/nemsis/usePlaces.js";
-import { OTHER_CHOICE, LISTED_FIELDS, UNIT_FIELDS, listedFieldOptions, listedFieldValue, pickListedField } from "../../lib/pcr/crewUnitLists.js";
+import { OTHER_CHOICE, LISTED_FIELDS, UNIT_FIELDS, listedFieldOptions, listedFieldValue, pickListedField, unitFieldWriter } from "../../lib/pcr/crewUnitLists.js";
 import { pickReportDevice, reportDeviceLabel } from "../../lib/pcr/reportDevice.js";
 import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName, procedureNameOptions } from "../../lib/pcr/commonProcedures.js";
 
@@ -159,18 +159,12 @@ function ListedField({ field, ctx, at }) {
   const typed = current.value !== undefined || Boolean(current.NV) || Boolean(current.PN);
   const value = matched || (other || typed ? OTHER_CHOICE : "");
   const unitField = field.el === UNIT_FIELDS.number || field.el === UNIT_FIELDS.callSign;
+  // The report's unit (shown in lists, remembered for next time) follows the call sign, picked or typed under Other.
+  const writePcr = unitField && update ? unitFieldWriter(schema, update) : setPcr;
   const pick = (choice) => {
     setOther(choice === OTHER_CHOICE);
     const apply = (nemsis) => pickListedField(schema, nemsis || {}, field.el, lists, choice, at);
-    // The report's unit (CAD times, lists) follows the call sign.
-    if (unitField && update) {
-      update((report) => {
-        const nemsis = apply(report.nemsis);
-        return { nemsis, unit: String(getValue(schema, nemsis, UNIT_FIELDS.callSign) ?? getValue(schema, nemsis, UNIT_FIELDS.number) ?? report.unit ?? "") };
-      });
-    } else {
-      setPcr((nemsis) => apply(nemsis));
-    }
+    writePcr((nemsis) => apply(nemsis));
   };
   // Plain words ("Unit number", "Crew member") unless the department renamed the field.
   const label = field.label && field.label !== field.nemsisLabel ? field.label : spec.title;
@@ -188,7 +182,7 @@ function ListedField({ field, ctx, at }) {
             : value === OTHER_CHOICE ? "Not on your department's list: type it in below." : `${field.nemsisLabel || field.el} (${field.el}).`}
         </span>
       </label>
-      {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={ctx} at={at} /> : null}
+      {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={writePcr === setPcr ? ctx : { ...ctx, setPcr: writePcr }} at={at} /> : null}
     </>
   );
 }

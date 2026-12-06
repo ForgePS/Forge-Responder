@@ -52,6 +52,7 @@ import {
   LISTED_FIELDS,
   OTHER_CHOICE,
   UNIT_FIELDS,
+  unitFieldWriter,
   applyShiftExtras,
   isShiftActive,
   listedFieldOptions,
@@ -499,19 +500,13 @@ function ListedField({ field, ctx, at }) {
   const value = matched || (other || typed ? OTHER_CHOICE : "");
   const shown = options.find((o) => o.value === value)?.label || "";
   const unitField = field.el === UNIT_FIELDS.number || field.el === UNIT_FIELDS.callSign;
+  // The report's unit (shown in lists, remembered for next time) follows the call sign, picked or typed under Other.
+  const writePcr = unitField && update ? unitFieldWriter(schema, update) : setPcr;
   const pick = (choice) => {
     setOpen(false);
     setOther(choice === OTHER_CHOICE);
     const apply = (nemsis) => pickListedField(schema, nemsis || {}, field.el, lists, choice, at);
-    // The report's unit (shown in lists, remembered for next time) follows the call sign.
-    if (unitField) {
-      update((report) => {
-        const nemsis = apply(report.nemsis);
-        return { nemsis, unit: String(getValue(schema, nemsis, UNIT_FIELDS.callSign) ?? getValue(schema, nemsis, UNIT_FIELDS.number) ?? report.unit ?? "") };
-      });
-    } else {
-      setPcr((nemsis) => apply(nemsis));
-    }
+    writePcr((nemsis) => apply(nemsis));
   };
   // Plain words ("Unit number", "Crew member") unless the department renamed the field.
   const label = field.label && field.label !== field.nemsisLabel ? field.label : spec.title;
@@ -533,7 +528,7 @@ function ListedField({ field, ctx, at }) {
           selected={value ? [value] : []}
         />
       </Field>
-      {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={ctx} at={at} /> : null}
+      {value === OTHER_CHOICE ? <LeafEditor field={field} ctx={writePcr === setPcr ? ctx : { ...ctx, setPcr: writePcr }} at={at} /> : null}
     </>
   );
 }

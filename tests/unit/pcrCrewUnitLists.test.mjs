@@ -43,6 +43,7 @@ import {
   shiftSummary,
   unitCallSign,
   unitsFromApparatus,
+  unitFieldWriter,
 } from "../../src/lib/pcr/crewUnitLists.js";
 import { normalizePcrForm } from "../../src/lib/pcr/pcrForm.js";
 import { addGroupRow, fieldInput, getValue, newPcr, pcrXml, postCheck, setLeaf } from "../../src/lib/nemsis/pcrModel.js";
@@ -175,6 +176,17 @@ test("a unit without a capability leaves the charted one; Other clears only that
   assert.equal(matchedUnit(schema, pcr, [MEDIC1]), null);
   assert.equal(applyUnit(schema, pcr, null), pcr);
   assert.equal(applyCrewMember(schema, pcr, { name: "" }), pcr);
+});
+
+test("the report's unit follows a typed (unlisted) call sign or unit number, not only a pick", () => {
+  let report = { unit: "Medic 1", nemsis: applyUnit(schema, basePcr(), MEDIC1) };
+  const update = (fn) => { report = { ...report, ...fn(report) }; };
+  const write = unitFieldWriter(schema, update);
+  write((nemsis) => setLeaf(schema, nemsis, "eResponse.14", "Rescue 7"));
+  assert.equal(report.unit, "Rescue 7");
+  assert.equal(getValue(schema, report.nemsis, "eResponse.14"), "Rescue 7");
+  write((nemsis) => setLeaf(schema, nemsis, "eResponse.14", undefined));
+  assert.equal(report.unit, "1401", "falls back to the unit number");
 });
 
 test("today's shift fills a new report's unit, capability and crew; unlisted picks are dropped", () => {

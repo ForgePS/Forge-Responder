@@ -318,6 +318,23 @@ export function matchedUnit(schema, pcr, units) {
 }
 
 /** The listed call sign the report holds (eResponse.14), as the list spells it, or "". */
+/** The report's `unit` (shown in lists and remembered for next time) follows the call sign, else the unit number. */
+export function reportUnitFrom(schema, nemsis, fallback = "") {
+  const value = getValue(schema, nemsis || {}, UNIT_FIELDS.callSign) ?? getValue(schema, nemsis || {}, UNIT_FIELDS.number);
+  return String(value ?? fallback ?? "");
+}
+
+/**
+ * Report edits to a unit number or call sign, typed or picked: the NEMSIS change plus the report's `unit` following it.
+ * update: the editor's report updater (report => partial report).
+ */
+export function unitFieldWriter(schema, update) {
+  return (fn) => update((report) => {
+    const nemsis = fn(report.nemsis || {});
+    return { nemsis, unit: reportUnitFrom(schema, nemsis, report.unit) };
+  });
+}
+
 export function matchedCallSign(schema, pcr, units) {
   const sign = getValue(schema, pcr, UNIT_FIELDS.callSign);
   if (sign === undefined || sign === "") return "";
