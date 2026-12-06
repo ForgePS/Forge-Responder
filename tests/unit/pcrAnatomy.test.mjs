@@ -79,8 +79,8 @@ test("regions: unique ids, a shape for each, and every target is a real location
         assert.ok(inside, `${name} ${id} marker at ${x},${y}`);
         if (figure.art) assert.ok(onOutline(figure.art[view].rows, x, y), `${name} ${id} marker at ${x},${y} is on the drawing`);
       }
-      // Figures drawn from parts have landmark lines; the drawings have their own.
-      assert.ok(figure.art || figure.details[view].length);
+      // Every figure is a drawing.
+      assert.ok(figure.art[view].rows.length, `${name} ${view} drawing`);
     }
   }
   for (const region of ANATOMY_REGIONS) {
@@ -104,8 +104,8 @@ test("sides: the front shows the patient's right on the viewer's left; the back 
   assert.ok(!regionTargets(schema, "back-thoracic-l").some((t) => t.deprecated));
 });
 
-test("adults and the child are drawings, with each region's dot on the drawing and both sides measured", () => {
-  for (const name of ["male", "female", "child"]) {
+test("every figure is a drawing, with each region's dot on the drawing and both sides measured", () => {
+  for (const name of ["male", "female", "child", "infant"]) {
     const figure = ANATOMY_FIGURES[name];
     for (const view of ["front", "back"]) {
       const art = figure.art[view];
@@ -145,6 +145,29 @@ test("the child is one traced drawing for boys and girls: front and back from on
     for (const name of classes) assert.match(css, new RegExp(`\\.${name} \\{ fill: #[0-9a-f]{6}; \\}`), `${view}: ${name} colored`);
     assert.ok(!/ba-(hair|iris|lips|white)/.test(svg), `${view}: no hair or face drawn`);
   }
+});
+
+test("the infant is the traced picture: outlined, inside the box, its back mirrored with creases where the body folds", () => {
+  const infant = ANATOMY_FIGURES.infant;
+  const { front, back } = infant.art;
+  const width = (rows, y) => rows[y / 2].spans.reduce((t, [a, b]) => t + b - a, 0);
+  for (const y of [80, 160, 240, 300, 360]) assert.ok(Math.abs(width(front.rows, y) - width(back.rows, y)) <= 1.5, `width at ${y}`);
+  // Arms out: fitted to the box's width (smaller than the child), so no hand is cut off at the edges.
+  const xs = front.rows.flatMap((r) => r.spans.flat());
+  assert.ok(Math.min(...xs) > 0 && Math.max(...xs) < 200, "inside the box");
+  assert.ok(front.s < ANATOMY_FIGURES.child.art.front.s);
+  for (const view of ["front", "back"]) {
+    assert.deepEqual(infant.shapes[view].map(([id]) => id).sort(), ANATOMY_FIGURES.male.shapes[view].map(([id]) => id).sort());
+  }
+  const m = infant.markers.front;
+  assert.ok(m["front-head"][1] < m["front-face"][1] && m["front-hand-r"][1] > m["front-wrist-r"][1] && m["front-foot-r"][1] > m["front-knee-r"][1]);
+  // Same skin and outline as the other drawings; the back has creases, the front (as the picture) none.
+  const classes = (view) => {
+    const svg = fs.readFileSync(new URL(`../../src/assets/anatomy/body-infant-${view}.svg`, import.meta.url), "utf8");
+    return [...new Set([...svg.matchAll(/class="([^"]+)"/g)].map((x) => x[1]))];
+  };
+  assert.deepEqual(classes("front"), ["ba-line", "ba-skin"]);
+  assert.deepEqual(classes("back"), ["ba-line", "ba-skin", "ba-crease"]);
 });
 
 test("hands and feet open a close-up where each digit and surface is its own location", () => {

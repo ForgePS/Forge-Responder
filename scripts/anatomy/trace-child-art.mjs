@@ -1,14 +1,17 @@
-// Traces the child body drawing (a raster picture of a child, front view) into the vector views the body diagram uses
-// (src/components/pcr/BodyDiagram.jsx), in the same form as the adult drawings. The hair is left out, so the one
-// figure serves boys and girls alike:
+// Traces the child and infant body drawings (raster pictures, front view) into the vector views the body diagram uses
+// (src/components/pcr/BodyDiagram.jsx), in the same form as the adult drawings:
 //
-//   node scripts/anatomy/trace-child-art.mjs "<child front picture: png, webp or jpg>"
+//   node scripts/anatomy/trace-child-art.mjs child "<child front picture: png, webp or jpg>"
+//   node scripts/anatomy/trace-child-art.mjs infant "<infant front picture>"
 //   node scripts/anatomy/prepare-body-art.mjs src/assets/anatomy     (then measure the outlines)
 //
-// Writes src/assets/anatomy/body-child-front.svg and body-child-back.svg. The picture is decoded in headless Chrome
-// (CHROME_PATH, as the field e2e scripts), each color (outline, skin, hair, knee lines) becomes a mask, and each mask's
-// edges are followed, smoothed and written as curves; the hair is drawn as skin. The back is drawn from the front: the
-// same outline seen from behind (mirrored), and creases behind the knees in place of the knee lines.
+// Writes src/assets/anatomy/body-<child|infant>-front.svg and -back.svg. The picture is decoded in headless Chrome
+// (CHROME_PATH, as the field e2e scripts), each color becomes a mask, and each mask's edges are followed, smoothed and
+// written as curves. The child picture is outlined (outline, skin, hair, knee lines); its hair is drawn as skin, so
+// the one figure serves boys and girls alike. The infant picture is a flat silhouette: it is drawn larger for smooth
+// edges, in the same skin, with an outline added around it. Each back is drawn from its front: the same outline seen
+// from behind (mirrored), with creases where the back of the body folds (behind the knees; for the infant, also the
+// buttocks) in place of the front's knee lines.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,9 +19,32 @@ import { launchChrome, openPage } from "../field-e2e/cdp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ASSETS = path.join(ROOT, "src", "assets", "anatomy");
-const SOURCE = process.argv[2];
-if (!SOURCE) {
-  console.error("Usage: node scripts/anatomy/trace-child-art.mjs <child front picture>");
+const [FIGURE, SOURCE] = process.argv.slice(2);
+
+/**
+ * Each picture: `scale` it is drawn at before tracing; `outline` (silhouettes): the width of the outline to add,
+ * in the picture's pixels; `backCreases` (silhouettes): creases on the back, in the front picture's pixels (the back
+ * mirrors them) as [from, to, bow (negative: arched up), width]. An outlined picture's back creases come from its own
+ * knee lines.
+ */
+const FIGURES = {
+  child: { scale: 1 },
+  // 696 × 905: the infant (another figure's edge at the right of the picture is left out).
+  infant: {
+    scale: 2,
+    outline: 2.2,
+    backCreases: [
+      [[258, 731], [302, 731], -4, 2.6], // behind the knees
+      [[423, 731], [467, 731], -4, 2.6],
+      [[362.5, 588], [362.5, 619], 0, 2.4], // between the buttocks
+      [[327, 638], [283, 627], 4, 2.6], // under each buttock, across the top of the thigh
+      [[398, 638], [442, 627], 4, 2.6],
+    ],
+  },
+};
+const FIG = FIGURES[FIGURE];
+if (!FIG || !SOURCE) {
+  console.error("Usage: node scripts/anatomy/trace-child-art.mjs <child|infant> <their front picture>");
   process.exit(1);
 }
 
@@ -30,7 +56,7 @@ const PICTURE = { line: [25, 25, 25], skin: [242, 226, 212], hair: [133, 83, 51]
 // Pixels
 // ---------------------------------------------------------------------------------------------------------------
 
-async function decode(file) {
+async function decode(file, scale) {
   const mime = { ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" }[path.extname(file).toLowerCase()];
   const b64 = fs.readFileSync(file).toString("base64");
   const chrome = await launchChrome({ port: Number(process.env.CDP_PORT || 9432) });
@@ -38,8 +64,8 @@ async function decode(file) {
     const page = await openPage(chrome.port);
     const out = await page.eval(`(async () => {
       const im = new Image(); im.src = "data:${mime};base64,${b64}"; await im.decode();
-      const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
-      const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+      const c = document.createElement("canvas"); c.width = im.naturalWidth * ${scale}; c.height = im.naturalHeight * ${scale};
+      const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height);
       const d = g.getImageData(0, 0, c.width, c.height).data;
       let s = "";
       for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000));
@@ -274,19 +300,62 @@ function crease(mask, w, h, [x1, y1], [x2, y2], bow, width) {
   }
 }
 
-const picture = classify(await decode(SOURCE));
-const { w, h, cls } = picture;
-const body = clean(maskOf(w, h, (x, y, i) => cls[i] > 0), w, h, 400);
-const L = landmarks(body, w, h);
-// Inside the outline: skin, the hair included (with the knee lines over it).
-const inner = clean(maskOf(w, h, (x, y, i) => body[i] && cls[i] !== picture.line), w, h, 400);
-const knees = clean(maskOf(w, h, (x, y, i) => inner[i] && cls[i] === picture.crease && y > L.top + (L.bottom - L.top) * 0.6), w, h, 40);
+/** The mask grown by `r` pixels all round. */
+function grow(mask, w, h, r) {
+  const out = new Uint8Array(w * h);
+  const R = Math.ceil(r);
+  const disk = [];
+  for (let dy = -R; dy <= R; dy += 1) for (let dx = -R; dx <= R; dx += 1) if (dx * dx + dy * dy <= r * r) disk.push([dx, dy]);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      if (!mask[i]) continue;
+      // Only edge pixels can reach outside the mask.
+      if (x > 0 && x < w - 1 && y > 0 && y < h - 1 && mask[i - 1] && mask[i + 1] && mask[i - w] && mask[i + w]) { out[i] = 1; continue; }
+      for (const [dx, dy] of disk) {
+        const px = x + dx;
+        const py = y + dy;
+        if (px >= 0 && py >= 0 && px < w && py < h) out[py * w + px] = 1;
+      }
+    }
+  }
+  return out;
+}
 
-const pad = 4;
+/** The largest connected area of a mask. */
+function largest(mask, w, h) {
+  const out = new Uint8Array(w * h);
+  const biggest = components(mask, w, h).reduce((a, b) => (b.size > a.size ? b : a));
+  for (const i of biggest.pixels) out[i] = 1;
+  return out;
+}
+
+const picture = classify(await decode(SOURCE, FIG.scale));
+const { w, h, cls } = picture;
+const k = FIG.scale;
+let body;
+let inner;
+let knees;
+if (FIG.outline) {
+  // A silhouette: all of it is skin, with an outline added around it.
+  inner = clean(largest(maskOf(w, h, (x, y, i) => cls[i] > 0), w, h), w, h, 400 * k * k);
+  body = grow(inner, w, h, FIG.outline * k);
+  knees = new Uint8Array(w * h);
+} else {
+  body = clean(maskOf(w, h, (x, y, i) => cls[i] > 0), w, h, 400);
+  // Inside the outline: skin, the hair included (with the knee lines over it).
+  inner = clean(maskOf(w, h, (x, y, i) => body[i] && cls[i] !== picture.line), w, h, 400);
+}
+const L = landmarks(body, w, h);
+if (!FIG.outline) {
+  knees = clean(maskOf(w, h, (x, y, i) => inner[i] && cls[i] === picture.crease && y > L.top + (L.bottom - L.top) * 0.6), w, h, 40);
+}
+
+const pad = 4 * k;
 const viewBox = [L.left - pad, L.top - pad, L.right - L.left + 2 * pad, L.bottom - L.top + 2 * pad].join(" ");
 const opts = { radius: 2, tolerance: 0.45 };
 
-fs.writeFileSync(path.join(ASSETS, "body-child-front.svg"), svg("child-front", viewBox, [
+fs.writeFileSync(path.join(ASSETS, `body-${FIGURE}-front.svg`), svg(`${FIGURE}-front`, viewBox, [
   ["ba-line", trace(body, w, h, opts)],
   ["ba-skin", trace(inner, w, h, opts)],
   ["ba-crease", trace(knees, w, h, { ...opts, minArea: 10 })],
@@ -296,20 +365,25 @@ fs.writeFileSync(path.join(ASSETS, "body-child-front.svg"), svg("child-front", v
 const axis = L.middle;
 const backBody = mirror(body, w, h, axis);
 const backInner = mirror(inner, w, h, axis);
-// Creases behind the knees: a short, flat line across the middle of each leg at the knee lines' height.
-const backKnees = new Uint8Array(w * h);
-for (const c of components(knees, w, h)) {
-  const xs = c.pixels.map((i) => i % w);
-  const ys = c.pixels.map((i) => Math.floor(i / w));
-  const [x1, x2] = [Math.min(...xs), Math.max(...xs)];
-  const mx = 2 * axis - (x1 + x2) / 2;
-  const half = (x2 - x1) * 0.36;
-  const y = Math.round(ys.reduce((t, v) => t + v, 0) / ys.length) + 4;
-  crease(backKnees, w, h, [mx - half, y + 4], [mx + half, y + 4], -8, 6);
+const backCreases = new Uint8Array(w * h);
+if (FIG.backCreases) {
+  const flipX = ([x, y]) => [2 * axis - x * k, y * k];
+  for (const [from, to, bow, width] of FIG.backCreases) crease(backCreases, w, h, flipX(from), flipX(to), bow * k, width * k);
+} else {
+  // Creases behind the knees: a short, flat line across the middle of each leg at the knee lines' height.
+  for (const c of components(knees, w, h)) {
+    const xs = c.pixels.map((i) => i % w);
+    const ys = c.pixels.map((i) => Math.floor(i / w));
+    const [x1, x2] = [Math.min(...xs), Math.max(...xs)];
+    const mx = 2 * axis - (x1 + x2) / 2;
+    const half = (x2 - x1) * 0.36;
+    const y = Math.round(ys.reduce((t, v) => t + v, 0) / ys.length) + 4;
+    crease(backCreases, w, h, [mx - half, y + 4], [mx + half, y + 4], -8, 6);
+  }
 }
-fs.writeFileSync(path.join(ASSETS, "body-child-back.svg"), svg("child-back", viewBox, [
+fs.writeFileSync(path.join(ASSETS, `body-${FIGURE}-back.svg`), svg(`${FIGURE}-back`, viewBox, [
   ["ba-line", trace(backBody, w, h, opts)],
   ["ba-skin", trace(backInner, w, h, opts)],
-  ["ba-crease", trace(backKnees, w, h, { ...opts, minArea: 10 })],
+  ["ba-crease", trace(backCreases, w, h, { ...opts, minArea: 10 })],
 ]));
-console.log(`body-child-front.svg, body-child-back.svg written (viewBox ${viewBox}, middle ${axis})`);
+console.log(`body-${FIGURE}-front.svg, body-${FIGURE}-back.svg written (viewBox ${viewBox}, middle ${axis})`);

@@ -2,7 +2,7 @@
 //
 //   node scripts/anatomy/prepare-body-art.mjs "<folder with body-male-front.svg, body-male-back.svg, body-female-front.svg, body-female-back.svg>"
 //
-// A view missing from the folder is taken from src/assets/anatomy/ as it is (the child views are drawn there by
+// A view missing from the folder is taken from src/assets/anatomy/ as it is (the child and infant views are drawn there by
 // scripts/anatomy/trace-child-art.mjs), so `node scripts/anatomy/prepare-body-art.mjs src/assets/anatomy` measures
 // every view again.
 //
@@ -18,7 +18,10 @@ import { launchChrome, openPage } from "../field-e2e/cdp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SOURCE = process.argv[2];
-const VIEWS = [["male", "front"], ["male", "back"], ["female", "front"], ["female", "back"], ["child", "front"], ["child", "back"]];
+const VIEWS = [
+  ["male", "front"], ["male", "back"], ["female", "front"], ["female", "back"],
+  ["child", "front"], ["child", "back"], ["infant", "front"], ["infant", "back"],
+];
 const ASSETS = path.join(ROOT, "src", "assets", "anatomy");
 const OUT = path.join(ROOT, "src", "lib", "pcr", "pcrAnatomyArt.js");
 // The artwork's fills → class names.
@@ -26,8 +29,9 @@ const NAMES = {
   "#f3e3d3": "skin", "#191919": "line", "#827060": "hair", "#76878e": "iris", "#f0bbb0": "lips", "#fff": "white",
   "#c27a4b": "crease",
 };
-// The diagram's box, as pcrAnatomyShapes.js: the drawing is fitted to 416 units tall from y = 4, centred on x = 100.
-const BOX = { top: 4, height: 416, middle: 100 };
+// The diagram's box, as pcrAnatomyShapes.js: the drawing is fitted into 416 units tall from y = 4 and 196 wide, centred
+// on x = 100 (a drawing too wide for that, as the infant with its arms out, is made smaller and centred down the box).
+const BOX = { top: 4, height: 416, width: 196, middle: 100 };
 
 if (!SOURCE) {
   console.error("Usage: node scripts/anatomy/prepare-body-art.mjs <folder with the split body drawings>");
@@ -57,9 +61,9 @@ const MEASURE = `(svgText, box) => {
   host.innerHTML = svgText;
   const svg = host.querySelector("svg");
   const [vx, vy, vw, vh] = svg.getAttribute("viewBox").split(/[ ,]+/).map(Number);
-  const s = box.height / vh;
+  const s = Math.min(box.height / vh, box.width / vw);
   const tx = box.middle - (vx + vw / 2) * s;
-  const ty = box.top - vy * s;
+  const ty = box.top + (box.height - vh * s) / 2 - vy * s;
   const shapes = [...svg.querySelectorAll("path, circle, ellipse, polygon, rect")];
   const pt = svg.createSVGPoint();
   const on = (x, y) => { pt.x = (x - tx) / s; pt.y = (y - ty) / s; return shapes.some((el) => el.isPointInFill(pt)); };
