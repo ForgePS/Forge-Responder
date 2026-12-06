@@ -1,8 +1,10 @@
-/* Colors of the licensed body drawings (bodyArt.js), as in the artwork. */
+/* Colors of the body drawings (bodyArt.js), as in the artwork. */
 .pcr-body-art .ba-skin { fill: #f3e3d3; }
 .pcr-body-art .ba-line { fill: #191919; }
 .pcr-body-art .ba-hair { fill: #827060; }
 .pcr-body-art .ba-iris { fill: #76878e; }
 .pcr-body-art .ba-lips { fill: #f0bbb0; }
 .pcr-body-art .ba-white { fill: #fff; }
+.pcr-body-art .ba-hair-brown { fill: #84532f; }
+.pcr-body-art .ba-crease { fill: #c27a4b; }
 .pcr-body-art * { stroke: none; }

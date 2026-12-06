@@ -1,9 +1,10 @@
 /**
  * The drawings for the body diagram (pcrAnatomy.js), front and back, in a 200 × 424 box.
  *
- * Adults (male, female) are licensed drawings (src/assets/anatomy/, drawn by BodyDiagram.jsx) whose outline was measured
- * by scripts/anatomy/prepare-body-art.mjs (pcrAnatomyArt.js). The child and the infant are flat silhouettes drawn here
- * from body parts (head, neck, torso, arms, hands, legs, feet).
+ * Adults (male, female) and the child (a boy) are drawings (src/assets/anatomy/, drawn by BodyDiagram.jsx) whose outline
+ * was measured by scripts/anatomy/prepare-body-art.mjs (pcrAnatomyArt.js); the child's was traced from a picture by
+ * scripts/anatomy/trace-child-art.mjs. The infant is a flat silhouette drawn here from body parts (head, neck, torso,
+ * arms, hands, legs, feet).
  *
  * Each clickable region is a band (rect or polygon) cut out of one or more parts (an SVG clip), so regions follow the
  * body. For the drawings, the parts are zones taken from the outline (where each arm and hand meets the body) and the
@@ -35,33 +36,6 @@ const ellipseCmds = (cx, cy, rx, ry) => {
 // ---------------------------------------------------------------------------------------------------------------
 // Silhouettes. Arms, hands, legs and feet are drawn for the left of the picture.
 // ---------------------------------------------------------------------------------------------------------------
-
-/** A child (about 2 to 11 years): a bigger head, a shorter body and limbs. */
-const CHILD = {
-  side: 80,
-  head: [...ellipseCmds(100, 40, 25, 32), ...ellipseCmds(75.5, 44, 3, 6), ...ellipseCmds(124.5, 44, 3, 6)],
-  neck: [["M", 94, 66], ["C", 94, 74, 93, 79, 90, 86], ["L", 110, 86], ["C", 107, 79, 106, 74, 106, 66], ["Z"]],
-  torso: [
-    ["M", 90, 82], ["C", 80, 83, 71, 85, 67, 92], ["C", 63, 99, 66, 110, 70, 118], ["C", 71, 136, 72, 154, 72, 172],
-    ["C", 71, 190, 70, 208, 71, 222], ["C", 73, 236, 88, 244, 100, 246], ["C", 112, 244, 127, 236, 129, 222],
-    ["C", 130, 208, 129, 190, 128, 172], ["C", 128, 154, 129, 136, 130, 118], ["C", 134, 110, 137, 99, 133, 92],
-    ["C", 129, 85, 120, 83, 110, 82], ["Z"],
-  ],
-  arm: [["M", 68, 86], ["C", 60, 88, 56, 95, 56, 106], ["C", 55, 126, 54, 146, 54, 164], ["C", 53, 186, 52, 206, 52, 224],
-    ["L", 63, 225], ["C", 64, 206, 65, 186, 66, 168], ["C", 67, 150, 68, 134, 70, 120], ["Z"]],
-  hand: [["M", 52, 221], ["C", 49, 229, 48, 241, 50, 250], ["C", 51, 258, 60, 259, 62, 252], ["C", 64, 243, 64, 232, 63, 222], ["Z"],
-    ["M", 62, 228], ["C", 65, 231, 66, 237, 64, 241], ["C", 62, 244, 61, 240, 61, 235], ["Z"]],
-  leg: [["M", 71, 212], ["C", 69, 248, 72, 276, 75, 302], ["C", 73, 322, 75, 350, 78, 384], ["L", 90, 384],
-    ["C", 93, 350, 95, 323, 94, 302], ["C", 97, 276, 99, 250, 99, 232], ["Z"]],
-  foot: [["M", 78, 380], ["C", 75, 393, 69, 400, 70, 407], ["C", 72, 413, 88, 413, 91, 408], ["C", 93, 400, 92, 391, 90, 380], ["Z"]],
-  landmarks: {
-    headEnd: 22, faceEnd: 74, neckTop: 54, neckEnd: 88,
-    shoulderTop: 80, shoulderX: 75, shoulderMarker: [61, 100], armpit: 118,
-    elbow: 162, elbowEnd: 176, wrist: 214, wristEnd: 226, handTop: 222, handEnd: 262,
-    chestEnd: 160, thoracicEnd: 170, navel: 192, abdomenMid: 190, waist: 214, pelvisEnd: 246, hipX: [74, 82],
-    legTop: 208, legX: [62, 102], knee: 296, kneeEnd: 316, ankle: 372, ankleEnd: 384, footTop: 380, footX: [55, 110],
-  },
-};
 
 /** An infant (under 1 year): a large head, a round trunk, short limbs. */
 const INFANT = {
@@ -150,6 +124,27 @@ const FEMALE_ART = {
       elbow: 160, elbowEnd: 174, wrist: 206, wristEnd: 216, handTop: 214, handEnd: 252,
       chestEnd: 142, thoracicEnd: 168, navel: 176, abdomenMid: 174, waist: 196, pelvisEnd: 230, hipX: [72, 84],
       legTop: 208, legX: [56, 102], knee: 290, kneeEnd: 312, ankle: 366, ankleEnd: 380, footTop: 380, footX: [50, 110],
+    },
+  },
+};
+
+// The child (a boy of about 2 to 11): a bigger head, shoulders at 84, hands to 256 and the crotch at 234.
+const CHILD_ART = {
+  side: 78,
+  landmarks: {
+    front: {
+      headEnd: 30, faceEnd: 72, neckTop: 68, neckEnd: 86,
+      shoulderTop: 84, shoulderX: 66, armpit: 128,
+      elbow: 150, elbowEnd: 164, wrist: 204, wristEnd: 216, handTop: 216, handEnd: 256,
+      chestEnd: 150, thoracicEnd: 162, navel: 176, abdomenMid: 176, waist: 196, pelvisEnd: 232, hipX: [72, 84],
+      legTop: 206, legX: [56, 102], knee: 300, kneeEnd: 324, ankle: 378, ankleEnd: 394, footTop: 394, footX: [50, 110],
+    },
+    back: {
+      headEnd: 30, faceEnd: 70, neckTop: 66, neckEnd: 86,
+      shoulderTop: 84, shoulderX: 66, armpit: 130,
+      elbow: 150, elbowEnd: 164, wrist: 204, wristEnd: 216, handTop: 216, handEnd: 256,
+      chestEnd: 150, thoracicEnd: 162, navel: 176, abdomenMid: 176, waist: 196, pelvisEnd: 234, hipX: [72, 84],
+      legTop: 208, legX: [56, 102], knee: 300, kneeEnd: 324, ankle: 378, ankleEnd: 394, footTop: 394, footX: [50, 110],
     },
   },
 };
@@ -245,7 +240,7 @@ const both = (...paths) => paths.flatMap((cmds) => [toD(cmds), toD(flip(cmds))])
 const one = (...paths) => paths.map(toD);
 const dot = (x, y) => ellipseCmds(x, y, 1.3, 1.3);
 
-/** Landmark lines for the child and infant, placed from their landmarks. */
+/** Landmark lines for the infant, placed from its landmarks. */
 function youngDetails(L, armX, kneeX) {
   return {
     front: [
@@ -269,7 +264,7 @@ function youngDetails(L, armX, kneeX) {
   };
 }
 
-/** A drawn figure (child, infant): its parts are the same in both views. */
+/** A figure drawn from parts (infant): its parts are the same in both views. */
 function buildFigure(shapes, details) {
   const cmds = partsOf(shapes);
   const L = shapes.landmarks;
@@ -293,7 +288,7 @@ function buildFigure(shapes, details) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The licensed drawings: zones from their measured outline.
+// The drawings: zones from their measured outline.
 // ---------------------------------------------------------------------------------------------------------------
 
 /** The outline as rows: [{ y, spans: [[from, to]] }]. */
@@ -398,7 +393,7 @@ function artMarker(b, rows, partCorners) {
   return [n(near[0]), n(near[1])];
 }
 
-/** A figure on a licensed drawing (art: ANATOMY_ART[figure]). */
+/** A figure on a drawing (art: ANATOMY_ART[figure]). */
 function buildArtFigure(name, spec) {
   const views = ["front", "back"];
   const out = { parts: {}, shapes: {}, markers: {}, details: {}, art: {} };
@@ -422,7 +417,7 @@ function buildArtFigure(name, spec) {
 export const ANATOMY_FIGURES = Object.freeze({
   male: buildArtFigure("male", MALE_ART),
   female: buildArtFigure("female", FEMALE_ART),
-  child: buildFigure(CHILD, youngDetails(CHILD.landmarks, 54, 76)),
+  child: buildArtFigure("child", CHILD_ART),
   infant: buildFigure(INFANT, youngDetails(INFANT.landmarks, 47, 70)),
 });
 export const FIGURE_OPTIONS = Object.freeze([

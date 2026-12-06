@@ -1,5 +1,6 @@
 /**
- * The licensed body drawings (src/assets/anatomy/, prepared by scripts/anatomy/prepare-body-art.mjs) as markup to inline
+ * The body drawings (src/assets/anatomy/, prepared by scripts/anatomy/prepare-body-art.mjs: the adults are licensed
+ * artwork, the child was traced by scripts/anatomy/trace-child-art.mjs) as markup to inline
  * in the body diagram: `markup` draws a view (colors: bodyArt.css), `clip` is every shape of it without classes, for the
  * clip that keeps the clickable regions on the body.
  */
@@ -7,6 +8,8 @@ import maleFront from "../../assets/anatomy/body-male-front.svg?raw";
 import maleBack from "../../assets/anatomy/body-male-back.svg?raw";
 import femaleFront from "../../assets/anatomy/body-female-front.svg?raw";
 import femaleBack from "../../assets/anatomy/body-female-back.svg?raw";
+import childFront from "../../assets/anatomy/body-child-front.svg?raw";
+import childBack from "../../assets/anatomy/body-child-back.svg?raw";
 
 /** The drawing inside the file's <svg>, without its <defs> (its colors are in bodyArt.css). */
 const inner = (svg) => svg.slice(svg.indexOf("</defs>") + "</defs>".length, svg.lastIndexOf("</svg>")).trim();
@@ -20,4 +23,5 @@ const view = (svg) => Object.freeze({ markup: inner(svg), clip: shapes(svg) });
 export const BODY_ART = Object.freeze({
   male: Object.freeze({ front: view(maleFront), back: view(maleBack) }),
   female: Object.freeze({ front: view(femaleFront), back: view(femaleBack) }),
+  child: Object.freeze({ front: view(childFront), back: view(childBack) }),
 });

@@ -2,8 +2,8 @@
  * The body drawing for the Assessment step (front and back), shared by the RMS and FORGE FIELD. Each part of the body
  * is a button: click or tap it to chart a finding there. Charted parts are filled, the chosen one is outlined.
  * Colors come from CSS (pcr-body-*), so each app styles it with its own theme. Regions: src/lib/pcr/pcrAnatomy.js;
- * shapes: src/lib/pcr/pcrAnatomyShapes.js. Adults are licensed drawings (bodyArt.js) with the regions laid over them
- * and kept on the body; the child and infant are silhouettes of body parts.
+ * shapes: src/lib/pcr/pcrAnatomyShapes.js. Adults and the child are drawings (bodyArt.js) with the regions laid over
+ * them and kept on the body; the infant is a silhouette of body parts.
  */
 import { useId } from "react";
 import { anatomyRegion } from "../../lib/pcr/pcrAnatomy.js";
@@ -20,7 +20,7 @@ function BodyView({ figure, view, charted, selected, onPick, readOnly, idPrefix 
   const shapes = drawing.shapes[view];
   const parts = drawing.parts[view];
   const partPaths = Object.values(parts);
-  // A licensed drawing (adults): drawn as is, and every region is kept on its outline.
+  // A drawing (adults, child): drawn as is, and every region is kept on its outline.
   const art = drawing.art?.[view] && BODY_ART[figure]?.[view] ? { ...drawing.art[view], ...BODY_ART[figure][view] } : null;
   const artTransform = art ? `translate(${art.tx} ${art.ty}) scale(${art.s})` : undefined;
   // One clip per set of parts a region is cut from.

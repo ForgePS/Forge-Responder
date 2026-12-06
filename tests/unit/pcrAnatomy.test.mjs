@@ -1,5 +1,6 @@
 // Body diagram on the Assessment step of a patient care report (src/lib/pcr/pcrAnatomy.js, pcrAnatomyShapes.js).
 import test from "node:test";
+import fs from "node:fs";
 import assert from "node:assert/strict";
 import { loadNemsisSchema } from "./helpers/nemsisSchema.mjs";
 import { addGroupRow, getLeaf, getValue, groupRows, postCheck, setLeaf } from "../../src/lib/nemsis/pcrModel.js";
@@ -78,7 +79,7 @@ test("regions: unique ids, a shape for each, and every target is a real location
         assert.ok(inside, `${name} ${id} marker at ${x},${y}`);
         if (figure.art) assert.ok(onOutline(figure.art[view].rows, x, y), `${name} ${id} marker at ${x},${y} is on the drawing`);
       }
-      // Drawn figures have landmark lines; the licensed drawings have their own.
+      // Figures drawn from parts have landmark lines; the drawings have their own.
       assert.ok(figure.art || figure.details[view].length);
     }
   }
@@ -103,8 +104,8 @@ test("sides: the front shows the patient's right on the viewer's left; the back 
   assert.ok(!regionTargets(schema, "back-thoracic-l").some((t) => t.deprecated));
 });
 
-test("adults are the licensed drawings, with each region's dot on the drawing and both sides measured", () => {
-  for (const name of ["male", "female"]) {
+test("adults and the child are drawings, with each region's dot on the drawing and both sides measured", () => {
+  for (const name of ["male", "female", "child"]) {
     const figure = ANATOMY_FIGURES[name];
     for (const view of ["front", "back"]) {
       const art = figure.art[view];
@@ -117,6 +118,32 @@ test("adults are the licensed drawings, with each region's dot on the drawing an
       }
       assert.ok(m[`${view}-forearm-${leftSide}`][0] < 60, `${name} ${view} forearm on the arm`);
     }
+  }
+});
+
+test("the child is the traced boy: front and back from one outline, the back with hair over the head and no face", () => {
+  const child = ANATOMY_FIGURES.child;
+  const { front, back } = child.art;
+  // The back is the front seen from behind: the same outline, mirrored.
+  const width = (rows, y) => rows[y / 2].spans.reduce((t, [a, b]) => t + b - a, 0);
+  for (const y of [40, 120, 200, 300, 380]) assert.ok(Math.abs(width(front.rows, y) - width(back.rows, y)) <= 1.5, `width at ${y}`);
+  // The regions charted on it are the adults' (same NEMSIS locations), each dot where its part is.
+  for (const view of ["front", "back"]) {
+    assert.deepEqual(child.shapes[view].map(([id]) => id).sort(), ANATOMY_FIGURES.male.shapes[view].map(([id]) => id).sort());
+  }
+  const m = child.markers;
+  assert.ok(m.front["front-head"][1] < m.front["front-face"][1] && m.front["front-face"][1] < m.front["front-neck"][1] + 10);
+  assert.ok(m.front["front-knee-r"][1] > 300 && m.front["front-knee-r"][1] < 324, "knee dot on the knee lines");
+  assert.ok(m.front["front-foot-r"][1] > m.front["front-ankle-r"][1] && m.front["front-hand-r"][1] > m.front["front-wrist-r"][1]);
+  assert.ok(!m.back["back-face"], "no face on the back");
+  // The drawings: outline, skin, hair and knee lines, in colors bodyArt.css draws.
+  const css = fs.readFileSync(new URL("../../src/components/pcr/bodyArt.css", import.meta.url), "utf8");
+  for (const view of ["front", "back"]) {
+    const svg = fs.readFileSync(new URL(`../../src/assets/anatomy/body-child-${view}.svg`, import.meta.url), "utf8");
+    const classes = [...new Set([...svg.matchAll(/class="([^"]+)"/g)].map((x) => x[1]))];
+    assert.deepEqual(classes, ["ba-line", "ba-skin", "ba-hair-brown", "ba-crease"], view);
+    for (const name of classes) assert.match(css, new RegExp(`\\.${name} \\{ fill: #[0-9a-f]{6}; \\}`), `${view}: ${name} colored`);
+    assert.ok(!/ba-(iris|lips|white)/.test(svg), `${view}: no face drawn`);
   }
 });
 
@@ -171,6 +198,7 @@ test("the figure starts from the patient's charted age and sex", () => {
   assert.equal(defaultFigure(schema, aged("11", "2516007")), "infant"); // 11 months
   assert.equal(defaultFigure(schema, aged("18", "2516007", "9919001")), "child"); // 18 months
   assert.equal(defaultFigure(schema, aged("11", "2516009")), "child");
+  assert.equal(defaultFigure(schema, aged("6", "2516009", "9919003")), "child"); // a 6-year-old boy
   assert.equal(defaultFigure(schema, aged("12", "2516009", "9919001")), "female");
   assert.equal(defaultFigure(schema, aged("40", "2516009")), "male");
   assert.equal(defaultFigure(schema, setLeaf(schema, {}, "ePatient.15", "4")), "male"); // no units: not guessed
