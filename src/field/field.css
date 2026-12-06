@@ -2630,17 +2630,29 @@ a.fa-tile:visited {
 
 /* ------------------------------ patient care report ------------------------------ */
 
+/* Every section visible at once: a wrapping grid, never a sideways-scrolling row. */
 .fa-pcr-sections {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px;
-  overflow-x: auto;
-  padding: 2px 2px 8px;
-  scrollbar-width: thin;
+  padding: 2px 0 8px;
 }
 
 .fa-pcr-sections .fa-chip {
-  flex: 0 0 auto;
-  white-space: nowrap;
+  justify-content: space-between;
+  min-width: 0;
+  border-radius: var(--fa-radius);
+  text-align: left;
+}
+
+.fa-pcr-sections .fa-chip.is-active {
+  background: var(--fa-info);
+  color: var(--fa-surface);
+}
+
+.fa-pcr-sections .fa-chip.is-active .fa-pcr-badge:not(.is-error) {
+  background: var(--fa-surface);
+  color: var(--fa-info);
 }
 
 .fa-chip.has-error {
