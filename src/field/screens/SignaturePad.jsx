@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Eraser, PenLine, RotateCcw, Smartphone, Trash2, X } from "lucide-react";
 import { clearSignature, getValue, setSignature, signatureImage } from "../../lib/nemsis/pcrModel.js";
 import { signatureCaption } from "../../lib/pcr/signatureInk.js";
+import { trapFocus } from "../../lib/dialogFocus.js";
 import { useSignatureCanvas } from "../../components/pcr/useSignatureCanvas.js";
 import { Confirm, cx } from "../ui.jsx";
 
@@ -79,8 +80,6 @@ export function SignatureTile({ image, caption, label, readOnly, onSign }) {
   );
 }
 
-const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])";
-
 /**
  * title: what is being signed ("Patient signature"); signer: the printed name, if known; detail: what they sign for;
  * nameFields: { firstName, lastName, label } to type the signer's printed name here (staff, crew, witness,
@@ -110,36 +109,15 @@ export function SigningSheet({ title = "Signature", signer = "", detail = "", na
     if (discarding) keepRef.current?.focus();
   }, [discarding]);
 
-  // While signing: no page scrolling behind the sheet, Escape cancels, Tab stays in the sheet, and focus goes back
-  // to where it was afterwards.
+  // While signing the sheet is a modal: no page scrolling behind it, the page behind can't be focused or clicked,
+  // Tab stays in the sheet, Escape asks to cancel, and focus goes back to where it was afterwards.
   useEffect(() => {
-    const before = document.activeElement;
+    if (!sheetRef.current) return undefined;
     document.body.classList.add("fa-noscroll");
-    sheetRef.current?.focus();
-    const onKey = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        requestCancelRef.current();
-        return;
-      }
-      if (event.key !== "Tab" || !sheetRef.current) return;
-      const items = [...sheetRef.current.querySelectorAll(FOCUSABLE)];
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === sheetRef.current)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
+    const release = trapFocus(sheetRef.current, { onEscape: () => requestCancelRef.current() });
     return () => {
-      document.removeEventListener("keydown", onKey);
+      release();
       document.body.classList.remove("fa-noscroll");
-      before?.focus?.();
     };
   }, []);
 

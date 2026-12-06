@@ -12,6 +12,7 @@ import { AlertTriangle, CheckCircle2, Eraser, Maximize2, Minimize2, PenLine, Rot
 import { Field, Picker, TextArea, TextInput } from "../neris/NerisControls.jsx";
 import { getValue, signatureImage } from "../../lib/nemsis/pcrModel.js";
 import { signatureCaption } from "../../lib/pcr/signatureInk.js";
+import { trapFocus } from "../../lib/dialogFocus.js";
 import {
   PAPER_COPY,
   PATIENT_SIGNERS,
@@ -241,23 +242,16 @@ function DrawBox({ label, signer, onSave, onCancel }) {
   const [expanded, setExpanded] = useState(false);
   const panelRef = useRef(null);
 
+  // Full screen is a modal: the page behind can't be scrolled, focused or clicked, Tab stays in the panel, Escape
+  // leaves full screen, and focus goes back to where it was.
   useEffect(() => {
-    if (!expanded) return undefined;
-    const before = document.activeElement;
+    if (!expanded || !panelRef.current) return undefined;
     const { overflow } = document.body.style;
     document.body.style.overflow = "hidden";
-    panelRef.current?.focus();
-    const onKey = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setExpanded(false);
-      }
-    };
-    document.addEventListener("keydown", onKey);
+    const release = trapFocus(panelRef.current, { onEscape: () => setExpanded(false) });
     return () => {
-      document.removeEventListener("keydown", onKey);
+      release();
       document.body.style.overflow = overflow;
-      before?.focus?.();
     };
   }, [expanded]);
 
