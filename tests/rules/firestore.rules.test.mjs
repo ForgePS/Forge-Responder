@@ -180,6 +180,26 @@ describe("members keep normal access", () => {
   });
 });
 
+describe("patient care report form settings (settings/emsForm)", () => {
+  const path = `departments/${A}/settings/emsForm`;
+  const form = (commonProcedures) => ({ sections: {}, fields: {}, aiNarrative: false, requiredSignatures: [], requireRefusalChecklist: false, commonProcedures, updatedAt: "now", updatedBy: "Chief" });
+
+  it("admins save the common procedures list; members read it but can't change it", async () => {
+    await assertSucceeds(setDoc(doc(adminA().firestore(), path), form([{ code: "392230005", label: "IV access" }, { code: "57485005" }])));
+    await assertSucceeds(setDoc(doc(adminA().firestore(), path), form([{ code: "268400002" }])));
+    const read = await assertSucceeds(getDoc(doc(memberA().firestore(), path)));
+    assert.deepEqual(read.data().commonProcedures, [{ code: "268400002" }]);
+    await assertFails(setDoc(doc(memberA().firestore(), path), form([{ code: "89666000" }])));
+    await assertFails(updateDoc(doc(memberA().firestore(), path), { commonProcedures: [] }));
+  });
+
+  it("other departments can't read or write it", async () => {
+    await assertSucceeds(setDoc(doc(adminA().firestore(), path), form([{ code: "392230005" }])));
+    await assertFails(getDoc(doc(memberB().firestore(), path)));
+    await assertFails(setDoc(doc(memberB().firestore(), path), form([])));
+  });
+});
+
 describe("per-item lists", () => {
   const header = `departments/${A}/lists/hlfd-rms-training`;
   beforeEach(async () => {

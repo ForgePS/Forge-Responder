@@ -10,6 +10,7 @@
  *     aiNarrative: boolean,
  *     requiredSignatures: string[],      // signature roles (pcrSignatures.js) that block posting when the report needs them
  *     requireRefusalChecklist: boolean,  // a refusal can't post until its capacity checklist and risks are done
+ *     commonProcedures: [{ code, label? }], // the Procedures step's drop-down (commonProcedures.js); never saved = starter list
  *   }
  *
  *   - label / help: the department's wording (the NEMSIS name stays visible next to it)
@@ -26,6 +27,7 @@ import { PCR_SECTIONS, fieldPath, getLeaf, sectionLayout, setLeaf } from "../nem
 import { isEmptyLeaf } from "../nemsis/schema.js";
 import { SIGNATURE_ROLE_IDS, requiredSignatureIssues } from "./pcrSignatures.js";
 import { REFUSAL_CARD_PATH, REFUSAL_REASON_EL, isRefusal, refusalChecklist } from "./pcrRefusal.js";
+import { normalizeCommonProcedures } from "./commonProcedures.js";
 
 export const EMS_FORM_DOC = "emsForm";
 
@@ -66,7 +68,14 @@ export function normalizePcrForm(raw) {
     if (Object.keys(out).length) fields[el] = out;
   }
   const requiredSignatures = SIGNATURE_ROLE_IDS.filter((id) => Array.isArray(data.requiredSignatures) && data.requiredSignatures.includes(id));
-  return { sections, fields, aiNarrative: data.aiNarrative === true, requiredSignatures, requireRefusalChecklist: data.requireRefusalChecklist === true };
+  return {
+    sections,
+    fields,
+    aiNarrative: data.aiNarrative === true,
+    requiredSignatures,
+    requireRefusalChecklist: data.requireRefusalChecklist === true,
+    commonProcedures: normalizeCommonProcedures(data.commonProcedures),
+  };
 }
 
 const indexCache = new WeakMap();

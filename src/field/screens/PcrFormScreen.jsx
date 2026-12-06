@@ -43,6 +43,8 @@ import { Banner, Field, PickerButton, PickerSheet, Screen, Section, TextArea, Te
 import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
+import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP, procedureLabel } from "../../lib/nemsis/procedureList.js";
+import { addCommonProcedure, commonProcedureOptions, procedureCodeHint } from "../../lib/pcr/commonProcedures.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrRefusalCard from "./PcrRefusalCard.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
@@ -176,7 +178,7 @@ function PcrEditor({ schema, params, dispatch = null }) {
   const readOnly = !caps.pcr || existingStatus === "syncing" || (posted && existingStatus === "synced");
   const setPcr = (fn) => update((current) => ({ nemsis: fn(current.nemsis || {}) }));
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
-  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp };
+  const ctx = { schema, pcr, setPcr, issues: check.issues, readOnly, update, workersComp: data.workersComp, commonProcedures: pcrForm.commonProcedures };
   const setSignatureNotes = (fn) => update((current) => ({ signatureNotes: fn(current.signatureNotes || {}) }));
   const setWorkersComp = (fn) => update((current) => ({ workersComp: fn(current.workersComp || {}) }));
   const setRefusal = (fn) => update((current) => ({ refusal: fn(current.refusal || {}) }));
@@ -433,12 +435,42 @@ function RepeatGroup({ item, ctx, at, showAll }) {
       {!readOnly ? (
         <div className="fa-inline-actions">
           <button type="button" className="fa-btn fa-btn-secondary" onClick={add}><Plus size={20} /> Add {label.toLowerCase()}</button>
+          {item.name === PROCEDURE_GROUP && topLevel ? <CommonProcedureButton ctx={ctx} /> : null}
           {copyLast ? <button type="button" className="fa-btn fa-btn-ghost" onClick={copyLast}><CopyPlus size={20} /> Copy last set</button> : null}
         </div>
       ) : null}
     </div>
   );
 }
+
+/** The department's common procedures (RMS Form settings): picking one adds a procedure row timed now. */
+function CommonProcedureButton({ ctx }) {
+  const { schema, setPcr, commonProcedures } = ctx;
+  const [open, setOpen] = useState(false);
+  const options = useMemo(() => commonProcedureOptions(commonProcedures).map((o) => ({
+    value: o.code,
+    label: o.label,
+    detail: o.label !== o.nemsisLabel ? o.nemsisLabel : "",
+    keywords: `${o.nemsisLabel} ${o.code}`,
+  })), [commonProcedures]);
+  if (!options.length) return null;
+  return (
+    <>
+      <button type="button" className="fa-btn fa-btn-secondary" onClick={() => setOpen(true)}><Plus size={20} /> Common procedure</button>
+      <PickerSheet
+        open={open}
+        title="Common procedures"
+        options={options}
+        searchPlaceholder="Search common procedures"
+        onPick={(code) => { setPcr((current) => addCommonProcedure(schema, current, code).pcr); setOpen(false); }}
+        onClose={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+/** Every procedure on the NEMSIS list, for the procedure field's chooser. */
+const PROCEDURE_OPTIONS = NEMSIS_PROCEDURES.map((p) => ({ value: p.code, label: p.label, detail: `${p.category} · ${p.code}`, keywords: p.code }));
 
 function LeafEditor({ field, ctx, at }) {
   const { schema, pcr, setPcr, issues, readOnly } = ctx;
@@ -471,7 +503,10 @@ function LeafEditor({ field, ctx, at }) {
     else if (kind === "NV") write({ NV: code });
     else write(composeLeaf(raw, { PN: code, NV: undefined }));
   };
-  const hint = field.help || (field.definition && field.definition.length < 160 ? field.definition : "");
+  // The chooser shows the NEMSIS name; the hint gives the code (and the department's own name for it).
+  const codeName = field.el === PROCEDURE_EL && single.value !== undefined && single.value !== ""
+    ? `SNOMED ${single.value} · ${procedureCodeHint(single.value, ctx.commonProcedures)}` : "";
+  const hint = codeName || field.help || (field.definition && field.definition.length < 160 ? field.definition : "");
   const disabled = readOnly || Boolean(notValue);
 
   let input;
@@ -521,6 +556,23 @@ function LeafEditor({ field, ctx, at }) {
     case "number":
       input = field.el === WEIGHT_EL
         ? <WeightInputs disabled={disabled} value={single.value} onChange={setValue} />
+        : field.el === PROCEDURE_EL ? (
+          // Search the NEMSIS procedure list by name, or type a SNOMED code.
+          <>
+            <PickerButton value={single.value !== undefined ? procedureLabel(single.value) : ""} placeholder="Tap to choose a procedure" onClick={() => !disabled && setSheet(true)} error={error} />
+            <PickerSheet
+              open={sheet}
+              title={field.label}
+              options={PROCEDURE_OPTIONS}
+              searchPlaceholder="Search procedures or type a SNOMED code"
+              allowCustom
+              customLabel="Use code"
+              onPick={(value) => { setValue(String(value).trim()); setSheet(false); }}
+              onClose={() => setSheet(false)}
+              selected={single.value !== undefined ? [String(single.value)] : []}
+            />
+          </>
+        )
         : <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
       break;
     case "textarea":

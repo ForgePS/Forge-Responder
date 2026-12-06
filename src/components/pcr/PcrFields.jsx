@@ -36,13 +36,15 @@ import { SignatureBox } from "./PcrSignatureCards.jsx";
 import { useWeightPair } from "./useWeightPair.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
+import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
+import { addCommonProcedure, commonProcedureOptions, procedureCodeHint } from "../../lib/pcr/commonProcedures.js";
 
 /** New rows of these groups start with the time filled in. */
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
 
 /**
  * One charting section as a card: essential fields first, the rest behind "More fields".
- * ctx: { schema, pcr, setPcr, issues, readOnly }
+ * ctx: { schema, pcr, setPcr, issues, readOnly, commonProcedures? }
  */
 export function PcrSectionCard({ section, layout, ctx, icon: Icon, blocking = 0 }) {
   const [showAll, setShowAll] = useState(false);
@@ -144,6 +146,7 @@ function RepeatGroup({ item, ctx, at, showAll }) {
       {!readOnly ? (
         <div className="nr-actions">
           <button type="button" className="nr-btn nr-btn-soft pcr-add-row" onClick={add}><Plus size={15} /> Add {label.toLowerCase()}</button>
+          {item.name === PROCEDURE_GROUP && !Object.keys(at || {}).length ? <CommonProcedurePicker ctx={ctx} /> : null}
           {copyLast ? (
             <button type="button" className="nr-btn nr-btn-ghost pcr-add-row" onClick={copyLast} title="Add a set with the latest set's values, timed now. Update anything that changed.">
               <CopyPlus size={15} /> Copy last set
@@ -152,6 +155,27 @@ function RepeatGroup({ item, ctx, at, showAll }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The department's common procedures (Form settings): picking one adds a procedure row timed now. */
+function CommonProcedurePicker({ ctx }) {
+  const { schema, setPcr, commonProcedures } = ctx;
+  const options = useMemo(() => commonProcedureOptions(commonProcedures), [commonProcedures]);
+  if (!options.length) return null;
+  return (
+    <select
+      className="nr-input pcr-common-procedure"
+      aria-label="Add a common procedure"
+      value=""
+      onChange={(event) => {
+        const code = event.target.value;
+        if (code) setPcr((current) => addCommonProcedure(schema, current, code).pcr);
+      }}
+    >
+      <option value="">Add a common procedure…</option>
+      {options.map((o) => <option key={o.code} value={o.code} title={o.nemsisLabel}>{o.label}</option>)}
+    </select>
   );
 }
 
@@ -237,7 +261,15 @@ export function LeafEditor({ field, ctx, at }) {
     case "number":
       input = field.el === WEIGHT_EL
         ? <WeightInputs disabled={disabled} value={single.value} onChange={setValue} />
-        : <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
+        : field.el === PROCEDURE_EL
+          ? (
+            // The SNOMED code, with the NEMSIS procedure list to search by name.
+            <>
+              <TextInput inputMode="numeric" disabled={disabled} value={single.value ?? ""} list={listId} placeholder="Search procedures or type a SNOMED code" onChange={(value) => setValue(value.trim())} />
+              <datalist id={listId}>{NEMSIS_PROCEDURES.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}</datalist>
+            </>
+          )
+          : <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
       break;
     case "textarea":
       input = <TextArea disabled={disabled} value={single.value ?? ""} onChange={setValue} rows={field.el === "eNarrative.01" ? 12 : 3} />;
@@ -270,7 +302,8 @@ export function LeafEditor({ field, ctx, at }) {
   const notOptions = [...nvChoices.map((o) => ({ ...o, kind: "NV" })), ...pnChoices.map((o) => ({ ...o, kind: "PN" }))];
   const attrDefs = (field.attrs || []).filter((a) => a.codes?.length && !field.repeating);
   const nemsisRequired = field.usage === "Mandatory" || field.usage === "Required";
-  const help = error || field.help || (field.definition && field.definition.length < 170 ? field.definition : "");
+  const codeName = field.el === PROCEDURE_EL ? procedureCodeHint(single.value, ctx.commonProcedures) : "";
+  const help = error || codeName || field.help || (field.definition && field.definition.length < 170 ? field.definition : "");
   const wide = field.kind === "textarea" || field.kind === "multiselect";
   return (
     <Field

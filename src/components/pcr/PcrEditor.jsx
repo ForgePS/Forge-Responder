@@ -267,7 +267,7 @@ export default function PcrEditor({
   };
 
   // update and workersComp: the workers' comp row lives in NEMSIS but is tracked in report.workersComp (pcrWorkersComp.js).
-  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp };
+  const ctx = { schema, pcr: report.nemsis || {}, setPcr, issues: check.issues, readOnly, update, workersComp: report.workersComp, commonProcedures: form.commonProcedures };
   const step = STEPS.find((s) => s.id === stepId) || STEPS[0];
   const stepIndex = STEPS.indexOf(step);
   const stepSections = step.sections.filter((id) => shownIds.has(id)).map((id) => sections.find((s) => s.id === id));
