@@ -91,27 +91,61 @@ export function addCommonProcedure(schema, pcr, code, { now = nemsisDateTime() }
   return addGroupRow(schema, pcr, PROCEDURE_GROUP, { ...(now ? { [PROCEDURE_TIME_EL]: now } : {}), [PROCEDURE_EL]: c });
 }
 
+const nameKey = (text) => String(text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
 /**
- * The name crews see for a procedure code: the department's own name, else the NEMSIS name. Never the code itself;
+ * Every procedure name crews can pick, one per code and every name unique: [{ code, label }], the department's
+ * procedures first, then the rest of the NEMSIS list. A department name that another code also uses (another
+ * department name, or a NEMSIS name) gets its NEMSIS name added, "Name (NEMSIS name)", so each name maps back to
+ * exactly one code. A NEMSIS name a department procedure already uses is left out.
+ */
+export function procedureNameOptions(list) {
+  const own = commonProcedureOptions(list);
+  const codesByName = new Map();
+  const note = (label, code) => {
+    const k = nameKey(label);
+    if (!codesByName.has(k)) codesByName.set(k, new Set());
+    codesByName.get(k).add(code);
+  };
+  for (const o of own) note(o.label, o.code);
+  for (const p of NEMSIS_PROCEDURES) note(p.label, p.code);
+  const out = [];
+  const used = new Set();
+  const seenCodes = new Set();
+  const push = (code, label) => {
+    const k = nameKey(label);
+    if (seenCodes.has(code) || used.has(k)) return;
+    seenCodes.add(code);
+    used.add(k);
+    out.push({ code, label });
+  };
+  for (const o of own) {
+    const shared = codesByName.get(nameKey(o.label)).size > 1;
+    push(o.code, shared && o.label !== o.nemsisLabel ? `${o.label} (${o.nemsisLabel})` : o.label);
+  }
+  for (const p of NEMSIS_PROCEDURES) push(p.code, p.label);
+  return out;
+}
+
+/**
+ * The name crews see for a procedure code (its entry in procedureNameOptions). Never the code itself;
  * "" for no code or a code that isn't on either list.
  */
 export function procedureDisplayName(code, list) {
   const c = String(code ?? "").trim();
   if (!c) return "";
-  return (list || []).find((p) => p.code === c)?.label || nemsisProcedure(c)?.label || "";
+  return procedureNameOptions(list).find((p) => p.code === c)?.label || nemsisProcedure(c)?.label || "";
 }
 
 /**
- * The code for a procedure name the crew typed or picked: the department's own name first, then the NEMSIS name
- * (case and extra spaces ignored). A typed SNOMED id is still accepted. "" when nothing matches.
+ * The code for a procedure name the crew typed or picked, matched against procedureNameOptions (case and extra
+ * spaces ignored), so each name gives one code. A typed SNOMED id is still accepted. "" when nothing matches.
  */
 export function procedureCodeForName(text, list) {
-  const t = String(text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  const t = nameKey(text);
   if (!t) return "";
-  const own = (list || []).find((p) => p.label && p.label.trim().replace(/\s+/g, " ").toLowerCase() === t);
-  if (own) return own.code;
-  const listed = NEMSIS_PROCEDURES.find((p) => p.label.toLowerCase() === t);
-  if (listed) return listed.code;
+  const hit = procedureNameOptions(list).find((p) => nameKey(p.label) === t);
+  if (hit) return hit.code;
   return SNOMED.test(t) ? t : "";
 }
 

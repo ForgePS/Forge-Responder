@@ -37,7 +37,7 @@ import { useWeightPair } from "./useWeightPair.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
-import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName } from "../../lib/pcr/commonProcedures.js";
+import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName, procedureNameOptions } from "../../lib/pcr/commonProcedures.js";
 
 /** New rows of these groups start with the time filled in. */
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
@@ -188,17 +188,7 @@ function ProcedureNameInput({ listId, disabled, code, commonProcedures, onChange
   const stored = String(code ?? "");
   const storedName = procedureDisplayName(stored, commonProcedures) || (stored ? "Procedure not on the NEMSIS list" : "");
   const [draft, setDraft] = useState(null);
-  const names = useMemo(() => {
-    const seen = new Set();
-    const out = [];
-    for (const o of commonProcedureOptions(commonProcedures)) {
-      if (!seen.has(o.label)) { seen.add(o.label); out.push({ key: `own:${o.code}`, label: o.label }); }
-    }
-    for (const p of NEMSIS_PROCEDURES) {
-      if (!seen.has(p.label)) { seen.add(p.label); out.push({ key: p.code, label: p.label }); }
-    }
-    return out;
-  }, [commonProcedures]);
+  const names = useMemo(() => procedureNameOptions(commonProcedures), [commonProcedures]);
   return (
     <>
       <TextInput
@@ -214,7 +204,7 @@ function ProcedureNameInput({ listId, disabled, code, commonProcedures, onChange
         }}
         onBlur={() => setDraft(null)}
       />
-      <datalist id={listId}>{names.map((n) => <option key={n.key} value={n.label} />)}</datalist>
+      <datalist id={listId}>{names.map((n) => <option key={n.code} value={n.label} />)}</datalist>
     </>
   );
 }

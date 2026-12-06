@@ -167,3 +167,26 @@ test("the procedure fields don't show SNOMED codes to crews", () => {
   }
   assert.doesNotMatch(field, /detail: `\$\{p\.category\} · \$\{p\.code\}`/);
 });
+
+test("a name two procedures share still gives one code for each", async () => {
+  const { procedureNameOptions, procedureDisplayName, procedureCodeForName } = await import("../../src/lib/pcr/commonProcedures.js");
+  // Two department procedures with the same name, and a department name that is another code's NEMSIS name.
+  const list = [
+    { code: "20655006", label: "Bleeding" },
+    { code: "447686008", label: "Bleeding" },
+    { code: "26906007", label: "Application of tourniquet" },
+  ];
+  const names = procedureNameOptions(list);
+  const labels = names.map((n) => n.label.toLowerCase());
+  assert.equal(new Set(labels).size, labels.length, "every name is unique");
+  assert.equal(new Set(names.map((n) => n.code)).size, names.length, "every code appears once");
+  for (const code of ["20655006", "447686008", "26906007"]) {
+    const name = procedureDisplayName(code, list);
+    assert.ok(name);
+    assert.equal(procedureCodeForName(name, list), code, `${name} maps back to ${code}`);
+  }
+  assert.equal(procedureDisplayName("20655006", list), "Bleeding (Application of tourniquet)");
+  assert.equal(procedureCodeForName("Bleeding", list), "");
+  // A unique department name stays as the department wrote it.
+  assert.equal(procedureDisplayName("20655006", [{ code: "20655006", label: "TQ" }]), "TQ");
+});
