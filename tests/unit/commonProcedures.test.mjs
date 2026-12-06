@@ -141,3 +141,29 @@ test("a report with every starter procedure added still passes NEMSIS checks and
   const result = await runNemsisSchematron(xml);
   assert.equal(result.errorCount, 0);
 });
+
+test("crews see procedure names, never SNOMED codes", async () => {
+  const { procedureDisplayName, procedureCodeForName, procedureCodeHint } = await import("../../src/lib/pcr/commonProcedures.js");
+  const own = [{ code: "20655006", label: "TQ" }];
+  assert.equal(procedureDisplayName("20655006", own), "TQ");
+  assert.equal(procedureDisplayName("20655006", []), "Application of tourniquet");
+  assert.equal(procedureDisplayName("999999999", []), "");
+  assert.equal(procedureDisplayName("", []), "");
+  assert.doesNotMatch(procedureCodeHint("20655006", own), /\d{6,}/);
+  // A typed or picked name goes back to its code.
+  assert.equal(procedureCodeForName("tq", own), "20655006");
+  assert.equal(procedureCodeForName("  application  of TOURNIQUET ", []), "20655006");
+  assert.equal(procedureCodeForName("20655006", []), "20655006");
+  assert.equal(procedureCodeForName("appl", []), "");
+  assert.equal(procedureCodeForName("", own), "");
+});
+
+test("the procedure fields don't show SNOMED codes to crews", () => {
+  const rms = fs.readFileSync(path.join(ROOT, "src/components/pcr/PcrFields.jsx"), "utf8");
+  const field = fs.readFileSync(path.join(ROOT, "src/field/screens/PcrFormScreen.jsx"), "utf8");
+  for (const src of [rms, field]) {
+    assert.doesNotMatch(src, /type a SNOMED code/);
+    assert.doesNotMatch(src, /`SNOMED \$\{/);
+  }
+  assert.doesNotMatch(field, /detail: `\$\{p\.category\} · \$\{p\.code\}`/);
+});

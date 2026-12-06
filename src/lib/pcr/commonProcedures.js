@@ -8,7 +8,7 @@
  * A department that has never saved a list gets STARTER_PROCEDURES. A saved empty list means none (no drop-down).
  */
 import { addGroupRow, getValue, groupRows, nemsisDateTime, setLeaf } from "../nemsis/pcrModel.js";
-import { PROCEDURE_EL, PROCEDURE_GROUP, nemsisProcedure, procedureLabel } from "../nemsis/procedureList.js";
+import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP, nemsisProcedure, procedureLabel } from "../nemsis/procedureList.js";
 
 export const PROCEDURE_TIME_EL = "eProcedures.01";
 export const MAX_COMMON_PROCEDURES = 50;
@@ -91,7 +91,31 @@ export function addCommonProcedure(schema, pcr, code, { now = nemsisDateTime() }
   return addGroupRow(schema, pcr, PROCEDURE_GROUP, { ...(now ? { [PROCEDURE_TIME_EL]: now } : {}), [PROCEDURE_EL]: c });
 }
 
-/** The name to show under an eProcedures.03 code field ("" when there is no code). */
+/**
+ * The name crews see for a procedure code: the department's own name, else the NEMSIS name. Never the code itself;
+ * "" for no code or a code that isn't on either list.
+ */
+export function procedureDisplayName(code, list) {
+  const c = String(code ?? "").trim();
+  if (!c) return "";
+  return (list || []).find((p) => p.code === c)?.label || nemsisProcedure(c)?.label || "";
+}
+
+/**
+ * The code for a procedure name the crew typed or picked: the department's own name first, then the NEMSIS name
+ * (case and extra spaces ignored). A typed SNOMED id is still accepted. "" when nothing matches.
+ */
+export function procedureCodeForName(text, list) {
+  const t = String(text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  if (!t) return "";
+  const own = (list || []).find((p) => p.label && p.label.trim().replace(/\s+/g, " ").toLowerCase() === t);
+  if (own) return own.code;
+  const listed = NEMSIS_PROCEDURES.find((p) => p.label.toLowerCase() === t);
+  if (listed) return listed.code;
+  return SNOMED.test(t) ? t : "";
+}
+
+/** The name to show under an eProcedures.03 field ("" when there is no code). Names only, never the code. */
 export function procedureCodeHint(code, list) {
   const c = String(code ?? "").trim();
   if (!c) return "";
