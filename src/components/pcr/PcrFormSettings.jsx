@@ -1,14 +1,16 @@
 /**
  * Department form settings for patient care reports (settings/emsForm, src/lib/pcr/pcrForm.js): rename fields,
  * add help, choose and order the drop-down choices, add drop-downs to text fields, set defaults, require fields,
- * hide fields and sections, choose which signatures block posting, and switch the AI narrator on. Applied in the RMS
- * editor and in FORGE FIELD.
+ * hide fields and sections, choose which signatures block posting, list the common procedures offered on the Procedures
+ * step, and switch the AI narrator on. Applied in the RMS editor and in FORGE FIELD.
  */
 import { useMemo, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Eye, EyeOff, Loader2, PenLine, Search, ShieldCheck, Sparkles, Star } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronRight, Eye, EyeOff, Loader2, PenLine, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Star, Stethoscope, Trash2 } from "lucide-react";
 import { PCR_SECTIONS } from "../../lib/nemsis/pcrModel.js";
 import { formFieldIndex, mustShow, normalizePcrForm, sectionCanHide, setFieldSetting } from "../../lib/pcr/pcrForm.js";
 import { SIGNATURE_ROLES, SIGNATURE_ROLE_IDS } from "../../lib/pcr/pcrSignatures.js";
+import { MAX_COMMON_PROCEDURES, STARTER_PROCEDURES } from "../../lib/pcr/commonProcedures.js";
+import { procedureLabel, searchProcedures } from "../../lib/nemsis/procedureList.js";
 
 /** When each signature is needed (pcrSignatures.js roleExpected), in words. */
 const ROLE_WHEN = {
@@ -127,6 +129,8 @@ export default function PcrFormSettings({ schema, initial, onSave, onClose }) {
           </label>
         </div>
       </section>
+
+      <CommonProceduresEditor list={form.commonProcedures} onChange={(commonProcedures) => change({ ...form, commonProcedures })} />
 
       <div className="pcr-settings-body">
         <nav className="pcr-settings-nav" aria-label="Sections">
@@ -307,5 +311,96 @@ function OptionsEditor({ field, cfg, onChange }) {
       </ul>
       <small className="nr-help">Unticked choices aren't offered on new charts. Pinned choices are listed first, under "Common".</small>
     </div>
+  );
+}
+
+/**
+ * The Procedures step's drop-down (settings/emsForm.commonProcedures, commonProcedures.js): procedures from the NEMSIS
+ * list (eProcedures.03, SNOMED), in the department's order and, optionally, its own words.
+ */
+function CommonProceduresEditor({ list, onChange }) {
+  const [query, setQuery] = useState("");
+  const chosen = new Set(list.map((p) => p.code));
+  const term = query.trim();
+  const matches = term ? searchProcedures(term).filter((p) => !chosen.has(p.code)).slice(0, 12) : [];
+  const full = list.length >= MAX_COMMON_PROCEDURES;
+  const move = (index, by) => {
+    const next = [...list];
+    const [item] = next.splice(index, 1);
+    next.splice(index + by, 0, item);
+    onChange(next);
+  };
+  const rename = (index, label) => onChange(list.map((p, i) => (i === index ? { ...p, label } : p)));
+  const add = (code) => {
+    onChange([...list, { code }]);
+    setQuery("");
+  };
+  return (
+    <section className="nr-section pcr-common-procs">
+      <header>
+        <div className="nr-section-title">
+          <span className="nr-section-icon"><Stethoscope size={16} /></span>
+          <div>
+            <h3>Common procedures</h3>
+            <p>
+              The drop-down on the Procedures step, here and in FORGE FIELD. Picking one adds a procedure timed now with
+              its NEMSIS code filled in. Crews can still search the full NEMSIS procedure list for anything else.
+            </p>
+          </div>
+        </div>
+        <button type="button" className="nr-btn nr-btn-ghost nr-small" onClick={() => onChange(STARTER_PROCEDURES.map((p) => ({ ...p })))}>
+          <RotateCcw size={14} /> Use the starter list
+        </button>
+      </header>
+      {list.length ? (
+        <ol className="pcr-common-procs-list">
+          {list.map((p, index) => (
+            <li key={p.code}>
+              <span className="pcr-common-procs-n">{index + 1}</span>
+              <input
+                className="nr-input"
+                value={p.label || ""}
+                placeholder={procedureLabel(p.code)}
+                maxLength={60}
+                aria-label={`Name for ${procedureLabel(p.code)}`}
+                onChange={(e) => rename(index, e.target.value)}
+              />
+              <small className="nr-muted">NEMSIS: {procedureLabel(p.code)} · {p.code}</small>
+              <span className="pcr-common-procs-actions">
+                <button type="button" className="nr-icon-btn" aria-label={`Move ${p.label || procedureLabel(p.code)} up`} title="Move up" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
+                <button type="button" className="nr-icon-btn" aria-label={`Move ${p.label || procedureLabel(p.code)} down`} title="Move down" disabled={index === list.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
+                <button type="button" className="nr-icon-btn" aria-label={`Remove ${p.label || procedureLabel(p.code)}`} title="Remove" onClick={() => onChange(list.filter((_, i) => i !== index))}><Trash2 size={14} /></button>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="nr-muted">No common procedures: the Procedures step has no drop-down. Add some below, or use the starter list.</p>
+      )}
+      <div className="pcr-common-procs-add">
+        <label className="nr-search">
+          <Search size={14} />
+          <input
+            value={query}
+            disabled={full}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={full ? `At most ${MAX_COMMON_PROCEDURES} common procedures` : "Add a procedure from the NEMSIS list…"}
+            aria-label="Find a NEMSIS procedure to add"
+          />
+        </label>
+        {term ? (
+          <ul className="pcr-common-procs-matches">
+            {matches.map((p) => (
+              <li key={p.code}>
+                <button type="button" className="nr-btn nr-btn-ghost nr-small" onClick={() => add(p.code)}>
+                  <Plus size={14} /> {p.label} <small className="nr-muted">{p.category} · {p.code}</small>
+                </button>
+              </li>
+            ))}
+            {!matches.length ? <li className="nr-muted">No NEMSIS procedure matches "{term}" that isn't already listed.</li> : null}
+          </ul>
+        ) : null}
+      </div>
+    </section>
   );
 }
