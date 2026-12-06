@@ -141,3 +141,52 @@ test("a report with every starter procedure added still passes NEMSIS checks and
   const result = await runNemsisSchematron(xml);
   assert.equal(result.errorCount, 0);
 });
+
+test("crews see procedure names, never SNOMED codes", async () => {
+  const { procedureDisplayName, procedureCodeForName, procedureCodeHint } = await import("../../src/lib/pcr/commonProcedures.js");
+  const own = [{ code: "20655006", label: "TQ" }];
+  assert.equal(procedureDisplayName("20655006", own), "TQ");
+  assert.equal(procedureDisplayName("20655006", []), "Application of tourniquet");
+  assert.equal(procedureDisplayName("999999999", []), "");
+  assert.equal(procedureDisplayName("", []), "");
+  assert.doesNotMatch(procedureCodeHint("20655006", own), /\d{6,}/);
+  // A typed or picked name goes back to its code.
+  assert.equal(procedureCodeForName("tq", own), "20655006");
+  assert.equal(procedureCodeForName("  application  of TOURNIQUET ", []), "20655006");
+  assert.equal(procedureCodeForName("20655006", []), "20655006");
+  assert.equal(procedureCodeForName("appl", []), "");
+  assert.equal(procedureCodeForName("", own), "");
+});
+
+test("the procedure fields don't show SNOMED codes to crews", () => {
+  const rms = fs.readFileSync(path.join(ROOT, "src/components/pcr/PcrFields.jsx"), "utf8");
+  const field = fs.readFileSync(path.join(ROOT, "src/field/screens/PcrFormScreen.jsx"), "utf8");
+  for (const src of [rms, field]) {
+    assert.doesNotMatch(src, /type a SNOMED code/);
+    assert.doesNotMatch(src, /`SNOMED \$\{/);
+  }
+  assert.doesNotMatch(field, /detail: `\$\{p\.category\} · \$\{p\.code\}`/);
+});
+
+test("a name two procedures share still gives one code for each", async () => {
+  const { procedureNameOptions, procedureDisplayName, procedureCodeForName } = await import("../../src/lib/pcr/commonProcedures.js");
+  // Two department procedures with the same name, and a department name that is another code's NEMSIS name.
+  const list = [
+    { code: "20655006", label: "Bleeding" },
+    { code: "447686008", label: "Bleeding" },
+    { code: "26906007", label: "Application of tourniquet" },
+  ];
+  const names = procedureNameOptions(list);
+  const labels = names.map((n) => n.label.toLowerCase());
+  assert.equal(new Set(labels).size, labels.length, "every name is unique");
+  assert.equal(new Set(names.map((n) => n.code)).size, names.length, "every code appears once");
+  for (const code of ["20655006", "447686008", "26906007"]) {
+    const name = procedureDisplayName(code, list);
+    assert.ok(name);
+    assert.equal(procedureCodeForName(name, list), code, `${name} maps back to ${code}`);
+  }
+  assert.equal(procedureDisplayName("20655006", list), "Bleeding (Application of tourniquet)");
+  assert.equal(procedureCodeForName("Bleeding", list), "");
+  // A unique department name stays as the department wrote it.
+  assert.equal(procedureDisplayName("20655006", [{ code: "20655006", label: "TQ" }]), "TQ");
+});

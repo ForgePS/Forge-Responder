@@ -37,7 +37,7 @@ import { useWeightPair } from "./useWeightPair.js";
 import { WEIGHT_EL } from "../../lib/nemsis/weight.js";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
 import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
-import { addCommonProcedure, commonProcedureOptions, procedureCodeHint } from "../../lib/pcr/commonProcedures.js";
+import { addCommonProcedure, commonProcedureOptions, procedureCodeForName, procedureCodeHint, procedureDisplayName, procedureNameOptions } from "../../lib/pcr/commonProcedures.js";
 
 /** New rows of these groups start with the time filled in. */
 const PREFILL_NOW = { "eVitals.VitalGroup": "eVitals.01", "eMedications.MedicationGroup": "eMedications.01", "eProcedures.ProcedureGroup": "eProcedures.01" };
@@ -179,6 +179,36 @@ function CommonProcedurePicker({ ctx }) {
   );
 }
 
+/**
+ * eProcedures.03 by name: crews search and pick procedure names (the department's own names, then the NEMSIS list),
+ * and the SNOMED code behind the name is stored without being shown. Text that matches no name is left as typed
+ * until it does, and goes back to the stored procedure's name when the field loses focus.
+ */
+function ProcedureNameInput({ listId, disabled, code, commonProcedures, onChange }) {
+  const stored = String(code ?? "");
+  const storedName = procedureDisplayName(stored, commonProcedures) || (stored ? "Procedure not on the NEMSIS list" : "");
+  const [draft, setDraft] = useState(null);
+  const names = useMemo(() => procedureNameOptions(commonProcedures), [commonProcedures]);
+  return (
+    <>
+      <TextInput
+        disabled={disabled}
+        value={draft ?? storedName}
+        list={listId}
+        placeholder="Search procedures"
+        onChange={(text) => {
+          setDraft(text);
+          if (!text.trim()) { onChange(""); return; }
+          const next = procedureCodeForName(text, commonProcedures);
+          if (next) onChange(next);
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      <datalist id={listId}>{names.map((n) => <option key={n.code} value={n.label} />)}</datalist>
+    </>
+  );
+}
+
 function SignatureView({ ctx, at }) {
   const { schema, pcr, setPcr, readOnly } = ctx;
   const image = signatureImage(schema, pcr, at);
@@ -263,11 +293,7 @@ export function LeafEditor({ field, ctx, at }) {
         ? <WeightInputs disabled={disabled} value={single.value} onChange={setValue} />
         : field.el === PROCEDURE_EL
           ? (
-            // The SNOMED code, with the NEMSIS procedure list to search by name.
-            <>
-              <TextInput inputMode="numeric" disabled={disabled} value={single.value ?? ""} list={listId} placeholder="Search procedures or type a SNOMED code" onChange={(value) => setValue(value.trim())} />
-              <datalist id={listId}>{NEMSIS_PROCEDURES.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}</datalist>
-            </>
+            <ProcedureNameInput listId={listId} disabled={disabled} code={single.value} commonProcedures={ctx.commonProcedures} onChange={setValue} />
           )
           : <TextInput inputMode="decimal" disabled={disabled} value={single.value ?? ""} min={field.min} max={field.max} onChange={(value) => setValue(value.trim())} />;
       break;
@@ -302,7 +328,9 @@ export function LeafEditor({ field, ctx, at }) {
   const notOptions = [...nvChoices.map((o) => ({ ...o, kind: "NV" })), ...pnChoices.map((o) => ({ ...o, kind: "PN" }))];
   const attrDefs = (field.attrs || []).filter((a) => a.codes?.length && !field.repeating);
   const nemsisRequired = field.usage === "Mandatory" || field.usage === "Required";
-  const codeName = field.el === PROCEDURE_EL ? procedureCodeHint(single.value, ctx.commonProcedures) : "";
+  // Under the procedure name: the NEMSIS name when the department uses its own name (names only, never the code).
+  const procedureHint = field.el === PROCEDURE_EL ? procedureCodeHint(single.value, ctx.commonProcedures) : "";
+  const codeName = procedureHint && procedureHint !== procedureDisplayName(single.value, ctx.commonProcedures) ? procedureHint : "";
   const help = error || codeName || field.help || (field.definition && field.definition.length < 170 ? field.definition : "");
   const wide = field.kind === "textarea" || field.kind === "multiselect";
   return (

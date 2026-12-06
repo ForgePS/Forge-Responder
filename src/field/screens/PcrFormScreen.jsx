@@ -43,8 +43,8 @@ import { Banner, Field, PickerButton, PickerSheet, Screen, Section, TextArea, Te
 import { UnitField } from "./common.jsx";
 import SignaturePad from "./SignaturePad.jsx";
 import { nemsisPhone } from "../../lib/nemsis/phone.js";
-import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP, procedureLabel } from "../../lib/nemsis/procedureList.js";
-import { addCommonProcedure, commonProcedureOptions, procedureCodeHint } from "../../lib/pcr/commonProcedures.js";
+import { NEMSIS_PROCEDURES, PROCEDURE_EL, PROCEDURE_GROUP } from "../../lib/nemsis/procedureList.js";
+import { addCommonProcedure, commonProcedureOptions, procedureCodeHint, procedureDisplayName } from "../../lib/pcr/commonProcedures.js";
 import PcrSignatureCards from "./PcrSignatureCards.jsx";
 import PcrRefusalCard from "./PcrRefusalCard.jsx";
 import PcrWorkersComp from "./PcrWorkersComp.jsx";
@@ -473,7 +473,7 @@ function CommonProcedureButton({ ctx }) {
 }
 
 /** Every procedure on the NEMSIS list, for the procedure field's chooser. */
-const PROCEDURE_OPTIONS = NEMSIS_PROCEDURES.map((p) => ({ value: p.code, label: p.label, detail: `${p.category} · ${p.code}`, keywords: p.code }));
+const PROCEDURE_OPTIONS = NEMSIS_PROCEDURES.map((p) => ({ value: p.code, label: p.label, detail: p.category, keywords: p.code }));
 
 function LeafEditor({ field, ctx, at }) {
   const { schema, pcr, setPcr, issues, readOnly } = ctx;
@@ -506,9 +506,11 @@ function LeafEditor({ field, ctx, at }) {
     else if (kind === "NV") write({ NV: code });
     else write(composeLeaf(raw, { PN: code, NV: undefined }));
   };
-  // The chooser shows the NEMSIS name; the hint gives the code (and the department's own name for it).
-  const codeName = field.el === PROCEDURE_EL && single.value !== undefined && single.value !== ""
-    ? `SNOMED ${single.value} · ${procedureCodeHint(single.value, ctx.commonProcedures)}` : "";
+  // Crews see procedure names only; the SNOMED code is stored but never shown. The hint adds the NEMSIS name
+  // when the department uses its own name for the procedure.
+  const procedureName = field.el === PROCEDURE_EL ? procedureDisplayName(single.value, ctx.commonProcedures) : "";
+  const procedureHint = field.el === PROCEDURE_EL ? procedureCodeHint(single.value, ctx.commonProcedures) : "";
+  const codeName = procedureHint && procedureHint !== procedureName ? procedureHint : "";
   const hint = codeName || field.help || (field.definition && field.definition.length < 160 ? field.definition : "");
   const disabled = readOnly || Boolean(notValue);
 
@@ -560,16 +562,14 @@ function LeafEditor({ field, ctx, at }) {
       input = field.el === WEIGHT_EL
         ? <WeightInputs disabled={disabled} value={single.value} onChange={setValue} />
         : field.el === PROCEDURE_EL ? (
-          // Search the NEMSIS procedure list by name, or type a SNOMED code.
+          // Search the NEMSIS procedure list by name; the code is stored but not shown.
           <>
-            <PickerButton value={single.value !== undefined ? procedureLabel(single.value) : ""} placeholder="Tap to choose a procedure" onClick={() => !disabled && setSheet(true)} error={error} />
+            <PickerButton value={single.value !== undefined && single.value !== "" ? (procedureName || "Procedure not on the NEMSIS list") : ""} placeholder="Tap to choose a procedure" onClick={() => !disabled && setSheet(true)} error={error} />
             <PickerSheet
               open={sheet}
               title={field.label}
               options={PROCEDURE_OPTIONS}
-              searchPlaceholder="Search procedures or type a SNOMED code"
-              allowCustom
-              customLabel="Use code"
+              searchPlaceholder="Search procedures"
               onPick={(value) => { setValue(String(value).trim()); setSheet(false); }}
               onClose={() => setSheet(false)}
               selected={single.value !== undefined ? [String(single.value)] : []}
