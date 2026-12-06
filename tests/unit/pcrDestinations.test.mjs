@@ -206,11 +206,27 @@ test("Other / not listed clears what the pick filled in, and keeps what the crew
   assert.ok(!hasDestination(schema, blankPcr()));
 });
 
-test("the handoff email for a listed destination", () => {
-  assert.equal(destinationHandoffEmail("Regional Medical Center", [REGIONAL]), "er@regional.example.org");
-  assert.equal(destinationHandoffEmail("regional medical center", [REGIONAL]), "er@regional.example.org");
-  assert.equal(destinationHandoffEmail("Northside Clinic", [REGIONAL, CLINIC]), "");
-  assert.equal(destinationHandoffEmail("", [REGIONAL]), "");
+test("the handoff email is offered only for an exact listed destination (name and code)", () => {
+  const list = [REGIONAL, CLINIC];
+  const picked = applyDestination(schema, blankPcr(), REGIONAL);
+  assert.equal(destinationHandoffEmail(schema, picked, list), "er@regional.example.org");
+  // Case and spacing in the name don't matter.
+  assert.equal(destinationHandoffEmail(schema, setLeaf(schema, picked, "eDisposition.01", "regional medical center"), list), "er@regional.example.org");
+  // A crew edit to the address keeps the match.
+  assert.equal(destinationHandoffEmail(schema, setLeaf(schema, picked, "eDisposition.03", "Ambulance bay"), list), "er@regional.example.org");
+  // Same name, different or missing code: no address (the picker's looser match would still accept a blank code).
+  assert.equal(destinationHandoffEmail(schema, setLeaf(schema, picked, "eDisposition.02", "RMC-02"), list), "");
+  assert.equal(destinationHandoffEmail(schema, setLeaf(schema, picked, "eDisposition.02", undefined), list), "");
+  // Renamed, typed in by hand, blank, or a listed destination without an address: none.
+  assert.equal(destinationHandoffEmail(schema, setLeaf(schema, picked, "eDisposition.01", "Regional Medical Center - Olive Branch"), list), "");
+  assert.equal(destinationHandoffEmail(schema, setLeaf(schema, blankPcr(), "eDisposition.01", "Somewhere Else"), list), "");
+  assert.equal(destinationHandoffEmail(schema, blankPcr(), list), "");
+  assert.equal(destinationHandoffEmail(schema, applyDestination(schema, blankPcr(), CLINIC), list), "");
+  // A listed destination without a code matches only a report without one.
+  const noCode = { ...REGIONAL, id: "nocode", code: undefined, name: "County Hospital" };
+  const pickedNoCode = applyDestination(schema, blankPcr(), noCode);
+  assert.equal(destinationHandoffEmail(schema, pickedNoCode, [noCode]), "er@regional.example.org");
+  assert.equal(destinationHandoffEmail(schema, setLeaf(schema, pickedNoCode, "eDisposition.02", "CH"), [noCode]), "");
 });
 
 /** A DEMDataSet with two facility types, as the XML import builds it. */

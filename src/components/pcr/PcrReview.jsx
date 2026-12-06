@@ -314,7 +314,7 @@ export default function PcrReview({
         onError={onError}
       />
 
-      {emailing ? <EmailHandoffDialog busy={busy === "email"} destination={handoffSummary(schema, report).transport.destination} destinations={destinations} onClose={() => setEmailing(false)} onSend={sendHandoff} /> : null}
+      {emailing ? <EmailHandoffDialog busy={busy === "email"} destination={handoffSummary(schema, report).transport.destination} defaultTo={destinationHandoffEmail(schema, report.nemsis || {}, destinations)} onClose={() => setEmailing(false)} onSend={sendHandoff} /> : null}
       {unlocking ? <UnlockDialog busy={busy === "unlock"} onClose={() => setUnlocking(false)} onConfirm={unlock} /> : null}
     </>
   );
@@ -342,9 +342,9 @@ function ServerCheckResult({ result }) {
   );
 }
 
-function EmailHandoffDialog({ busy, destination, destinations = [], onClose, onSend }) {
-  // The department's handoff address for this destination (Form settings), when it listed one.
-  const [to, setTo] = useState(() => destinationHandoffEmail(destination, destinations));
+function EmailHandoffDialog({ busy, destination, defaultTo = "", onClose, onSend }) {
+  // defaultTo: the department's handoff address for this exact destination (Form settings), when it listed one.
+  const [to, setTo] = useState(defaultTo);
   const recipients = handoffRecipients(to);
   const problem = handoffRecipientProblem(recipients);
   return (

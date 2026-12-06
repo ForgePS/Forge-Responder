@@ -253,10 +253,17 @@ export function hasDestination(schema, pcr) {
   });
 }
 
-/** The handoff email for the report's destination, when the department listed one. */
-export function destinationHandoffEmail(name, list) {
-  if (!name) return "";
-  return (list || []).find((d) => sameText(d.name, name))?.handoffEmail || "";
+/**
+ * The department's handoff email for the report's destination, or "". The handoff carries PHI, so the address is
+ * offered only when the report names a listed destination exactly: the same name and the same code (both blank
+ * counts as the same). A changed or added code, or a renamed destination, gets no address.
+ */
+export function destinationHandoffEmail(schema, pcr, list) {
+  const name = getValue(schema, pcr, DESTINATION_NAME_EL);
+  if (name === undefined || name === "") return "";
+  const code = String(getValue(schema, pcr, DESTINATION_FIELDS.code) ?? "").trim();
+  const hit = (list || []).find((d) => sameText(d.name, name) && sameText(d.code ?? "", code));
+  return hit?.handoffEmail || "";
 }
 
 // ---------------------------------------------------------------------------------------------------------------
