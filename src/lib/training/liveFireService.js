@@ -13,7 +13,7 @@ import { getFirestoreDb } from "../firebaseClient.js";
 import { writeAuditLog } from "../auditService.js";
 import { uniqueRecordId } from "../recordIds.js";
 import { clean, TRAINING_COLLECTIONS as C } from "./trainingService.js";
-import { BURN_SERVER_FIELDS, BURN_TRANSITIONS, canBurnTransition, planContentChanged, structureMoveProblems, STRUCTURE_STATUSES } from "./liveFire.js";
+import { BURN_SERVER_FIELDS, BURN_TRANSITIONS, canBurnTransition, configStamp, planContentChanged, structureMoveProblems, STRUCTURE_STATUSES } from "./liveFire.js";
 
 const nowIso = () => new Date().toISOString();
 const STRUCTURE_SERVER_FIELDS = ["readyAt", "readyBy", "readyByName", "burnedAt", "burnId"];
@@ -63,13 +63,13 @@ export async function saveStructure(departmentId, structure, actor) {
   return saved;
 }
 
-export async function moveStructure(departmentId, structureId, next, actor, settings, note = "") {
+export async function moveStructure(departmentId, structureId, next, actor, config, note = "") {
   const r = ref(departmentId, C.liveFireStructures, structureId);
   const saved = await runTransaction(db(), async (tx) => {
     const snap = await tx.get(r);
     if (!snap.exists()) throw new Error("That structure no longer exists.");
     const current = snap.data();
-    const problems = structureMoveProblems(current, next, settings);
+    const problems = structureMoveProblems(current, next, config);
     if (problems.length) throw new Error(problems.join(" "));
     if (next === "withdrawn" && !String(note).trim()) throw new Error("Give a reason for withdrawing the structure.");
     const patch = { status: next, updatedAt: nowIso(), updatedBy: actor.uid, history: [...(current.history || []), entry(actor, `status:${next}`, note)] };
@@ -130,7 +130,7 @@ export async function saveBurn(departmentId, burn, actor) {
 }
 
 /** Run a burn workflow action; closing an acquired-structure burn marks the structure burned. */
-export async function transitionBurn(departmentId, burnId, action, actor, { settings, reason = "" } = {}) {
+export async function transitionBurn(departmentId, burnId, action, actor, { config, reason = "" } = {}) {
   const t = BURN_TRANSITIONS[action];
   const r = ref(departmentId, C.liveFireBurns, burnId);
   const saved = await runTransaction(db(), async (tx) => {
@@ -143,11 +143,11 @@ export async function transitionBurn(departmentId, burnId, action, actor, { sett
       const sSnap = await tx.get(sRef);
       structure = sSnap.exists() ? sSnap.data() : null;
     }
-    const check = canBurnTransition(burn, action, actor, { structure, settings, reason });
+    const check = canBurnTransition(burn, action, actor, { structure, config, reason });
     if (!check.ok) throw new Error(check.reason);
     const at = nowIso();
     const patch = { status: t.to, updatedAt: at, updatedBy: actor.uid, history: [...(burn.history || []), entry(actor, action, reason)] };
-    if (action === "approve") Object.assign(patch, { approvedBy: actor.uid, approvedByName: actor.name || "", approvedAt: at });
+    if (action === "approve") Object.assign(patch, { approvedBy: actor.uid, approvedByName: actor.name || "", approvedAt: at, ...configStamp(config) });
     if (action === "revoke") Object.assign(patch, { approvedBy: "", approvedByName: "", approvedAt: "" });
     if (action === "start") Object.assign(patch, { startedAt: at, startedBy: actor.uid });
     if (action === "stop") Object.assign(patch, { endedAt: at, endedBy: actor.uid });
@@ -176,4 +176,16 @@ export async function linkTrainingRecord(departmentId, burnId, recordId, actor) 
     tx.update(r, { trainingRecordId: recordId, updatedAt: nowIso(), updatedBy: actor.uid, history: [...(burn.history || []), entry(actor, "record-linked", recordId)] });
   });
   audit(departmentId, actor, "update", burnId, `Linked training record ${recordId} to burn ${burnId}`);
+}
+
+/** Save the department's live fire rules (trainingSettings/main.liveFire). Configuration managers only. */
+export async function saveLiveFireConfig(departmentId, serialized, actor) {
+  const r = ref(departmentId, C.settings, "main");
+  await runTransaction(db(), async (tx) => {
+    const snap = await tx.get(r);
+    const currentVersion = Number(snap.exists() ? snap.data()?.liveFire?.version : 0) || 0;
+    if (currentVersion >= Number(serialized.version)) throw new Error("Someone else saved the live fire rules while you were editing. Reload and make your changes again.");
+    tx.set(r, clean({ id: "main", liveFire: serialized, updatedAt: nowIso(), updatedBy: actor.uid }), { merge: true });
+  });
+  audit(departmentId, actor, "update", "liveFire", `Live fire rules saved (version ${serialized.version})`);
 }

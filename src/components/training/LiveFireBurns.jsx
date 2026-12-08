@@ -4,10 +4,10 @@ import { useTraining } from "./useTrainingData.js";
 import { Badge, EmptyState, ErrorNote, Field, Notice, Section, Table, todayIso } from "./TrainingUi.jsx";
 import { RecordEditor } from "./TrainingRecords.jsx";
 import {
-  BURN_ROLES, BURN_STATUSES, BURN_TRANSITIONS, burnStudents, canBurnTransition, EVOLUTION_BLANK, evolutionWarnings, goNoGo,
-  liveFireSettings, nfaFireFlow, POSTBURN_CHECKS, postBurnProblems, PREBURN_CHECKS, PROHIBITED_FUELS, SITE_TYPES, STRUCTURE_STATUSES,
-  trainingRecordFromBurn, waterSupplyTotals,
+  BURN_STATUSES, BURN_TRANSITIONS, burnStudents, canBurnTransition, EVOLUTION_BLANK, evolutionWarnings, goNoGo,
+  liveFireConfig, nfaFireFlow, postBurnProblems, SITE_TYPES, STRUCTURE_STATUSES, trainingRecordFromBurn, waterSupplyTotals,
 } from "../../lib/training/liveFire.js";
+import { activeChecks, activeRoles } from "../../lib/training/liveFireConfig.js";
 import { linkTrainingRecord, saveBurn, transitionBurn } from "../../lib/training/liveFireService.js";
 import { friendlyError } from "../../lib/friendlyError.js";
 
@@ -16,11 +16,11 @@ export function BurnStatus({ status }) {
   return <Badge tone={s.tone}>{s.label}</Badge>;
 }
 
-function blankBurn(t, extra = {}) {
-  const settings = liveFireSettings(t.settings);
+function blankBurn(t, config, extra = {}) {
+  const firstSite = Object.keys(SITE_TYPES).find((k) => config.siteTypes[k]) || "acquired";
   return {
-    title: "", date: todayIso(), startTime: "08:00", endTime: "16:00", siteType: "acquired", structureId: "", resourceId: "", siteName: "", siteInspectionDue: "", siteInspected: false,
-    objectives: "", standardRef: settings.standardRef, evolutionsPlanned: 0, exitPathRooms: "",
+    title: "", date: todayIso(), startTime: "08:00", endTime: "16:00", siteType: firstSite, structureId: "", resourceId: "", siteName: "", siteInspectionDue: "", siteInspected: false,
+    objectives: "", standardRef: config.jurisdiction.standardRef, evolutionsPlanned: 0, exitPathRooms: "",
     roles: { instructorInCharge: t.actor.name || "" }, instructors: [], participants: [],
     water: { requiredGpm: "", calc: { lengthFt: "", widthFt: "", involvementPct: 25 }, attackLines: [{ label: "Attack 1", gpm: "" }], backupLines: [{ label: "Backup 1", gpm: "" }], primarySource: { type: "Hydrant", location: "", capacityGpm: "" }, secondarySource: { type: "Engine / tanker", location: "", capacityGpm: "" }, sourcesIndependent: false },
     fuel: { description: "", classAOnly: false, noProhibited: false },
@@ -76,16 +76,20 @@ function GoNoGoPanel({ result, burn }) {
       </div>
       <h4>Before ignition on burn day</h4>
       {result.burnDay.length ? <ul className="trn-callout warning">{result.burnDay.map((p) => <li key={p}>{p}</li>)}</ul> : <p className="trn-callout success">Briefing, walkthrough and pre-burn checks complete.</p>}
-      {burn.approvedByName ? <p className="trn-muted">Approved by {burn.approvedByName} on {String(burn.approvedAt).replace("T", " ").slice(0, 16)}.</p> : null}
+      {burn.approvedByName ? <p className="trn-muted">Approved by {burn.approvedByName} on {String(burn.approvedAt).replace("T", " ").slice(0, 16)}{burn.configVersion !== undefined ? ` against version ${burn.configVersion} of the department's live fire rules` : ""}.</p> : null}
     </div>
   );
 }
 
 export function BurnDetail({ initial, onBack, focusTab }) {
   const t = useTraining();
-  const settings = liveFireSettings(t.settings);
+  const config = useMemo(() => liveFireConfig(t.settings), [t.settings]);
   const live = t.liveFireBurns.find((b) => b.id === initial?.id);
-  const [form, setForm] = useState(() => ({ ...blankBurn(t), ...(live || initial || {}) }));
+  const [form, setForm] = useState(() => ({ ...blankBurn(t, config), ...(live || initial || {}) }));
+  const roleDefs = activeRoles(config);
+  const preChecks = activeChecks(config.preBurnChecks);
+  const postChecks = activeChecks(config.postBurnChecks);
+  const th = config.thresholds;
   const [tab, setTab] = useState(focusTab || "plan");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -95,9 +99,9 @@ export function BurnDetail({ initial, onBack, focusTab }) {
   const set = (p) => setForm((f) => ({ ...f, ...p }));
   const setIn = (key, p) => setForm((f) => ({ ...f, [key]: { ...(f[key] || {}), ...p } }));
   const status = live?.status || "planning";
-  const current = { ...form, status, createdBy: live?.createdBy || form.createdBy, approvedByName: live?.approvedByName, approvedAt: live?.approvedAt };
+  const current = { ...form, status, createdBy: live?.createdBy || form.createdBy, approvedByName: live?.approvedByName, approvedAt: live?.approvedAt, configVersion: live?.configVersion };
   const structure = form.structureId ? t.liveFireStructures.find((s) => s.id === form.structureId) : null;
-  const result = goNoGo(current, { structure, settings });
+  const result = goNoGo(current, { structure, config });
   const warnings = evolutionWarnings(form);
   const closed = ["closed", "cancelled"].includes(status);
   const readOnly = !t.flags.canEdit || closed;
@@ -126,7 +130,7 @@ export function BurnDetail({ initial, onBack, focusTab }) {
     if (!saved?.id) return;
     setBusy(action);
     try {
-      await transitionBurn(t.departmentId, saved.id, action, actor, { settings, reason });
+      await transitionBurn(t.departmentId, saved.id, action, actor, { config, reason });
       setReason("");
       setNotice(`${BURN_TRANSITIONS[action].label}: done.`);
       if (action === "start") setTab("day");
@@ -176,7 +180,7 @@ export function BurnDetail({ initial, onBack, focusTab }) {
         {actions.length && form.id ? (
           <div className="trn-actions">
             {actions.map(([key, tr]) => {
-              const check = canBurnTransition(current, key, actor, { structure, settings, reason: tr.reasonRequired ? reason || "x" : "" });
+              const check = canBurnTransition(current, key, actor, { structure, config, reason: tr.reasonRequired ? reason || "x" : "" });
               return <button key={key} type="button" className={["approve", "start", "close"].includes(key) ? "primary-button" : "secondary-button"} disabled={Boolean(busy) || !check.ok} title={check.reason} onClick={() => act(key)}>{busy === key ? "Working…" : tr.label}</button>;
             })}
             {actions.some(([, tr]) => tr.reasonRequired) ? <input aria-label="Reason" placeholder="Reason (to cancel or revoke)" value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
@@ -197,7 +201,7 @@ export function BurnDetail({ initial, onBack, focusTab }) {
             <Field label="Date"><input type="date" value={form.date} disabled={planLocked} onChange={(e) => set({ date: e.target.value })} /></Field>
             <Field label="Start"><input type="time" value={form.startTime} disabled={planLocked} onChange={(e) => set({ startTime: e.target.value })} /></Field>
             <Field label="End"><input type="time" value={form.endTime} disabled={planLocked} onChange={(e) => set({ endTime: e.target.value })} /></Field>
-            <Field label="Site type"><select value={form.siteType} disabled={planLocked} onChange={(e) => set({ siteType: e.target.value })}>{Object.entries(SITE_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+            <Field label="Site type"><select value={form.siteType} disabled={planLocked} onChange={(e) => set({ siteType: e.target.value })}>{Object.entries(SITE_TYPES).filter(([k]) => config.siteTypes[k] || k === form.siteType).map(([k, l]) => <option key={k} value={k}>{l}{config.siteTypes[k] ? "" : " — not allowed"}</option>)}</select></Field>
             {form.siteType === "acquired" ? (
               <Field label="Acquired structure" wide hint={structure ? `${STRUCTURE_STATUSES[structure.status || "prospect"].label}` : "Only structures marked ready to burn pass the go/no-go."}>
                 <select value={form.structureId} disabled={planLocked} onChange={(e) => set({ structureId: e.target.value })}>
@@ -232,11 +236,11 @@ export function BurnDetail({ initial, onBack, focusTab }) {
         <>
           <Section title="Command & safety roles">
             <div className="trn-grid">
-              {BURN_ROLES.map(([key, label, required]) => (
+              {roleDefs.map(({ key, label, required }) => (
                 <Field key={key} label={`${label}${required ? "" : " (optional)"}`}><input list="lf-people" value={form.roles?.[key] || ""} disabled={planLocked} onChange={(e) => setIn("roles", { [key]: e.target.value })} /></Field>
               ))}
             </div>
-            <p className="trn-muted">The safety officer can't hold another command role, and the ignition officer can't be the instructor-in-charge. Names can be mutual-aid members who aren't on your roster.</p>
+            {config.exclusiveRoles.length ? <p className="trn-muted">Can't be the same person: {config.exclusiveRoles.map(([a, b]) => `${config.roles.find((r) => r.key === a)?.label} / ${config.roles.find((r) => r.key === b)?.label}`).join("; ")}. Names can be mutual-aid members who aren't on your roster.</p> : null}
           </Section>
           <Section title="Instructors" actions={<small className="trn-muted">{result.ratio.instructors} instructor{result.ratio.instructors === 1 ? "" : "s"} (includes the instructor-in-charge)</small>}>
             <div className="lf-rows">
@@ -324,10 +328,12 @@ export function BurnDetail({ initial, onBack, focusTab }) {
           <Section title="Fuel">
             <Field label="Fuel and load per evolution" wide><textarea rows={3} value={form.fuel?.description || ""} disabled={planLocked} onChange={(e) => setIn("fuel", { description: e.target.value })} placeholder="e.g. 2 standard wood pallets + 1 bale untreated excelsior per evolution; kindling" /></Field>
             <Check checked={form.fuel?.classAOnly} disabled={planLocked} onChange={(v) => setIn("fuel", { classAOnly: v })}>Fuel is ordinary Class A material of known burning characteristics only</Check>
-            <Check checked={form.fuel?.noProhibited} disabled={planLocked} onChange={(v) => setIn("fuel", { noProhibited: v })}>None of these will be used:</Check>
-            <ul className="trn-list lf-prohibited">{PROHIBITED_FUELS.map((f) => <li key={f}>{f}</li>)}</ul>
+            {config.prohibitedFuels.length ? <>
+              <Check checked={form.fuel?.noProhibited} disabled={planLocked} onChange={(v) => setIn("fuel", { noProhibited: v })}>None of these will be used:</Check>
+              <ul className="trn-list lf-prohibited">{config.prohibitedFuels.map((f) => <li key={f}>{f}</li>)}</ul>
+            </> : null}
           </Section>
-          <Section title="Weather" actions={<small className="trn-muted">Limits: wind {settings.maxWindMph} mph{settings.minHumidityPct ? `, humidity ≥ ${settings.minHumidityPct}%` : ""}</small>}>
+          <Section title="Weather" actions={<small className="trn-muted">Limits: {[th.maxWindMph !== "" ? `wind ≤ ${th.maxWindMph} mph` : "", th.maxGustMph !== "" ? `gusts ≤ ${th.maxGustMph} mph` : "", th.minHumidityPct ? `humidity ≥ ${th.minHumidityPct}%` : "", th.maxHeatIndexF !== "" ? `heat index ≤ ${th.maxHeatIndexF}°F` : ""].filter(Boolean).join(", ") || "none set"}</small>}>
             <div className="trn-grid">
               <Field label="Conditions"><input value={form.weather?.conditions || ""} disabled={readOnly || status === "completed"} onChange={(e) => setIn("weather", { conditions: e.target.value })} placeholder="Clear, overcast, rain…" /></Field>
               <Field label="Temperature (°F)"><input type="number" value={form.weather?.tempF ?? ""} disabled={readOnly || status === "completed"} onChange={(e) => setIn("weather", { tempF: e.target.value })} /></Field>
@@ -375,7 +381,7 @@ export function BurnDetail({ initial, onBack, focusTab }) {
       {tab === "day" ? (
         <>
           <Section title="Pre-burn safety checks" actions={<small className="trn-muted">Required before the burn can start</small>}>
-            <div className="trn-checks">{PREBURN_CHECKS.map(([k, label]) => <Check key={k} checked={form.preBurn?.[k]} disabled={dayLocked} onChange={(v) => setIn("preBurn", { [k]: v })}>{label}</Check>)}</div>
+            <div className="trn-checks">{preChecks.map((c) => <Check key={c.key} checked={form.preBurn?.[c.key]} disabled={dayLocked} onChange={(v) => setIn("preBurn", { [c.key]: v })}>{c.label}{c.required ? "" : " (optional)"}{c.citation ? <small className="trn-muted"> — {c.citation}</small> : null}</Check>)}</div>
             <p className="trn-muted">Mark each student briefed and walked through on the Roles & people tab.</p>
             {status === "planning" ? <p className="trn-callout info">These open once the plan is approved.</p> : null}
           </Section>
@@ -413,14 +419,14 @@ export function BurnDetail({ initial, onBack, focusTab }) {
       {tab === "post" ? (
         <Section title="Post-burn" actions={status === "closed" && !live?.trainingRecordId && t.flags.canEdit ? <button type="button" className="primary-button" onClick={() => setMakeRecord(true)}><ClipboardCheck size={14} /> Create training record</button> : (live?.trainingRecordId ? <small className="trn-muted">Training record {live.trainingRecordId}</small> : null)}>
           {!["completed", "closed"].includes(status) ? <p className="trn-callout info">Post-burn items open after the burn ends.</p> : null}
-          <div className="trn-checks">{POSTBURN_CHECKS.map(([k, label]) => <Check key={k} checked={form.postBurn?.[k]} disabled={readOnly || status !== "completed"} onChange={(v) => setIn("postBurn", { [k]: v })}>{label}</Check>)}</div>
+          <div className="trn-checks">{postChecks.map((c) => <Check key={c.key} checked={form.postBurn?.[c.key]} disabled={readOnly || status !== "completed"} onChange={(v) => setIn("postBurn", { [c.key]: v })}>{c.label}{c.required ? "" : " (optional)"}{c.citation ? <small className="trn-muted"> — {c.citation}</small> : null}</Check>)}</div>
           <div className="trn-grid">
             <Field label="Injuries and near misses" wide><textarea rows={2} value={form.postBurn?.injuries || ""} disabled={readOnly || status !== "completed"} onChange={(e) => setIn("postBurn", { injuries: e.target.value })} placeholder="None, or describe and reference the injury / incident report" /></Field>
             <Field label="Equipment damage"><textarea rows={2} value={form.postBurn?.equipmentDamage || ""} disabled={readOnly || status !== "completed"} onChange={(e) => setIn("postBurn", { equipmentDamage: e.target.value })} /></Field>
             <Field label="Fire watch / site hand-back"><textarea rows={2} value={form.postBurn?.fireWatch || ""} disabled={readOnly || status !== "completed"} onChange={(e) => setIn("postBurn", { fireWatch: e.target.value })} /></Field>
             <Field label="Debrief / after-action notes" wide><textarea rows={4} value={form.postBurn?.debriefNotes || ""} disabled={readOnly || status !== "completed"} onChange={(e) => setIn("postBurn", { debriefNotes: e.target.value })} placeholder="What went well, what to change, follow-ups" /></Field>
           </div>
-          {status === "completed" ? (postBurnProblems(form).length ? <ul className="trn-callout warning">{postBurnProblems(form).map((p) => <li key={p}>{p}</li>)}</ul> : <p className="trn-callout success">Ready to close out. An approver closes the burn; then create the training record.</p>) : null}
+          {status === "completed" ? (postBurnProblems(form, config).length ? <ul className="trn-callout warning">{postBurnProblems(form, config).map((p) => <li key={p}>{p}</li>)}</ul> : <p className="trn-callout success">Ready to close out. An approver closes the burn; then create the training record.</p>) : null}
           {status === "closed" ? <p className="trn-muted">Closed by {live?.closedByName} on {String(live?.closedAt || "").slice(0, 10)}. The training record carries the roster, roles, hours and the live-fire checklist into the normal approval workflow.</p> : null}
         </Section>
       ) : null}
@@ -452,13 +458,13 @@ function stripMeta(b) {
 
 export default function LiveFireBurns({ onOpen }) {
   const t = useTraining();
-  const settings = liveFireSettings(t.settings);
+  const config = useMemo(() => liveFireConfig(t.settings), [t.settings]);
   const [filter, setFilter] = useState("open");
   const rows = useMemo(() => t.liveFireBurns
     .filter((b) => filter === "all" || (filter === "open" ? !["closed", "cancelled"].includes(b.status) : b.status === filter))
-    .map((b) => ({ ...b, gng: goNoGo(b, { structure: t.liveFireStructures.find((s) => s.id === b.structureId) || null, settings }) }))
+    .map((b) => ({ ...b, gng: goNoGo(b, { structure: t.liveFireStructures.find((s) => s.id === b.structureId) || null, config }) }))
     .sort((a, b) => String(a.date || "").localeCompare(String(b.date || ""))),
-  [t.liveFireBurns, t.liveFireStructures, filter, settings]);
+  [t.liveFireBurns, t.liveFireStructures, filter, config]);
   return (
     <Section title="Burn plans" actions={t.flags.canEdit ? <button type="button" className="primary-button" onClick={() => onOpen({})}><CirclePlus size={14} /> New burn plan</button> : null}>
       <div className="trn-filters">

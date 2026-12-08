@@ -3,9 +3,9 @@ import { ArrowLeft, CirclePlus, FileUp, History, Home, Printer, Save, Trash2 } f
 import { useTraining } from "./useTrainingData.js";
 import { Badge, EmptyState, ErrorNote, Field, Notice, Section, Table } from "./TrainingUi.jsx";
 import {
-  CONSTRUCTION_TYPES, isItemRequired, liveFireSettings, nfaFireFlow, STRUCTURE_FLOW, STRUCTURE_SECTIONS, STRUCTURE_STATUSES,
-  structureMoveProblems, structureReadiness,
+  liveFireConfig, nfaFireFlow, STRUCTURE_FLOW, STRUCTURE_STATUSES, structureMoveProblems, structureReadiness,
 } from "../../lib/training/liveFire.js";
+import { itemDueBy } from "../../lib/training/liveFireConfig.js";
 import { moveStructure, saveStructure } from "../../lib/training/liveFireService.js";
 import { uploadFirebaseFile } from "../../lib/firebaseClient.js";
 import { safeFileName } from "../../lib/storagePaths.js";
@@ -19,32 +19,41 @@ export function StructureStatus({ status }) {
 const DOC_KINDS = ["Owner agreement", "Proof of ownership", "Liability release", "Insurance letter", "Burn permit", "Air-quality notice", "Asbestos survey / report", "Asbestos notification", "Utility disconnect", "Site plan", "Floor plan", "Photo", "Demolition", "Other"];
 const DIRECTIONS = ["A (front)", "B (left)", "C (rear)", "D (right)", "Overhead", "Other"];
 
-function blankStructure() {
+function blankStructure(config) {
   return {
     name: "", address: "", city: "", state: "", zip: "", parcel: "", latitude: "", longitude: "",
     owner: { name: "", phone: "", email: "", mailingAddress: "" },
-    constructionType: CONSTRUCTION_TYPES[0], formerUse: "Single-family dwelling", stories: 1, lengthFt: "", widthFt: "", squareFeet: "", yearBuilt: "",
+    constructionType: config.constructionTypes[0] || "", formerUse: "Single-family dwelling", stories: 1, lengthFt: "", widthFt: "", squareFeet: "", yearBuilt: "",
     basement: "none", roofType: "", conditionNotes: "", acquiredDate: "", targetBurnDate: "",
     items: {}, exposures: [], waterSources: [], documents: [], demolition: { responsibleParty: "", contractor: "", scheduledDate: "", completedDate: "", dispositionNote: "" },
     status: "prospect",
   };
 }
 
-/** One checklist item: done, date, reference number and note. */
-function ChecklistItem({ item, value = {}, onChange, readOnly, required }) {
+/** One checklist item: done, date, reference number, expiry and note, with the department's citation and lead time. */
+function ChecklistItem({ item, value = {}, onChange, readOnly, targetDate }) {
   const set = (p) => onChange({ ...value, ...p });
+  const due = itemDueBy(item, targetDate);
+  const late = due && value.done && value.date && value.date > due;
   return (
-    <div className={`lf-item${value.done ? " done" : ""}`}>
+    <div className={`lf-item${value.done ? " done" : ""}${late ? " late" : ""}`}>
       <label className="trn-inline-label">
         <input type="checkbox" checked={Boolean(value.done)} disabled={readOnly}
           onChange={(e) => set({ done: e.target.checked, date: e.target.checked && !value.date ? new Date().toISOString().slice(0, 10) : value.date })} />
-        <span>{item.label}{required ? "" : <small className="trn-muted"> (optional)</small>}</span>
+        <span>{item.label}{item.required ? "" : <small className="trn-muted"> (optional)</small>}</span>
       </label>
+      {item.citation || item.leadDays !== "" ? (
+        <small className="trn-muted lf-hint">
+          {item.citation ? <>Ref: {item.citation}</> : null}
+          {item.leadDays !== "" ? <>{item.citation ? " · " : ""}At least {item.leadDays} {item.leadBasis === "business" ? "business" : "calendar"} day{Number(item.leadDays) === 1 ? "" : "s"} before the burn{due ? <> — due by <strong className={late ? "trn-tone-critical" : ""}>{due}</strong> for the {targetDate} target</> : null}</> : null}
+        </small>
+      ) : null}
       {item.hint ? <small className="trn-muted lf-hint">{item.hint}</small> : null}
       {value.done || value.note || value.ref ? (
         <div className="lf-item-meta">
           <input type="date" aria-label={`${item.label} date`} value={value.date || ""} disabled={readOnly} onChange={(e) => set({ date: e.target.value })} />
           {item.ref ? <input placeholder="Reference / permit #" aria-label={`${item.label} reference`} value={value.ref || ""} disabled={readOnly} onChange={(e) => set({ ref: e.target.value })} /> : null}
+          {item.expires ? <label className="lf-inline-date"><small className="trn-muted">Expires</small><input type="date" aria-label={`${item.label} expires`} value={value.expiresOn || ""} disabled={readOnly} onChange={(e) => set({ expiresOn: e.target.value })} /></label> : null}
           <input placeholder="Done by" aria-label={`${item.label} done by`} value={value.by || ""} disabled={readOnly} onChange={(e) => set({ by: e.target.value })} />
           <input className="trn-grow" placeholder="Note" aria-label={`${item.label} note`} value={value.note || ""} disabled={readOnly} onChange={(e) => set({ note: e.target.value })} />
         </div>
@@ -72,13 +81,15 @@ function Rows({ rows = [], onChange, columns, blank, readOnly, addLabel }) {
   );
 }
 
-const STRUCTURE_TABS = [["property", "Property & owner"], ...STRUCTURE_SECTIONS.filter((s) => s.key !== "site").map((s) => [s.key, s.title]), ["site", "Exposures & site"], ["documents", "Documents & photos"], ["closeout", "Demolition & close-out"], ["history", "History"]];
 
 export function StructureDetail({ initial, onBack, onSaved }) {
   const t = useTraining();
-  const settings = liveFireSettings(t.settings);
+  const config = useMemo(() => liveFireConfig(t.settings), [t.settings]);
   const live = t.liveFireStructures.find((s) => s.id === initial?.id);
-  const [form, setForm] = useState(() => ({ ...blankStructure(), ...(live || initial || {}) }));
+  const [form, setForm] = useState(() => ({ ...blankStructure(config), ...(live || initial || {}) }));
+  const activeSections = config.structureSections.filter((s) => s.active !== false);
+  const hasSite = activeSections.some((s) => s.key === "site");
+  const structureTabs = [["property", "Property & owner"], ...activeSections.filter((s) => s.key !== "site").map((s) => [s.key, s.title]), ["site", hasSite ? activeSections.find((s) => s.key === "site").title : "Exposures & site"], ["documents", "Documents & photos"], ["closeout", "Demolition & close-out"], ["history", "History"]];
   const [tab, setTab] = useState("property");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -87,7 +98,7 @@ export function StructureDetail({ initial, onBack, onSaved }) {
   const set = (p) => setForm((f) => ({ ...f, ...p }));
   const status = live?.status || form.status || "prospect";
   const readOnly = !t.flags.canEdit || status === "closed";
-  const readiness = structureReadiness(form, settings);
+  const readiness = structureReadiness(form, config, { burnDate: form.targetBurnDate });
   const dirty = JSON.stringify({ ...live, history: null }) !== JSON.stringify({ ...form, status, history: null });
   const burns = t.liveFireBurns.filter((b) => b.structureId && b.structureId === form.id);
 
@@ -109,7 +120,7 @@ export function StructureDetail({ initial, onBack, onSaved }) {
     if (!saved) return;
     setBusy("move");
     try {
-      await moveStructure(t.departmentId, saved.id, next, t.actor, settings, moveNote);
+      await moveStructure(t.departmentId, saved.id, next, t.actor, config, moveNote);
       setMoveNote("");
       setNotice(`Status changed to ${STRUCTURE_STATUSES[next].label.toLowerCase()}.`);
     } catch (e) { setError(friendlyError(e, "Couldn't change the status.")); } finally { setBusy(""); }
@@ -130,14 +141,15 @@ export function StructureDetail({ initial, onBack, onSaved }) {
     } catch (e) { setError(friendlyError(e, "Couldn't upload the file.")); } finally { setBusy(""); }
   }
 
-  const sectionOf = (key) => STRUCTURE_SECTIONS.find((s) => s.key === key);
+  const sectionOf = (key) => activeSections.find((s) => s.key === key);
   const renderChecklist = (key) => {
     const section = sectionOf(key);
-    const items = section.items.map(([k, label, opts = {}]) => ({ key: k, label, ...opts }));
+    if (!section) return null;
+    const items = section.items.filter((i) => i.active !== false);
     return (
       <div className="lf-checklist">
         {items.map((item) => (
-          <ChecklistItem key={item.key} item={item} required={isItemRequired(item, settings)} readOnly={readOnly}
+          <ChecklistItem key={item.key} item={item} targetDate={form.targetBurnDate} readOnly={readOnly}
             value={form.items?.[item.key]} onChange={(v) => set({ items: { ...(form.items || {}), [item.key]: v } })} />
         ))}
       </div>
@@ -171,11 +183,13 @@ export function StructureDetail({ initial, onBack, onSaved }) {
           <button key={s.key} type="button" className={`lf-chip${s.done === s.required ? " ok" : ""}`} onClick={() => setTab(s.key)}>{s.title} {s.done}/{s.required}</button>
         ))}</div>
         {readiness.problems.length ? <ul className="trn-callout warning">{readiness.problems.map((p) => <li key={p}>{p}</li>)}</ul> : <p className="trn-callout success">Every required item is complete. This structure can be marked ready to burn.</p>}
+        {readiness.timing.length ? <ul className="trn-callout warning">{readiness.timing.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+        {!config.siteTypes.acquired ? <p className="trn-callout warning">This department's live fire rules don't allow acquired-structure burns. Structures can be recorded but not prepared or scheduled.</p> : null}
         {flow.length ? (
           <div className="lf-moves">
             <span className="trn-muted">Move to:</span>
             {flow.map((n) => {
-              const problems = structureMoveProblems({ ...form, status }, n, settings);
+              const problems = structureMoveProblems({ ...form, status }, n, config);
               return <button key={n} type="button" className={n === "ready" ? "primary-button" : "secondary-button"} disabled={Boolean(busy) || problems.length > 0} title={problems.join(" ")} onClick={() => move(n)}>{STRUCTURE_STATUSES[n].label}</button>;
             })}
             <input className="trn-grow" placeholder="Note (required to withdraw)" value={moveNote} onChange={(e) => setMoveNote(e.target.value)} aria-label="Status change note" />
@@ -184,7 +198,7 @@ export function StructureDetail({ initial, onBack, onSaved }) {
       </div>
 
       <nav className="inspections-subnav lf-tabs" aria-label="Structure sections">
-        {STRUCTURE_TABS.map(([k, label]) => <button key={k} type="button" className={`inspections-subnav-item${tab === k ? " active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
+        {structureTabs.map(([k, label]) => <button key={k} type="button" className={`inspections-subnav-item${tab === k ? " active" : ""}`} onClick={() => setTab(k)}>{label}</button>)}
       </nav>
 
       {tab === "property" ? (
@@ -205,7 +219,7 @@ export function StructureDetail({ initial, onBack, onSaved }) {
           </Section>
           <Section title="Building">
             <div className="trn-grid">
-              <Field label="Construction"><select value={form.constructionType} disabled={readOnly} onChange={(e) => set({ constructionType: e.target.value })}>{CONSTRUCTION_TYPES.map((c) => <option key={c}>{c}</option>)}</select></Field>
+              <Field label="Construction"><select value={form.constructionType} disabled={readOnly} onChange={(e) => set({ constructionType: e.target.value })}>{[...new Set([...config.constructionTypes, form.constructionType].filter(Boolean))].map((c) => <option key={c}>{c}{config.disallowedConstruction.includes(c) ? " — not allowed" : ""}</option>)}</select></Field>
               <Field label="Former use"><input value={form.formerUse} disabled={readOnly} onChange={(e) => set({ formerUse: e.target.value })} /></Field>
               <Field label="Stories"><input type="number" min="1" value={form.stories} disabled={readOnly} onChange={(e) => set({ stories: e.target.value })} /></Field>
               <Field label="Length (ft)"><input type="number" min="0" value={form.lengthFt} disabled={readOnly} onChange={(e) => set({ lengthFt: e.target.value, squareFeet: form.squareFeet || "" })} /></Field>
@@ -216,7 +230,7 @@ export function StructureDetail({ initial, onBack, onSaved }) {
               <Field label="Roof"><input value={form.roofType} disabled={readOnly} onChange={(e) => set({ roofType: e.target.value })} placeholder="Gable, asphalt shingle over plank…" /></Field>
               <Field label="Condition and hazards found" wide><textarea rows={3} value={form.conditionNotes} disabled={readOnly} onChange={(e) => set({ conditionNotes: e.target.value })} /></Field>
             </div>
-            {form.constructionType?.startsWith("Manufactured") ? <p className="trn-callout warning">Manufactured and mobile homes burn fast and collapse early; many departments and states don't allow them for live-fire training. Check your policy before going further.</p> : null}
+            {config.disallowedConstruction.includes(form.constructionType) ? <p className="trn-callout warning">{form.constructionType} construction isn't allowed for live-fire training under this department's rules.</p> : null}
           </Section>
           <Section title="Owner">
             <div className="trn-grid">
@@ -234,7 +248,7 @@ export function StructureDetail({ initial, onBack, onSaved }) {
 
       {tab === "site" ? (
         <>
-          <Section title="Exposures & site checklist">{renderChecklist("site")}</Section>
+          {hasSite ? <Section title={`${sectionOf("site").title} checklist`}>{renderChecklist("site")}</Section> : null}
           <Section title="Exposures">
             <Rows rows={form.exposures} readOnly={readOnly} onChange={(exposures) => set({ exposures })} addLabel="Add exposure"
               blank={{ side: "", description: "", distanceFt: "", protection: "" }}
@@ -293,15 +307,15 @@ export function StructureDetail({ initial, onBack, onSaved }) {
 
 export default function LiveFireStructures({ onOpen }) {
   const t = useTraining();
-  const settings = liveFireSettings(t.settings);
+  const config = useMemo(() => liveFireConfig(t.settings), [t.settings]);
   const [filter, setFilter] = useState("active");
   const [q, setQ] = useState("");
   const rows = useMemo(() => t.liveFireStructures
     .filter((s) => filter === "all" || (filter === "active" ? !["closed", "withdrawn"].includes(s.status) : s.status === filter))
     .filter((s) => !q.trim() || [s.name, s.address, s.city, s.owner?.name, s.parcel].join(" ").toLowerCase().includes(q.trim().toLowerCase()))
-    .map((s) => ({ ...s, readiness: structureReadiness(s, settings) }))
+    .map((s) => ({ ...s, readiness: structureReadiness(s, config) }))
     .sort((a, b) => (STRUCTURE_STATUSES[a.status || "prospect"]?.order ?? 9) - (STRUCTURE_STATUSES[b.status || "prospect"]?.order ?? 9) || String(a.targetBurnDate || "9").localeCompare(String(b.targetBurnDate || "9"))),
-  [t.liveFireStructures, filter, q, settings]);
+  [t.liveFireStructures, filter, q, config]);
 
   return (
     <Section title="Acquired structures" actions={t.flags.canEdit ? <button type="button" className="primary-button" onClick={() => onOpen({})}><CirclePlus size={14} /> Add structure</button> : null}>

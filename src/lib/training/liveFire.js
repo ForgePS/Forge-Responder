@@ -1,48 +1,22 @@
 /**
  * Live Fire Training — burn plans and acquired structures.
  *
- * Pure functions only (no Firestore): checklists, readiness, the go/no-go
- * evaluation, water-supply math, the burn workflow and the hand-off to a
- * training record. The service layer and the UI call these; the unit tests
- * exercise them directly.
+ * Pure functions only (no Firestore): readiness, the go/no-go evaluation,
+ * water-supply math, the burn workflow and the hand-off to a training record.
  *
- * The checklist wording is the department's own, written for this module. It is
- * not text from NFPA 1403 / NFPA 1400 (Ch. 16–21) or any other standard: each
- * department maps the items to the edition it has adopted and its state and local
- * rules, and can switch optional items on or off in Live Fire settings.
+ * Every checklist, role, limit, lead time and citation comes from the tenant's
+ * configuration (liveFireConfig.js), so each department enforces its own state
+ * and local regulations. Functions take that resolved `config`; when it's left
+ * out they use the Forge Responder baseline.
  */
+import { activeChecks, activeRoles, BASELINE_CONFIG, configItems, daysBetween, itemDueBy, liveFireConfig } from "./liveFireConfig.js";
 
-// ---------------------------------------------------------------- settings
-
-export const LIVE_FIRE_DEFAULT_SETTINGS = {
-  standardRef: "NFPA 1403 (2018) / NFPA 1400 Ch. 16–21",
-  maxStudentsPerInstructor: 5,
-  maxWindMph: 15,
-  minHumidityPct: 0,
-  inspectionValidDays: 7,
-  requireLienholderConsent: false,
-  requireLegalReview: false,
-  requireLeadPaintEval: false,
-  optionalItemsRequired: [],
-};
-
-export function liveFireSettings(settings = {}) {
-  const lf = settings?.liveFire || {};
-  const merged = { ...LIVE_FIRE_DEFAULT_SETTINGS, ...lf };
-  for (const k of ["maxStudentsPerInstructor", "maxWindMph", "minHumidityPct", "inspectionValidDays"]) {
-    const n = Number(merged[k]);
-    merged[k] = Number.isFinite(n) && n >= 0 ? n : LIVE_FIRE_DEFAULT_SETTINGS[k];
-  }
-  merged.optionalItemsRequired = Array.isArray(merged.optionalItemsRequired) ? merged.optionalItemsRequired : [];
-  return merged;
-}
+export { liveFireConfig };
+const BASE = liveFireConfig({});
+const norm = (v) => String(v || "").trim().toLowerCase();
+const today0 = () => new Date().toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- acquired structures
-
-export const CONSTRUCTION_TYPES = [
-  "Wood frame", "Balloon frame", "Ordinary (masonry walls, wood interior)", "Masonry / block", "Brick veneer", "Metal",
-  "Manufactured / mobile home", "Mixed", "Unknown",
-];
 
 export const STRUCTURE_STATUSES = {
   prospect: { label: "Prospect", tone: "neutral", order: 0 },
@@ -66,139 +40,73 @@ export const STRUCTURE_FLOW = {
 };
 
 /**
- * Checklist sections. Each item: [key, label, { optional, setting, ref, hint }]
- *  - optional: not required unless switched on (settings.optionalItemsRequired or `setting`)
- *  - ref: the item takes a reference number (permit #, confirmation #, report #)
+ * Readiness of an acquired structure against the tenant's checklist.
+ * `burnDate` (optional) adds lead-time and expiry checks for that date.
  */
-export const STRUCTURE_SECTIONS = [
-  {
-    key: "legal", title: "Acquisition & legal",
-    items: [
-      ["ownerAgreement", "Signed owner permission / donation agreement on file", { ref: true }],
-      ["proofOfOwnership", "Ownership verified (deed, tax roll or title)", { ref: true }],
-      ["liabilityRelease", "Hold-harmless / liability release signed by the owner"],
-      ["insuranceNotified", "Owner's property insurance cancelled or insurer notified in writing"],
-      ["lienholderConsent", "Mortgage holder / lienholder consent obtained", { optional: true, setting: "requireLienholderConsent" }],
-      ["demolitionAgreed", "Responsibility for post-burn demolition, debris and foundation removal agreed in writing"],
-      ["legalReview", "Agreement reviewed by the jurisdiction's attorney", { optional: true, setting: "requireLegalReview" }],
-    ],
-  },
-  {
-    key: "permits", title: "Permits & notifications",
-    items: [
-      ["burnPermit", "Burn / open-burning permit issued", { ref: true }],
-      ["airQuality", "State air-quality / environmental agency notified or approval received", { ref: true }],
-      ["asbestosNotice", "Asbestos / demolition notification filed with the regulating agency", { ref: true, hint: "The federal asbestos NESHAP requires written notice before demolition, including intentional burning. Confirm the lead time with your state agency." }],
-      ["buildingOfficial", "Building official notified; demolition permit obtained if required", { ref: true }],
-      ["neighbors", "Adjacent owners and residents notified of the burn date"],
-      ["dispatch", "Dispatch / communications center notified"],
-      ["lawEnforcement", "Law enforcement notified for traffic and scene control"],
-      ["mutualAid", "Neighboring and mutual-aid departments notified", { optional: true }],
-      ["roadClosure", "Road closure or traffic-control plan approved", { optional: true, ref: true }],
-      ["publicInfo", "Public information release issued", { optional: true }],
-    ],
-  },
-  {
-    key: "environmental", title: "Environmental & hazards",
-    items: [
-      ["asbestosSurvey", "Asbestos inspection by an accredited inspector completed", { ref: true }],
-      ["asbestosClear", "Asbestos-containing material abated, or confirmed not present"],
-      ["leadPaint", "Lead-based paint evaluated", { optional: true, setting: "requireLeadPaintEval" }],
-      ["hazmatRemoved", "Hazardous materials removed (fuels, chemicals, pesticides, paints, batteries)"],
-      ["tanksCylinders", "Fuel tanks and propane / compressed-gas cylinders removed or made safe"],
-      ["refrigerantsMercury", "Refrigerants, mercury devices and fluorescent lamps removed", { optional: true }],
-      ["wellsSeptic", "Wells, cisterns and septic tanks located, covered and marked"],
-      ["pests", "Structure checked for animals and insect nests", { optional: true }],
-    ],
-  },
-  {
-    key: "utilities", title: "Utilities",
-    items: [
-      ["electric", "Electric service disconnected by the utility (not just the main breaker)", { ref: true }],
-      ["gas", "Natural gas / propane shut off and meter or tank removed by the provider", { ref: true }],
-      ["water", "Water service status confirmed (shut off, or kept for training with backflow protection)"],
-      ["telecom", "Telephone, cable and internet services disconnected", { ref: true }],
-      ["overheadLines", "Overhead lines near the structure de-energized, relocated or protected"],
-    ],
-  },
-  {
-    key: "preparation", title: "Structure preparation",
-    items: [
-      ["structuralAssessment", "Structural condition assessed (floors, walls, roof, stairs, porches)"],
-      ["floorOpenings", "Holes in floors and walls repaired; openings to lower levels secured"],
-      ["stairs", "Stairs and railings sound and in place"],
-      ["exitPaths", "At least two exit paths identified and kept clear from every fire room and the floor above"],
-      ["openings", "Doors and windows operable for ventilation and egress; unused openings secured"],
-      ["interiorFinishes", "Combustible finishes not part of the planned fire load removed (carpet, padding, low-density board, foam, plastics)"],
-      ["debris", "Furniture, trash and debris removed from the structure and yard"],
-      ["voids", "Attics and concealed spaces checked; voids opened or protected against hidden fire travel"],
-      ["basement", "Basement and crawl spaces secured or made inaccessible"],
-      ["chimneys", "Chimneys and masonry checked for collapse hazard"],
-      ["fireRooms", "Fire rooms designated and marked; adjoining rooms checked"],
-      ["collapseZone", "Collapse zone established and marked"],
-      ["roofVent", "Roof checked; ventilation openings pre-cut", { optional: true }],
-    ],
-  },
-  {
-    key: "site", title: "Exposures & site",
-    items: [
-      ["exposuresIdentified", "Exposures identified (buildings, vehicles, lines, vegetation)"],
-      ["exposureProtection", "Exposure protection planned (lines, wetting, covers, removal)"],
-      ["vegetation", "Trees, brush and grass near the structure cleared or protected"],
-      ["apparatusLayout", "Apparatus access, staging and parking laid out away from the collapse zone"],
-      ["waterSources", "Water sources located and verified (hydrants flowed, drafting sites checked)"],
-      ["smokeImpact", "Smoke impact on roads, schools, hospitals and neighbors reviewed"],
-      ["siteSecurity", "Site secured against trespass between preparation and burn day"],
-      ["sitePlan", "Site plan drawn (structure, exposures, apparatus, water, zones, rehab, EMS)"],
-    ],
-  },
-  {
-    key: "final", title: "Final inspection",
-    items: [
-      ["iicInspection", "Final pre-burn inspection by the instructor-in-charge", { dated: true }],
-      ["soInspection", "Final pre-burn inspection by the safety officer", { dated: true }],
-      ["beforePhotos", "Before photos taken of each side and every fire room"],
-    ],
-  },
-];
-
-export const STRUCTURE_ITEMS = STRUCTURE_SECTIONS.flatMap((s) => s.items.map(([key, label, opts = {}]) => ({ key, label, section: s.key, sectionTitle: s.title, ...opts })));
-
-export function isItemRequired(item, settings = LIVE_FIRE_DEFAULT_SETTINGS) {
-  if (!item.optional) return true;
-  if (item.setting && settings[item.setting]) return true;
-  return (settings.optionalItemsRequired || []).includes(item.key);
-}
-
-/** Items still open for a structure, and per-section progress. */
-export function structureReadiness(structure = {}, settings = LIVE_FIRE_DEFAULT_SETTINGS) {
+export function structureReadiness(structure = {}, config = BASE, { burnDate = "", today = today0() } = {}) {
   const items = structure.items || {};
-  const sections = STRUCTURE_SECTIONS.map((s) => {
-    const all = STRUCTURE_ITEMS.filter((i) => i.section === s.key && (isItemRequired(i, settings) || items[i.key]?.done));
-    const required = all.filter((i) => isItemRequired(i, settings));
-    const done = required.filter((i) => items[i.key]?.done);
-    return { key: s.key, title: s.title, required: required.length, done: done.length };
+  const all = configItems(config);
+  const sections = config.structureSections.filter((s) => s.active !== false).map((s) => {
+    const req = all.filter((i) => i.section === s.key && i.required);
+    return { key: s.key, title: s.title, required: req.length, done: req.filter((i) => items[i.key]?.done).length };
   });
-  const open = STRUCTURE_ITEMS.filter((i) => isItemRequired(i, settings) && !items[i.key]?.done);
-  const missingRefs = STRUCTURE_ITEMS.filter((i) => i.ref && items[i.key]?.done && isItemRequired(i, settings) && !String(items[i.key]?.ref || "").trim());
-  const required = sections.reduce((a, s) => a + s.required, 0);
-  const done = sections.reduce((a, s) => a + s.done, 0);
+  const required = all.filter((i) => i.required);
+  const open = required.filter((i) => !items[i.key]?.done);
+  const missingRefs = required.filter((i) => i.ref && items[i.key]?.done && !String(items[i.key]?.ref || "").trim());
+  const missingDates = required.filter((i) => (i.dated || i.leadDays !== "") && items[i.key]?.done && !items[i.key]?.date);
+  const missingExpiry = required.filter((i) => i.expires && items[i.key]?.done && !items[i.key]?.expiresOn);
   const problems = [];
   if (!String(structure.address || "").trim()) problems.push("Enter the structure's address.");
   if (!String(structure.owner?.name || "").trim()) problems.push("Name the property owner.");
+  if (structure.constructionType && config.disallowedConstruction.includes(structure.constructionType)) {
+    problems.push(`${structure.constructionType} construction isn't allowed for live-fire training under this department's rules.`);
+  }
   if (open.length) problems.push(`${open.length} required checklist item${open.length === 1 ? "" : "s"} still open.`);
-  if (missingRefs.length) problems.push(`Add the reference number for: ${missingRefs.map((i) => i.label.split(" (")[0].toLowerCase()).join("; ")}.`);
-  if (!(structure.exposures || []).length && !items.exposuresIdentified?.note) problems.push("List the exposures (or note that there are none) on the site tab.");
-  return { sections, open, missingRefs, required, done, percent: required ? Math.round((done / required) * 100) : 0, problems, ready: problems.length === 0 };
+  if (missingRefs.length) problems.push(`Add the reference number for: ${missingRefs.map((i) => i.label).join("; ")}.`);
+  if (missingDates.length) problems.push(`Date: ${missingDates.map((i) => i.label).join("; ")}.`);
+  if (missingExpiry.length) problems.push(`Enter the expiration date for: ${missingExpiry.map((i) => i.label).join("; ")}.`);
+  const expired = required.filter((i) => i.expires && items[i.key]?.expiresOn && items[i.key].expiresOn < today);
+  for (const i of expired) problems.push(`${i.label} expired ${items[i.key].expiresOn}.`);
+  const exposureItem = all.find((i) => i.key === "exposuresIdentified");
+  if (exposureItem && !(structure.exposures || []).length && !items.exposuresIdentified?.note) problems.push("List the exposures (or note that there are none) on the site tab.");
+  const timing = burnDate ? structureTimingProblems(structure, config, burnDate) : [];
+  const reqCount = sections.reduce((a, s) => a + s.required, 0);
+  const doneCount = sections.reduce((a, s) => a + s.done, 0);
+  return {
+    sections, open, missingRefs, required: reqCount, done: doneCount,
+    percent: reqCount ? Math.round((doneCount / reqCount) * 100) : 0,
+    problems, timing, ready: problems.length === 0,
+  };
+}
+
+/**
+ * Lead times and expirations checked against a burn date: an item with a lead
+ * time must be completed (dated) on or before its due date, and a permit with an
+ * expiry must still be valid on the burn date.
+ */
+export function structureTimingProblems(structure = {}, config = BASE, burnDate = "") {
+  if (!burnDate) return [];
+  const items = structure.items || {};
+  const problems = [];
+  for (const i of configItems(config).filter((x) => x.required || items[x.key]?.done)) {
+    const v = items[i.key] || {};
+    const due = itemDueBy(i, burnDate);
+    const cite = i.citation ? ` (${i.citation})` : "";
+    if (due && (!v.done || !v.date)) problems.push(`${i.label} must be done by ${due} for a ${burnDate} burn${cite}.`);
+    else if (due && v.date > due) problems.push(`${i.label} was done ${v.date}; for a ${burnDate} burn it was due by ${due}${cite}.`);
+    if (i.expires && v.done && v.expiresOn && v.expiresOn < burnDate) problems.push(`${i.label} expires ${v.expiresOn}, before the burn date${cite}.`);
+  }
+  return problems;
 }
 
 /** Can a structure move to `next`? Returns problems (empty = OK). */
-export function structureMoveProblems(structure = {}, next, settings = LIVE_FIRE_DEFAULT_SETTINGS) {
+export function structureMoveProblems(structure = {}, next, config = BASE) {
   const from = structure.status || "prospect";
   if (!STRUCTURE_STATUSES[next]) return ["Unknown status."];
   if (!(STRUCTURE_FLOW[from] || []).includes(next)) return [`A structure that is ${STRUCTURE_STATUSES[from].label.toLowerCase()} can't move to ${STRUCTURE_STATUSES[next].label.toLowerCase()}.`];
+  if (["agreement", "preparing", "ready"].includes(next) && !config.siteTypes.acquired) return ["This department's rules don't allow acquired-structure burns."];
   if (next === "agreement" && !structure.items?.ownerAgreement?.done) return ["Record the signed owner agreement first."];
-  if (next === "ready") return structureReadiness(structure, settings).problems;
+  if (next === "ready") return structureReadiness(structure, config).problems;
   if (next === "closed" && !String(structure.demolition?.completedDate || "").trim() && !String(structure.demolition?.dispositionNote || "").trim()) {
     return ["Record the demolition / debris removal date or how the site was returned to the owner."];
   }
@@ -269,68 +177,7 @@ export const BURN_STATUSES = {
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
-/** Command and safety roles on burn day. [key, label, required] */
-export const BURN_ROLES = [
-  ["instructorInCharge", "Instructor-in-charge", true],
-  ["safetyOfficer", "Safety officer", true],
-  ["ignitionOfficer", "Ignition officer", true],
-  ["waterSupplyOfficer", "Water supply officer", true],
-  ["accountabilityOfficer", "Accountability officer", true],
-  ["ricLeader", "Rapid intervention crew leader", true],
-  ["emsLead", "EMS standby (unit / lead)", true],
-  ["rehabLead", "Rehab", false],
-  ["pio", "Public information / scene control", false],
-];
-
-/** Roles that can't be filled by the same person. */
-export const EXCLUSIVE_ROLE_PAIRS = [
-  ["safetyOfficer", "instructorInCharge"],
-  ["safetyOfficer", "ignitionOfficer"],
-  ["safetyOfficer", "ricLeader"],
-  ["ignitionOfficer", "instructorInCharge"],
-];
-
-export const PROHIBITED_FUELS = [
-  "Flammable or combustible liquids (gasoline, diesel, kerosene, accelerants)",
-  "Pressure-treated wood",
-  "Rubber, tires and plastics",
-  "Polyurethane foam and upholstered furniture",
-  "Straw or hay treated with pesticides or harmful chemicals",
-  "Materials of unknown composition",
-];
-
-/** Burn-day safety checks done before the first ignition. */
-export const PREBURN_CHECKS = [
-  ["ppeInspected", "Every participant's PPE and SCBA inspected; SCBA cylinders full"],
-  ["accountabilityInUse", "Accountability system in use (tags / board / electronic)"],
-  ["ricInPlace", "Rapid intervention crew staffed, equipped and in position"],
-  ["emsOnScene", "EMS unit on scene and assigned to the burn only"],
-  ["waterFlowed", "Attack and backup lines charged and flowed from their sources"],
-  ["commsChecked", "Radio check on the training and emergency channels"],
-  ["evacSignal", "Evacuation / emergency signal demonstrated to everyone"],
-  ["rehabSet", "Rehab area set up with shade, fluids and medical monitoring"],
-  ["decontSet", "Gross decontamination station set up"],
-  ["collapseZoneMarked", "Collapse zone and hot zone marked; spectators kept out"],
-  ["fuelInspected", "Fuel inspected: Class A only, none of the prohibited materials"],
-  ["oneFireRule", "Everyone briefed: one fire at a time, no fire in an exit path, no ignition without the IIC's order"],
-];
-
-export const POSTBURN_CHECKS = [
-  ["fireOut", "All fire extinguished and overhauled; structure checked for extension"],
-  ["postBurnInspection", "Post-burn inspection of the structure / prop completed"],
-  ["par", "Final personnel accountability report — all accounted for"],
-  ["grossDecon", "Gross decontamination performed on scene"],
-  ["gearBagged", "Contaminated gear bagged and sent for cleaning"],
-  ["hygiene", "Participants washed / showered and changed clothes promptly"],
-  ["exposureLogged", "Exposure recorded for every participant"],
-  ["medicalCheck", "Post-burn medical check / rehab release for every participant"],
-  ["debrief", "Debrief / after-action review held"],
-  ["siteSecured", "Site secured; fire watch or owner hand-back arranged"],
-];
-
 export const EVOLUTION_BLANK = { scenario: "", fireRoom: "", crews: "", fuel: "", ignitionTime: "", ignitedBy: "", knockdownTime: "", parTime: "", notes: "" };
-
-const norm = (v) => String(v || "").trim().toLowerCase();
 
 export function burnInstructors(burn = {}) {
   const list = (burn.instructors || []).filter((i) => String(i.name || i.personId || "").trim());
@@ -343,20 +190,21 @@ export function burnStudents(burn = {}) {
   return (burn.participants || []).filter((p) => p.attendance !== "absent" && p.attendance !== "excused");
 }
 
-export function ratioCheck(burn = {}, settings = LIVE_FIRE_DEFAULT_SETTINGS) {
+export function ratioCheck(burn = {}, config = BASE) {
   const students = burnStudents(burn).length;
   const instructors = burnInstructors(burn).length;
-  const max = Number(settings.maxStudentsPerInstructor) || LIVE_FIRE_DEFAULT_SETTINGS.maxStudentsPerInstructor;
+  const max = Number(config.thresholds.maxStudentsPerInstructor) || BASELINE_CONFIG.thresholds.maxStudentsPerInstructor;
   const ok = students === 0 ? true : instructors > 0 && students / instructors <= max;
   return { students, instructors, max, ok, needed: instructors >= Math.ceil(students / max) ? 0 : Math.ceil(students / max) - instructors };
 }
 
-export function roleProblems(burn = {}) {
+export function roleProblems(burn = {}, config = BASE) {
   const roles = burn.roles || {};
   const problems = [];
-  for (const [key, label, required] of BURN_ROLES) if (required && !String(roles[key] || "").trim()) problems.push(`Assign the ${label.toLowerCase()}.`);
-  const labelOf = Object.fromEntries(BURN_ROLES.map(([k, l]) => [k, l]));
-  for (const [a, b] of EXCLUSIVE_ROLE_PAIRS) {
+  const defs = activeRoles(config);
+  for (const r of defs) if (r.required && !String(roles[r.key] || "").trim()) problems.push(`Assign the ${r.label.toLowerCase()}.`);
+  const labelOf = Object.fromEntries(config.roles.map((r) => [r.key, r.label]));
+  for (const [a, b] of config.exclusiveRoles) {
     if (roles[a] && roles[b] && norm(roles[a]) === norm(roles[b])) problems.push(`The ${labelOf[a].toLowerCase()} can't also be the ${labelOf[b].toLowerCase()}.`);
   }
   const studentNames = new Set(burnStudents(burn).map((p) => norm(p.name)));
@@ -366,15 +214,16 @@ export function roleProblems(burn = {}) {
   return problems;
 }
 
-export function weatherProblems(burn = {}, settings = LIVE_FIRE_DEFAULT_SETTINGS) {
-  const w = burn.weather || {};
+const has = (v) => v !== "" && v !== undefined && v !== null && Number.isFinite(Number(v));
+
+export function weatherProblems(burn = {}, config = BASE) {
+  const w = burn.weather || {}; const th = config.thresholds;
   const problems = [];
   if (!w.checkedAt && !w.forecastChecked) problems.push("Check and record the weather for burn day.");
-  const wind = Number(w.windMph); const gust = Number(w.gustMph);
-  if (Number.isFinite(wind) && w.windMph !== "" && settings.maxWindMph && wind > settings.maxWindMph) problems.push(`Wind ${wind} mph is over the department limit of ${settings.maxWindMph} mph.`);
-  if (Number.isFinite(gust) && w.gustMph !== "" && settings.maxWindMph && gust > settings.maxWindMph * 1.5) problems.push(`Gusts of ${gust} mph are well over the wind limit.`);
-  const rh = Number(w.humidityPct);
-  if (settings.minHumidityPct && Number.isFinite(rh) && w.humidityPct !== "" && rh < settings.minHumidityPct) problems.push(`Relative humidity ${rh}% is under the department minimum of ${settings.minHumidityPct}%.`);
+  if (has(th.maxWindMph) && has(w.windMph) && Number(w.windMph) > Number(th.maxWindMph)) problems.push(`Wind ${w.windMph} mph is over the department limit of ${th.maxWindMph} mph.`);
+  if (has(th.maxGustMph) && has(w.gustMph) && Number(w.gustMph) > Number(th.maxGustMph)) problems.push(`Gusts of ${w.gustMph} mph are over the department limit of ${th.maxGustMph} mph.`);
+  if (has(th.minHumidityPct) && Number(th.minHumidityPct) > 0 && has(w.humidityPct) && Number(w.humidityPct) < Number(th.minHumidityPct)) problems.push(`Relative humidity ${w.humidityPct}% is under the department minimum of ${th.minHumidityPct}%.`);
+  if (has(th.maxHeatIndexF) && has(w.heatIndexF) && Number(w.heatIndexF) > Number(th.maxHeatIndexF)) problems.push(`Heat index ${w.heatIndexF}°F is over the department limit of ${th.maxHeatIndexF}°F.`);
   if (w.redFlag) problems.push("A red-flag warning or burn ban is in effect.");
   return problems;
 }
@@ -390,37 +239,32 @@ export function participantProblems(burn = {}) {
   return problems;
 }
 
-/** Burn-day items: briefing, walkthrough and pre-burn checks (needed to start, not to approve). */
-export function burnDayProblems(burn = {}) {
+/** Burn-day items: briefing, walkthrough and the department's pre-burn checks (needed to start, not to approve). */
+export function burnDayProblems(burn = {}, config = BASE) {
   const problems = [];
   const students = burnStudents(burn);
   const notBriefed = students.filter((p) => !p.briefed);
   if (notBriefed.length) problems.push(`${notBriefed.length} student${notBriefed.length === 1 ? " hasn't" : "s haven't"} been briefed.`);
   const noWalk = students.filter((p) => !p.walkthrough);
   if (noWalk.length) problems.push(`${noWalk.length} student${noWalk.length === 1 ? " hasn't" : "s haven't"} done the walkthrough.`);
-  const open = PREBURN_CHECKS.filter(([k]) => !burn.preBurn?.[k]);
+  const open = activeChecks(config.preBurnChecks).filter((c) => c.required && !burn.preBurn?.[c.key]);
   if (open.length) problems.push(`${open.length} pre-burn safety check${open.length === 1 ? "" : "s"} open.`);
   return problems;
 }
 
-function daysBetween(a, b) {
-  const d1 = Date.parse(`${a}T00:00:00Z`); const d2 = Date.parse(`${b}T00:00:00Z`);
-  if (!Number.isFinite(d1) || !Number.isFinite(d2)) return null;
-  return Math.round((d2 - d1) / 86400000);
-}
-
 /**
- * The go/no-go evaluation for a burn plan. Returns groups of blockers; the plan
- * can be approved only when every group is empty. Burn-day items are reported
- * separately (they're done on the day, before ignition).
+ * The go/no-go evaluation for a burn plan against the tenant's rules. Returns
+ * groups of blockers; the plan can be approved only when every group is empty.
+ * Burn-day items are reported separately (they're done on the day).
  */
-export function goNoGo(burn = {}, { structure = null, settings = LIVE_FIRE_DEFAULT_SETTINGS } = {}) {
+export function goNoGo(burn = {}, { structure = null, config = BASE } = {}) {
   const groups = [];
   const add = (key, title, problems) => groups.push({ key, title, problems });
   const plan = [];
   if (!String(burn.title || "").trim()) plan.push("Name the burn.");
   if (!burn.date) plan.push("Set the burn date.");
   if (!SITE_TYPES[burn.siteType]) plan.push("Choose the type of site.");
+  else if (!config.siteTypes[burn.siteType]) plan.push(`${SITE_TYPES[burn.siteType]} burns aren't allowed under this department's rules.`);
   if (!String(burn.emergencyPlan?.hospital || "").trim()) plan.push("Name the receiving hospital in the emergency plan.");
   if (!String(burn.comms?.primaryChannel || "").trim()) plan.push("Set the training radio channel.");
   if (!String(burn.comms?.emergencyChannel || "").trim()) plan.push("Set the emergency / mayday channel.");
@@ -429,20 +273,20 @@ export function goNoGo(burn = {}, { structure = null, settings = LIVE_FIRE_DEFAU
   add("plan", "Plan", plan);
 
   const site = [];
+  const validDays = config.thresholds.inspectionValidDays;
   if (burn.siteType === "acquired") {
     if (!burn.structureId) site.push("Link the acquired structure.");
     else if (!structure) site.push("The linked structure couldn't be found.");
     else {
       if (!["ready", "burned"].includes(structure.status)) site.push(`The structure is ${STRUCTURE_STATUSES[structure.status || "prospect"]?.label.toLowerCase() || "not ready"} — it must be marked ready to burn.`);
-      const r = structureReadiness(structure, settings);
+      const r = structureReadiness(structure, config, { burnDate: burn.date });
       if (!r.ready) site.push(...r.problems.map((p) => `Structure: ${p}`));
+      site.push(...r.timing.map((p) => `Structure: ${p}`));
       for (const key of ["iicInspection", "soInspection"]) {
         const done = structure.items?.[key];
+        const who = key === "iicInspection" ? "instructor-in-charge" : "safety officer";
         const age = done?.date && burn.date ? daysBetween(done.date, burn.date) : null;
-        if (done?.done && age !== null && settings.inspectionValidDays && (age > settings.inspectionValidDays || age < 0)) {
-          site.push(`The ${key === "iicInspection" ? "instructor-in-charge" : "safety officer"} inspection (${done.date}) must be within ${settings.inspectionValidDays} days before the burn.`);
-        }
-        if (done?.done && !done.date) site.push(`Date the ${key === "iicInspection" ? "instructor-in-charge" : "safety officer"} inspection.`);
+        if (done?.done && age !== null && validDays !== "" && (age > Number(validDays) || age < 0)) site.push(`The ${who} inspection (${done.date}) must be within ${validDays} days before the burn.`);
       }
       if (structure.status === "burned") site.push("This structure has already been burned and released.");
     }
@@ -453,22 +297,22 @@ export function goNoGo(burn = {}, { structure = null, settings = LIVE_FIRE_DEFAU
   }
   add("site", "Site", site);
 
-  add("roles", "Command & safety roles", roleProblems(burn));
-  const ratio = ratioCheck(burn, settings);
+  add("roles", "Command & safety roles", roleProblems(burn, config));
+  const ratio = ratioCheck(burn, config);
   add("people", "Students & instructors", [
     ...participantProblems(burn),
     ...(ratio.ok ? [] : [`${ratio.students} students with ${ratio.instructors} instructor${ratio.instructors === 1 ? "" : "s"} is over the ${ratio.max}:1 limit — add ${ratio.needed} more.`]),
   ]);
   add("water", "Water supply", waterSupplyProblems(burn.water));
   const fuel = [];
-  if (!burn.fuel?.classAOnly) fuel.push("Confirm the fuel is Class A materials only.");
-  if (!burn.fuel?.noProhibited) fuel.push("Confirm none of the prohibited fuels will be used.");
+  if (!burn.fuel?.classAOnly) fuel.push("Confirm the fuel is ordinary Class A material only.");
+  if (config.prohibitedFuels.length && !burn.fuel?.noProhibited) fuel.push("Confirm none of the prohibited fuels will be used.");
   if (!String(burn.fuel?.description || "").trim()) fuel.push("Describe the fuel and the load per evolution.");
   add("fuel", "Fuel", fuel);
-  add("weather", "Weather", weatherProblems(burn, settings));
+  add("weather", "Weather", weatherProblems(burn, config));
 
   const blockers = groups.flatMap((g) => g.problems);
-  return { groups, blockers, go: blockers.length === 0, ratio, burnDay: burnDayProblems(burn) };
+  return { groups, blockers, go: blockers.length === 0, ratio, burnDay: burnDayProblems(burn, config) };
 }
 
 /** Ignition log sanity checks: one fire at a time, ignition officer lights. */
@@ -489,9 +333,9 @@ export function evolutionWarnings(burn = {}) {
   return warnings;
 }
 
-export function postBurnProblems(burn = {}) {
+export function postBurnProblems(burn = {}, config = BASE) {
   const problems = [];
-  const open = POSTBURN_CHECKS.filter(([k]) => !burn.postBurn?.[k]);
+  const open = activeChecks(config.postBurnChecks).filter((c) => c.required && !burn.postBurn?.[c.key]);
   if (open.length) problems.push(`${open.length} post-burn item${open.length === 1 ? "" : "s"} open.`);
   if (!String(burn.postBurn?.debriefNotes || "").trim()) problems.push("Record the debrief notes.");
   if (!String(burn.postBurn?.injuries || "").trim()) problems.push("Record injuries and near misses (or \"None\").");
@@ -515,12 +359,13 @@ export const BURN_TRANSITIONS = {
 export const BURN_SERVER_FIELDS = [
   "createdAt", "createdBy", "createdByName", "approvedBy", "approvedByName", "approvedAt", "startedAt", "startedBy",
   "endedAt", "endedBy", "closedBy", "closedByName", "closedAt", "cancelReason", "trainingRecordId",
+  "configVersion", "configStandardRef", "configJurisdiction",
 ];
 
 /** Fields that may change on an approved plan without sending it back for re-approval (day-of updates). */
 export const DAY_OF_FIELDS = ["weather", "participants", "preBurn", "updatedAt", "updatedBy", "history"];
 
-export function canBurnTransition(burn = {}, action, actor = {}, { structure = null, settings = LIVE_FIRE_DEFAULT_SETTINGS, reason = "" } = {}) {
+export function canBurnTransition(burn = {}, action, actor = {}, { structure = null, config = BASE, reason = "" } = {}) {
   const t = BURN_TRANSITIONS[action];
   if (!t) return { ok: false, reason: "Unknown action." };
   const status = burn.status || "planning";
@@ -530,20 +375,29 @@ export function canBurnTransition(burn = {}, action, actor = {}, { structure = n
   if (t.reasonRequired && !String(reason).trim()) return { ok: false, reason: "Give a reason." };
   if (action === "approve") {
     if (actor.uid && actor.uid === burn.createdBy) return { ok: false, reason: "Someone other than the person who wrote the plan must approve it." };
-    const g = goNoGo(burn, { structure, settings });
+    const g = goNoGo(burn, { structure, config });
     if (!g.go) return { ok: false, reason: `Not ready: ${g.blockers[0]}${g.blockers.length > 1 ? ` (+${g.blockers.length - 1} more)` : ""}` };
   }
   if (action === "start") {
-    const g = goNoGo(burn, { structure, settings });
+    const g = goNoGo(burn, { structure, config });
     if (!g.go) return { ok: false, reason: `Conditions changed: ${g.blockers[0]}` };
     if (g.burnDay.length) return { ok: false, reason: `Before ignition: ${g.burnDay[0]}` };
-    if (burn.date && burn.date !== (actor.today || new Date().toISOString().slice(0, 10))) return { ok: false, reason: `This burn is planned for ${burn.date}.` };
+    if (burn.date && burn.date !== (actor.today || today0())) return { ok: false, reason: `This burn is planned for ${burn.date}.` };
   }
   if (action === "close") {
-    const p = postBurnProblems(burn);
+    const p = postBurnProblems(burn, config);
     if (p.length) return { ok: false, reason: p[0] };
   }
   return { ok: true, reason: "" };
+}
+
+/** What gets stamped on a burn when it's approved: which version of the department's rules it was checked against. */
+export function configStamp(config = BASE) {
+  return {
+    configVersion: config.version || 0,
+    configStandardRef: config.jurisdiction.standardRef || "",
+    configJurisdiction: [config.jurisdiction.ahj, config.jurisdiction.county, config.jurisdiction.state].filter(Boolean).join(", "),
+  };
 }
 
 /** Did an edit change anything beyond the day-of fields? (Approved plans then go back for re-approval.) */
@@ -584,7 +438,7 @@ export function trainingRecordFromBurn(burn = {}, structure = null) {
     location: site,
     description: [burn.objectives, burn.siteType ? SITE_TYPES[burn.siteType] : ""].filter(Boolean).join("\n"),
     objectives: burn.objectives || "",
-    standardsRef: burn.standardRef || "",
+    standardsRef: [burn.configStandardRef || burn.standardRef, burn.configJurisdiction].filter(Boolean).join(" — "),
     liveFireBurnId: burn.id || "",
     participants: (burn.participants || []).map((p) => ({ personId: String(p.personId || `EXT-${norm(p.name).replace(/\W+/g, "-")}`), name: p.name || "", rank: p.rank || "", attendance: p.attendance || "", creditedHours: "" })),
     instructors: burnInstructors(burn).map((i) => ({ personId: i.personId || "", name: i.name || "" })),

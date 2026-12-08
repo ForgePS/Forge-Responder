@@ -6,7 +6,9 @@ first contact with the owner to demolition. Everything is tenant-scoped under
 
 | Piece | File |
 | --- | --- |
-| Rules, checklists, go/no-go, workflow (pure) | `src/lib/training/liveFire.js` |
+| Per-tenant rules: baseline, normalize, validate, import/export, lead-time dates | `src/lib/training/liveFireConfig.js` |
+| Readiness, go/no-go, workflow (pure, driven by the tenant rules) | `src/lib/training/liveFire.js` |
+| Rules & regulations editor | `src/components/training/LiveFireRules.jsx` |
 | Firestore writes (transactions + audit) | `src/lib/training/liveFireService.js` |
 | Tab shell, overview, settings | `src/components/training/TrainingLiveFire.jsx` |
 | Burn plans | `src/components/training/LiveFireBurns.jsx` |
@@ -18,8 +20,35 @@ first contact with the owner to demolition. Everything is tenant-scoped under
 
 - `trainingLiveFireStructures` — acquired structures.
 - `trainingLiveFireBurns` — burn plans (acquired structure, burn building, gas-fired prop or exterior prop).
-- Settings live on `trainingSettings/main.liveFire`.
+- Each tenant's rules live on `trainingSettings/main.liveFire` (versioned; saved only by `manageTrainingConfig`).
 - Files: `departments/{id}/training/liveFire/{structureId}/…` (existing department storage rule).
+
+## Per-tenant rules (Live Fire → Rules & regulations)
+
+Nothing the module enforces is hard-coded for every department. Each tenant configures:
+
+- **Jurisdiction & regulations** — state, county/city, AHJ, standard and edition adopted, a list of
+  regulations (name, citation, link, what it requires), instructor notes, and who reviewed the rules
+  against local regulations and when (with a review-every-N-days reminder on the Overview).
+- **Limits & sites** — students per instructor, sustained wind, gusts, minimum humidity, maximum heat
+  index, how long final inspections stay valid; which burn-site types are allowed (e.g. no acquired
+  structures); construction types, with any marked "not allowed".
+- **Acquired-structure checklist** — sections and items (add, reword, reorder, turn off, make
+  optional/required), each with a citation and guidance, and flags: needs a reference #, needs a date,
+  **expires** (must still be valid on the burn date) and a **lead time** in calendar or business days
+  (must be completed that long before the burn — e.g. a state asbestos-notice period).
+- **Roles** — add/rename/require roles and define which pairs one person can't hold.
+- **Pre-burn and post-burn checks** — the department's own lists, with citations.
+- **Prohibited fuels.**
+- **Import / export** — JSON export to share a county or state template; import into a draft;
+  start over from the Forge Responder baseline.
+
+Departments that haven't saved rules run on the baseline, and the Overview says so. Locked items that
+drive the workflow (owner agreement; IIC and safety-officer final inspections; IIC, safety officer and
+ignition officer roles) can be reworded and cited but not removed or made optional. When a burn is
+approved it is stamped with the rules version, standard and jurisdiction it was checked against; open
+plans are re-checked whenever the rules change. Saves are version-checked so two officers editing at
+once can't overwrite each other.
 
 ## Acquired structures
 
