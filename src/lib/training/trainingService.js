@@ -40,6 +40,8 @@ export const TRAINING_COLLECTIONS = {
   reservations: "trainingReservations",
   standards: "trainingStandards",
   settings: "trainingSettings",
+  liveFireStructures: "trainingLiveFireStructures",
+  liveFireBurns: "trainingLiveFireBurns",
 };
 
 const C = TRAINING_COLLECTIONS;

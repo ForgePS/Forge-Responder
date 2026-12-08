@@ -16,6 +16,7 @@ import TrainingResources from "../components/training/TrainingResources.jsx";
 import TrainingCompliance from "../components/training/TrainingCompliance.jsx";
 import TrainingReports from "../components/training/TrainingReports.jsx";
 import TrainingAdmin from "../components/training/TrainingAdmin.jsx";
+import TrainingLiveFire from "../components/training/TrainingLiveFire.jsx";
 import LegacyTrainingLog from "./LegacyTrainingLog.jsx";
 import { buildEvidence, memberFromPersonnel } from "../lib/training/trainingEvidence.js";
 import { evaluateCompliance } from "../lib/training/trainingCompliance.js";
@@ -30,6 +31,7 @@ export const TRAINING_TABS = [
   ["courses", "Courses & Lesson Plans"],
   ["online", "Online Learning"],
   ["skills", "Skills & Evaluations"],
+  ["livefire", "Live Fire"],
   ["certifications", "Certifications & Qualifications"],
   ["ce", "EMS CE"],
   ["taskbooks", "Programs & Task Books"],
@@ -82,6 +84,7 @@ function TrainingModule({ tab, setTab, focus, go, legacy, onNavigate, onDutyIds 
     courses: <TrainingCourses />,
     online: <TrainingOnline onOpenAcademySettings={onNavigate ? () => onNavigate("Admin Console") : undefined} />,
     skills: <TrainingSkills focus={focus} />,
+    livefire: <TrainingLiveFire focus={focus} onDutyIds={onDutyIds} />,
     certifications: <TrainingCertifications go={go} compliance={compliance} onOpenCertifications={onNavigate ? () => onNavigate("Certifications") : undefined} />,
     ce: <TrainingCe />,
     taskbooks: <TrainingTaskBooks />,

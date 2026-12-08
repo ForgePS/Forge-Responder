@@ -284,3 +284,63 @@ describe("training dropdown lists", () => {
     await assertFails(deleteDoc(doc(db("officer"), `departments/${A}/dropdowns/trainingClasses`)));
   });
 });
+
+describe("live fire: acquired structures", () => {
+  const st = (id) => `departments/${A}/trainingLiveFireStructures/${id}`;
+  it("editors add prospects as themselves; members can read but not write; other departments can't read", async () => {
+    await assertSucceeds(setDoc(doc(db("officer"), st("S1")), { id: "S1", address: "1 Elm", status: "prospect", createdBy: "officer" }));
+    await assertFails(setDoc(doc(db("officer"), st("S2")), { id: "S2", status: "ready", createdBy: "officer" }));
+    await assertFails(setDoc(doc(db("officer"), st("S3")), { id: "S3", status: "prospect", createdBy: "bc" }));
+    await assertFails(setDoc(doc(db("ff"), st("S4")), { id: "S4", status: "prospect", createdBy: "ff" }));
+    await assertSucceeds(getDoc(doc(db("ff"), st("S1"))));
+    await assertFails(getDoc(doc(db("other"), st("S1"))));
+  });
+  it("closed-out structures never change, and only config managers delete early-stage ones", async () => {
+    await seed(st("S1"), { id: "S1", status: "closed", createdBy: "officer" });
+    await assertFails(updateDoc(doc(db("bc"), st("S1")), { notes: "x" }));
+    await seed(st("S2"), { id: "S2", status: "preparing", createdBy: "officer" });
+    await assertSucceeds(updateDoc(doc(db("officer"), st("S2")), { status: "ready" }));
+    await assertFails(updateDoc(doc(db("officer"), st("S2")), { createdBy: "bc" }));
+    await assertFails(deleteDoc(doc(db("bc"), st("S2"))));
+  });
+});
+
+describe("live fire: burn plans", () => {
+  const bp = (id) => `departments/${A}/trainingLiveFireBurns/${id}`;
+  const plan = (extra = {}) => ({ id: "B1", title: "Burn", status: "planning", createdBy: "officer", weather: {}, preBurn: {}, participants: [], ...extra });
+  it("editors create plans in planning as themselves", async () => {
+    await assertSucceeds(setDoc(doc(db("officer"), bp("B1")), plan()));
+    await assertFails(setDoc(doc(db("officer"), bp("B2")), plan({ id: "B2", status: "approved" })));
+    await assertFails(setDoc(doc(db("ff"), bp("B3")), plan({ id: "B3", createdBy: "ff" })));
+  });
+  it("only an approver who didn't write the plan can approve it", async () => {
+    await seed(bp("B1"), plan());
+    await assertFails(updateDoc(doc(db("officer"), bp("B1")), { status: "approved", approvedBy: "officer" }));
+    await seed(bp("B2"), plan({ id: "B2", createdBy: "bc" }));
+    await assertFails(updateDoc(doc(db("bc"), bp("B2")), { status: "approved", approvedBy: "bc" }));
+    await assertFails(updateDoc(doc(db("bc2"), bp("B1")), { status: "approved", approvedBy: "bc" }));
+    await assertSucceeds(updateDoc(doc(db("bc"), bp("B1")), { status: "approved", approvedBy: "bc" }));
+  });
+  it("editors can't skip approval or close a burn", async () => {
+    await seed(bp("B1"), plan());
+    await assertFails(updateDoc(doc(db("officer"), bp("B1")), { status: "active" }));
+    await seed(bp("B2"), plan({ id: "B2", status: "completed" }));
+    await assertFails(updateDoc(doc(db("officer"), bp("B2")), { status: "closed", closedBy: "officer" }));
+    await assertSucceeds(updateDoc(doc(db("bc"), bp("B2")), { status: "closed", closedBy: "bc" }));
+  });
+  it("an approved plan takes only day-of updates unless it goes back to planning", async () => {
+    await seed(bp("B1"), plan({ status: "approved", approvedBy: "bc" }));
+    await assertSucceeds(updateDoc(doc(db("officer"), bp("B1")), { weather: { windMph: 5 }, preBurn: { ppeInspected: true } }));
+    await assertFails(updateDoc(doc(db("officer"), bp("B1")), { title: "Changed" }));
+    await assertSucceeds(updateDoc(doc(db("officer"), bp("B1")), { title: "Changed", status: "planning", approvedBy: "" }));
+  });
+  it("approved burns start; active burns end; closed burns only take the record link", async () => {
+    await seed(bp("B1"), plan({ status: "approved", approvedBy: "bc" }));
+    await assertSucceeds(updateDoc(doc(db("officer"), bp("B1")), { status: "active" }));
+    await assertSucceeds(updateDoc(doc(db("officer"), bp("B1")), { status: "completed" }));
+    await seed(bp("B2"), plan({ id: "B2", status: "closed", closedBy: "bc" }));
+    await assertSucceeds(updateDoc(doc(db("officer"), bp("B2")), { trainingRecordId: "TR-1" }));
+    await assertFails(updateDoc(doc(db("officer"), bp("B2")), { title: "x" }));
+    await assertFails(updateDoc(doc(db("officer"), bp("B2")), { status: "planning" }));
+  });
+});
