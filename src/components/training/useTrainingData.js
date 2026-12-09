@@ -16,7 +16,7 @@ export function useTraining() {
 }
 
 /** Collections everyone with training access may list in full. */
-const OPEN = ["records", "templates", "courses", "sessions", "skills", "taskBooks", "requirements", "ceRuleSets", "resources", "reservations", "standards", "settings"];
+const OPEN = ["records", "templates", "courses", "sessions", "skills", "taskBooks", "requirements", "ceRuleSets", "resources", "reservations", "standards", "settings", "liveFireStructures", "liveFireBurns"];
 
 /**
  * Collections with private rows. Reviewers list them in full; everyone else lists
@@ -150,6 +150,8 @@ export function useTrainingData({ personnel = [], certifications = [], legacyTra
     resources: get("resources"),
     reservations: get("reservations"),
     standards: get("standards"),
+    liveFireStructures: get("liveFireStructures"),
+    liveFireBurns: get("liveFireBurns"),
     settings: (get("settings").find((s) => s.id === "main")) || {},
     myEnrollments,
     loaded,
