@@ -119,8 +119,8 @@ function TrainingModule({ tab, setTab, focus, go, legacy, onNavigate, onDutyIds 
   );
 }
 
-export default function TrainingPage({ query = "", records = [], setRecords, canEdit = false, personnel = [], certifications = [], scheduling = null, onNavigate }) {
-  const [tab, setTabState] = useState("dashboard");
+export default function TrainingPage({ initialTab = "dashboard", query = "", records = [], setRecords, canEdit = false, personnel = [], certifications = [], scheduling = null, onNavigate }) {
+  const [tab, setTabState] = useState(initialTab);
   const [focus, setFocus] = useState(null);
   const setTab = (id) => { setTabState(id); setFocus(null); };
   const go = (id, f = {}) => { setTabState(id); setFocus(f); };

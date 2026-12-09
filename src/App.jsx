@@ -307,6 +307,7 @@ const navGroups = [
       ["Personnel", Users],
       ["Certifications", FileCheck2],
       ["Training", BookOpen],
+      ["Live Fire", Flame],
       ["Academy Class Schedule", GraduationCap, FORGE_ACADEMY_CLASS_SCHEDULE_URL],
       ["Scheduling", CalendarDays],
       ["Time Sheets", Clock3],
@@ -1480,9 +1481,11 @@ function AppShell() {
         }
       />
     ) : <AccessDeniedModule name={current} />
-  ) : current === "Training" ? (
+  ) : current === "Training" || current === "Live Fire" ? (
     ["viewTraining", "editTraining", "approveTraining", "evaluateSkills", "manageTrainingConfig", "approveCeCredits"].some((key) => hasPermission(permissions, key)) ? (
       <TrainingPage
+        key={current}
+        initialTab={current === "Live Fire" ? "livefire" : "dashboard"}
         query={query}
         records={training}
         setRecords={setTraining}
