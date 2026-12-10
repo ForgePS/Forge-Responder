@@ -972,10 +972,15 @@ service cloud.firestore {
     // END parity:reportAgents
 
     // BEGIN parity:aiStudio — Board reports, document capture, incident videos (functions/lib/parity/aiStudio)
+    // Published board reports are read by viewers; drafts, versions and the audit trail
+    // only by members who write them. Captures and videos by members who use the agents.
     function parityAiStudioReadable(departmentId, collection) {
-      return (collection.matches("boardReport[A-Z].*")
+      return (collection == "boardReportPublished"
           && parityModuleOn(departmentId, "aiAgents")
           && memberCanAny(departmentId, ["viewBoardReports", "manageBoardReports"]))
+        || (collection.matches("boardReport[A-Z].*")
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["manageBoardReports"]))
         || (collection.matches("(docCapture|incidentVideo)[A-Z].*")
           && parityModuleOn(departmentId, "aiAgents")
           && memberCanAny(departmentId, ["useAiAgents"]));
