@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import {
   DEFAULTS,
   chunk,
+  functionsChangedSince,
   onlyArgument,
   parseArgs,
   resolveProjectId,
@@ -13,7 +14,10 @@ import {
 
 describe("deploy-functions-batched", () => {
   it("parses options and keeps the defaults", () => {
-    assert.deepEqual(parseArgs(["--project", "staging"]), { ...DEFAULTS, project: "staging", dryRun: false });
+    assert.deepEqual(parseArgs(["--project", "staging"]), { ...DEFAULTS, project: "staging", dryRun: false, since: "", startAt: 1 });
+    const resume = parseArgs(["--project", "staging", "--since", "abc1234", "--start-at", "12"]);
+    assert.equal(resume.since, "abc1234");
+    assert.equal(resume.startAt, 12);
     const custom = parseArgs(["--project", "prod", "--batch-size", "5", "--pause", "0", "--retry-pause", "30", "--dry-run"]);
     assert.equal(custom.batchSize, 5);
     assert.equal(custom.pauseSeconds, 0);
@@ -27,6 +31,8 @@ describe("deploy-functions-batched", () => {
     assert.throws(() => parseArgs(["--project", "staging", "--batch-size", "0"]), /1 or more/);
     assert.throws(() => parseArgs(["--project", "staging", "--pause", "-1"]), /0 or more/);
     assert.throws(() => parseArgs(["--project", "staging", "--force"]), /Unknown option/);
+    assert.throws(() => parseArgs(["--project", "staging", "--since", "a;rm -rf /"]), /git commit/);
+    assert.throws(() => parseArgs(["--project", "staging", "--start-at", "0"]), /1 or more/);
   });
 
   it("resolves .firebaserc aliases to project ids", () => {
@@ -45,5 +51,14 @@ describe("deploy-functions-batched", () => {
 
   it("builds the --only argument", () => {
     assert.equal(onlyArgument(["a", "b"]), "functions:a,functions:b");
+  });
+
+  it("deploys only when functions/ changed, and treats unknown commits as changed", () => {
+    const fakeGit = (known, diffStatus) => (cmd, args) =>
+      ({ status: args[0] === "cat-file" ? (known ? 0 : 128) : diffStatus });
+    assert.equal(functionsChangedSince("abc", fakeGit(true, 0)).changed, false);
+    assert.equal(functionsChangedSince("abc", fakeGit(true, 1)).changed, true);
+    assert.equal(functionsChangedSince("abc", fakeGit(true, 128)).changed, true);
+    assert.equal(functionsChangedSince("abc", fakeGit(false, 0)).changed, true);
   });
 });

@@ -10,6 +10,9 @@
 # to production. Add required reviewers to the "production" environment to
 # make every production deploy wait for approval.
 name: Deploy
+# The target and commit in each run's name let a later run find the last
+# commit successfully deployed to its target (see "Find the last deploy").
+run-name: Deploy ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'staging' }} ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
 
 on:
   workflow_run:
@@ -23,6 +26,10 @@ on:
         type: choice
         options: [staging, production]
         default: staging
+      all_functions:
+        description: Redeploy every Cloud Function even if functions/ is unchanged (for example, after changing a secret)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -70,6 +77,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SHA }}
+          fetch-depth: 0 # to compare functions/ with the last deployed commit
 
       - uses: actions/setup-node@v4
         with:
@@ -106,12 +114,40 @@ jobs:
       - name: Choose the Firebase project
         run: echo "FIREBASE_ALIAS=$([ "$TARGET" = "production" ] && echo prod || echo staging)" >> "$GITHUB_ENV"
 
+      # The newest earlier run for this target whose deploy job succeeded.
+      # None found (or "all_functions" ticked) means every function deploys.
+      - name: Find the last deploy
+        if: github.event_name != 'workflow_dispatch' || !inputs.all_functions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?status=success&per_page=50" \
+            --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID)
+                  | select(.display_title | test(\"^Deploy $TARGET [0-9a-f]{40}$\"))
+                  | \"\\(.id) \\(.display_title | split(\" \")[2])\"" > previous-runs.txt || true
+          while read -r id sha; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq '[.jobs[] | select(.name == "deploy")][0].conclusion' || true)
+            if [ "$result" = "success" ]; then
+              echo "Last successful $TARGET deploy: $sha (run $id)"
+              echo "LAST_DEPLOYED_SHA=$sha" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done < previous-runs.txt
+          echo "No earlier successful $TARGET deploy found; every function will deploy."
+
       # Functions first, a few at a time: deploying all 250+ at once runs into
       # Google's per-minute limits on Cloud Functions and Cloud Run changes (and
-      # staging's CPU limit). See scripts/deploy-functions-batched.mjs. A function
-      # removed from the code is never deleted here; delete it by hand.
+      # staging's CPU limit). All functions share one source package, so either
+      # functions/ changed and they all deploy, or it didn't and none do.
+      # See scripts/deploy-functions-batched.mjs. A function removed from the
+      # code is never deleted here; delete it by hand.
       - name: Deploy Cloud Functions
-        run: node scripts/deploy-functions-batched.mjs --project "$FIREBASE_ALIAS"
+        run: |
+          if [ -n "${LAST_DEPLOYED_SHA:-}" ]; then
+            node scripts/deploy-functions-batched.mjs --project "$FIREBASE_ALIAS" --since "$LAST_DEPLOYED_SHA"
+          else
+            node scripts/deploy-functions-batched.mjs --project "$FIREBASE_ALIAS"
+          fi
 
       # Rules after functions, so the new rules never go live before the
       # functions they expect.
