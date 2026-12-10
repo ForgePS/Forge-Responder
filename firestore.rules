@@ -936,10 +936,25 @@ service cloud.firestore {
     // END parity:controlledSubstances
 
     // BEGIN parity:performance — Response performance, accreditation, EMS performance (functions/lib/parity/performance)
+    // EMS rows (responsePerfEms*): EMS plan and viewEmsPerformance. Incident rows, flags and
+    // settings (other responsePerf*): Analytics plan and response performance or accreditation
+    // viewers (CFAI tables are built from the same rows). accreditation*: accreditation viewers.
+    // Audit events: managers only. Portal members read their own responses and training hours
+    // through callables, never these collections.
     function parityPerformanceReadable(departmentId, collection) {
-      return collection.matches("(responsePerf|accreditation)[A-Z].*")
-        && parityModuleOn(departmentId, "analytics")
-        && memberCanAny(departmentId, ["viewResponsePerformance", "viewAccreditationReports", "viewEmsPerformance"]);
+      return (collection.matches("responsePerfEms[A-Z].*")
+          && parityModuleOn(departmentId, "ems")
+          && memberCanAny(departmentId, ["viewEmsPerformance"]))
+        || (collection == "responsePerfAuditEvents"
+          && parityModuleOn(departmentId, "analytics")
+          && memberCanAny(departmentId, ["manageResponsePerformance", "manageHeatZoneSettings"]))
+        || (collection.matches("responsePerf[A-Z].*")
+          && !collection.matches("responsePerf(Ems|Audit)[A-Z].*")
+          && parityModuleOn(departmentId, "analytics")
+          && memberCanAny(departmentId, ["viewResponsePerformance", "viewAccreditationReports"]))
+        || (collection.matches("accreditation[A-Z].*")
+          && parityModuleOn(departmentId, "analytics")
+          && memberCanAny(departmentId, ["viewAccreditationReports"]));
     }
     // END parity:performance
 

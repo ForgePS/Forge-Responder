@@ -1,0 +1,25 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "responsePerfRows",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "responsePerfEmsRows",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "responsePerfAnomalies",
+      "fieldPath": "series",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "accreditationIsoYears",
+      "fieldPath": "members",
+      "indexes": []
+    }
+  ]
+}
