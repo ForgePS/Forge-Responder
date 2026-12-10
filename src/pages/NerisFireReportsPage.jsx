@@ -27,6 +27,8 @@ import { allocateRecordNumber } from "../lib/recordCounters.js";
 import { nerisReportNumberFormat } from "../lib/recordNumbering.js";
 import ForgeAiLaunchButton from "../components/forgeAi/ForgeAiLaunchButton.jsx";
 import { clearRecordToOpen, recordToOpen } from "../lib/forgeAi/launch.js";
+import { applyChange } from "../lib/reportAgents/fieldCatalog.js";
+import { takeDraftFromRecording } from "../lib/reportAgents/handoff.js";
 
 export { NERIS_REPORT_STATUSES };
 
@@ -91,6 +93,8 @@ export default function NerisFireReportsPage({
   const [online, setOnline] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
   const [savedAt, setSavedAt] = useState("");
   const creatingRef = useRef(false);
+  // Report assistant opened on a new draft from a dispatch recording (Dispatch Audio page).
+  const [assistantRequest, setAssistantRequest] = useState(null);
   const reviewerName = membership?.displayName || user?.displayName || user?.email || "";
 
   // CAD records to reseed reports from (the demo department's sample CAD feed; none elsewhere yet).
@@ -117,6 +121,25 @@ export default function NerisFireReportsPage({
       window.removeEventListener("offline", handleOffline);
     };
   }, [records, setRecords, settings]);
+
+  // "Start a NERIS draft from this" on the Dispatch Audio page: start the draft here and
+  // open the report assistant, which reads the recording and proposes what it found.
+  useEffect(() => {
+    const request = takeDraftFromRecording();
+    if (!request) return;
+    if (!canEdit) {
+      setMessage("You don't have permission to start incident reports.");
+      return;
+    }
+    startReport({
+      disciplines: request.disciplines,
+      incidentDate: request.incidentDate || todayIso(),
+      incidentAddress: request.incidentAddress,
+      dispatchAudioId: request.recordingId,
+    });
+    // Runs once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const sorted = useMemo(() => [...records].sort((a, b) => String(b.incidentDate || b.createdAt || "").localeCompare(String(a.incidentDate || a.createdAt || ""))), [records]);
   const counts = useMemo(() => Object.fromEntries(STATUS_GROUPS.map((g) => [g.id, g.statuses ? records.filter((r) => g.statuses.includes(r.status || "Draft")).length : records.length])), [records]);
@@ -172,6 +195,20 @@ export default function NerisFireReportsPage({
     });
   }
 
+  // Report assistant changes the member accepted, each already checked against the NERIS
+  // value sets. Applied to the latest copy of the report like every other edit.
+  function applyAgentChanges(accepted = []) {
+    if (!accepted.length) return;
+    const at = new Date().toISOString();
+    applyToSelected((current) => {
+      const next = accepted.reduce((r, a) => applyChange(r, a.change, { model: a.model, at }), current);
+      const patch = {};
+      for (const key of Object.keys(next)) if (next[key] !== current[key]) patch[key] = next[key];
+      return patch;
+    });
+    setMessage(`${accepted.length} change${accepted.length === 1 ? "" : "s"} from the report assistant added to the report.`);
+  }
+
   // `imported` is a draft that already has CAD data applied (Start a report → Import from CAD).
   async function startReport(details, imported = null) {
     if (creatingRef.current) return;
@@ -192,6 +229,7 @@ export default function NerisFireReportsPage({
         : fresh;
       setRecords((current) => [next, ...current]);
       setSelectedId(next.id);
+      setAssistantRequest(details?.dispatchAudioId ? { dispatchAudioId: details.dispatchAudioId, reportId: next.id } : null);
       setStarting(false);
       // Fill the building details in the background; the report opens right away.
       fillBuildingDetails(next).then((filled) => {
@@ -315,7 +353,9 @@ export default function NerisFireReportsPage({
           onNerisSubmitted={recordNerisApiSubmission}
           onOpenReport={setSelectedId}
           onDelete={deleteDraft}
-          onClose={() => { setSelectedId(""); setMessage(""); }}
+          onApplyAgentChanges={applyAgentChanges}
+          assistantRequest={assistantRequest?.reportId === selected.id ? assistantRequest : null}
+          onClose={() => { setSelectedId(""); setMessage(""); setAssistantRequest(null); }}
         />
       </div>
     );

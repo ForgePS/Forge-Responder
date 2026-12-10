@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { CheckCircle2, Loader2, RotateCcw, ShieldCheck, Sparkles, TriangleAlert, Wand2 } from "lucide-react";
 import { Field, TextArea } from "./NerisControls.jsx";
+import DictationButton, { joinDictation } from "../voice/DictationButton.jsx";
+import "../../styles/reportAgents.css";
 import { requestAiNarrative } from "../../lib/neris/aiNarrativeClient.js";
 import { generateDraftNarrative } from "../../lib/neris/narrative.js";
 import { narrativeText } from "../../lib/neris/reportModel.js";
@@ -90,6 +92,9 @@ export default function NerisAiNarrative({ report, departmentId, editable, onlin
           onChange={setNotes}
           placeholder={"- E1 arrived, smoke showing from 2nd floor\n- Pulled 1¾ to Delta side, knocked down in 5 min\n- Primary search negative\n- Overhaul, turned over to owner"}
         />
+        <div className="ra-dictate-row">
+          <DictationButton disabled={!editable || busy} onText={(chunk) => setNotes((v) => joinDictation(v, chunk))} />
+        </div>
         <div className="nr-ai-controls">
           <div className="nr-segmented nr-small" role="radiogroup" aria-label="Length">
             {STYLES.map((s) => (
@@ -129,6 +134,9 @@ export default function NerisAiNarrative({ report, departmentId, editable, onlin
           onChange={(value) => saveNarrative({ body: value })}
           placeholder="Write the narrative here, or use the AI writer."
         />
+        <div className="ra-dictate-row">
+          <DictationButton disabled={!editable || busy} onText={(chunk) => saveNarrative({ body: joinDictation(body, chunk) })} />
+        </div>
         {missing.length ? (
           <div className="nr-missing-facts">
             <strong>The AI left these out because they aren't in the report yet:</strong>
@@ -154,6 +162,9 @@ export default function NerisAiNarrative({ report, departmentId, editable, onlin
             disabled={!editable}
             onChange={(value) => onUpdateModule("core_mod_incident", "incident_narrative_impedance", value)}
           />
+          <div className="ra-dictate-row">
+            <DictationButton disabled={!editable} onText={(chunk) => onUpdateModule("core_mod_incident", "incident_narrative_impedance", joinDictation(report.modules?.core_mod_incident?.incident_narrative_impedance || "", chunk))} />
+          </div>
         </Field>
       </div>
     </div>
