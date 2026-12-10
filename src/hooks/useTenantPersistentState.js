@@ -71,6 +71,19 @@ export function useTenantPersistentState(departmentId, listKey, fallback, { enab
 
   const [items, setItems] = useState(() => readInitialItems(cacheKey, listKey, fallback));
   const [loaded, setLoaded] = useState(false);
+  // Which department/list `items` belongs to. When the department changes (creating a new one, switching
+  // tenants) the previous department's items must be dropped at once: otherwise they were still here when the
+  // new department's list turned out to be missing, and were saved into it (demo personnel and apparatus showing
+  // up in a brand-new department).
+  const [itemsKey, setItemsKey] = useState(cacheKey);
+  if (itemsKey !== cacheKey) {
+    const initial = readInitialItems(cacheKey, listKey, fallback);
+    itemsRef.current = initial;
+    loadedRef.current = false;
+    setItemsKey(cacheKey);
+    setItems(initial);
+    setLoaded(false);
+  }
 
   useEffect(() => {
     itemsRef.current = items;
@@ -161,9 +174,10 @@ export function useTenantPersistentState(departmentId, listKey, fallback, { enab
         return loadedList.items;
       }
 
+      // A list this department doesn't have yet starts from its own fallback only (empty for every real
+      // department), never from what is in memory, which may belong to the department open before this one.
       return resolveTenantListItems({
         remoteItems: [],
-        currentItems: itemsRef.current,
         fallbackItems: fallbackRef.current,
         listKey,
       });
