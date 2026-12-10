@@ -17,7 +17,11 @@ All Cloud Functions ship from one folder, so any change to it makes the Firebase
 - Cloud Run: *Write requests per minute per region*
 - On staging, Cloud Run's *total CPU per project per region* (20 vCPU)
 
-`scripts/deploy-functions-batched.mjs` deploys 10 functions at a time with a 90-second pause, retries failed batches once, and exits with an error if any still fail. Functions that haven't changed are skipped, so running it again only redeploys what is still out of date. When nothing in `functions/` changed, it finishes quickly.
+`scripts/deploy-functions-batched.mjs` deploys 10 functions at a time with a 90-second pause, retries failed batches once, and exits with an error if any still fail. A full run takes about an hour and 40 minutes.
+
+The Firebase CLI always redeploys a function named in `--only`, even if it hasn't changed. And all functions share one source package, so a change anywhere in `functions/` changes every one. So it's all or nothing: the workflow finds the commit of the last successful deploy to that target and passes it as `--since`. If `functions/` is the same as at that commit, the script deploys nothing and the step takes seconds. To force a full redeploy (for example after changing a function secret), run the workflow by hand and tick **Redeploy every Cloud Function**.
+
+If a run by hand stops partway, `--start-at <batch number>` resumes from that batch, and the script prints the exact command for any batch that still failed.
 
 If the limits are raised (in the Cloud console, **IAM & Admin → Quotas**), you can pass a bigger `--batch-size` or a shorter `--pause`.
 
@@ -31,7 +35,7 @@ npx firebase deploy --only firestore:rules,firestore:indexes,storage --project s
 npx firebase deploy --only hosting --project staging
 ```
 
-For production, use `--project prod`. `--dry-run` lists the batches without deploying.
+For production, use `--project prod`. `--dry-run` lists the batches without deploying, and `--since <commit>` skips the deploy when `functions/` hasn't changed since that commit.
 
 In Google Cloud Shell:
 
