@@ -263,6 +263,48 @@ service firebase.storage {
     // BEGIN parity:reportAgents — Dispatch audio recordings
     // END parity:reportAgents
     // BEGIN parity:aiStudio — Captured documents and incident video assets
+    // A captured paper record: parity/{departmentId}/aiStudio/captures/{captureId}/source.{ext}.
+    // The aiStudioCaptureCreate callable writes docCaptureRecords/{captureId} first; the uploader may
+    // then add exactly that one file (same type, under the size cap). Members who use the AI
+    // agents read it (the review screen shows it beside the fields). Never replaced or deleted
+    // from the browser: discarding goes through aiStudioCaptureDiscard. Not in the shared demo
+    // department (its login is public). Incident videos are rendered and downloaded in the
+    // browser; nothing is stored for them here.
+    function aiStudioEntitlements(departmentId) {
+      return /databases/(default)/documents/platformEntitlements/$(departmentId);
+    }
+    function aiStudioModuleOn(departmentId) {
+      return isPlatformCreator()
+        || !firestore.exists(aiStudioEntitlements(departmentId))
+        || firestore.get(aiStudioEntitlements(departmentId)).data.get("modules", null) == null
+        || "aiAgents" in firestore.get(aiStudioEntitlements(departmentId)).data.modules;
+    }
+    function aiStudioCapture(departmentId, captureId) {
+      return firestore.get(/databases/(default)/documents/departments/$(departmentId)/docCaptureRecords/$(captureId)).data;
+    }
+    match /parity/{departmentId}/aiStudio/captures/{captureId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && aiStudioModuleOn(departmentId)
+        && parityMemberCanAny(departmentId, ["useAiAgents"]);
+      allow create: if isAuthenticated()
+        && departmentId != "forge-demo"
+        && resource == null
+        && captureId.matches("DC-[A-Za-z0-9_-]{8,64}")
+        && fileName.matches("source[.](jpg|png|webp|pdf)")
+        && request.resource.contentType in ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        && request.resource.size < (request.resource.contentType == "application/pdf" ? 20 * 1024 * 1024 : 5 * 1024 * 1024)
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && canAccessDepartment(departmentId)
+        && aiStudioModuleOn(departmentId)
+        && parityMemberCanAny(departmentId, ["useAiAgents"])
+        && firestore.exists(/databases/(default)/documents/departments/$(departmentId)/docCaptureRecords/$(captureId))
+        && aiStudioCapture(departmentId, captureId).get("createdBy", "") == request.auth.uid
+        && aiStudioCapture(departmentId, captureId).get("status", "") == "awaiting_upload"
+        && aiStudioCapture(departmentId, captureId).get("contentType", "") == request.resource.contentType
+        && aiStudioCapture(departmentId, captureId).get("storagePath", "") == "parity/" + departmentId + "/aiStudio/captures/" + captureId + "/" + fileName;
+      allow update, delete: if false;
+    }
     // END parity:aiStudio
     // BEGIN parity:engagement — Culture Check and community feedback uploads
     // END parity:engagement
