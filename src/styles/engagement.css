@@ -1,0 +1,274 @@
+/* Culture Check, My Check-in, Community Feedback, and the public survey (/feedback/<token>). */
+
+.engagement-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rms-border, #d5e3df);
+  border-radius: var(--rms-radius-sm, 6px);
+  background: var(--rms-bg-subtle, #f5f8f7);
+  color: var(--rms-text-muted, #475569);
+  font-size: 0.9rem;
+}
+
+.engagement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.engagement-stat {
+  padding: 12px;
+  border: 1px solid var(--rms-border, #d5e3df);
+  border-radius: var(--rms-radius-sm, 6px);
+  background: var(--rms-bg-panel, #fff);
+}
+
+.engagement-stat strong {
+  display: block;
+  font-size: 1.4rem;
+  color: var(--rms-text-strong, #0f172a);
+}
+
+.engagement-stat span {
+  color: var(--rms-text-muted, #64748b);
+  font-size: 0.85rem;
+}
+
+.engagement-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.engagement-table th,
+.engagement-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--rms-border, #e2e8f0);
+  text-align: left;
+  vertical-align: top;
+}
+
+.engagement-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.engagement-up { color: var(--rms-success-text, #15803d); }
+.engagement-down { color: var(--rms-danger-text, #b91c1c); }
+
+.engagement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.engagement-list {
+  margin: 4px 0 12px;
+  padding-left: 20px;
+}
+
+.engagement-list li { margin: 4px 0; }
+
+.engagement-detail {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+
+.engagement-detail dt { color: var(--rms-text-muted, #64748b); }
+.engagement-detail dd { margin: 0; }
+
+.engagement-subhead {
+  margin: 16px 0 6px;
+  font-size: 1rem;
+}
+
+.engagement-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.engagement-chip {
+  min-width: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--rms-border-strong, #cbd5e1);
+  border-radius: 999px;
+  background: var(--rms-bg-panel, #fff);
+  color: var(--rms-text, #0f172a);
+  cursor: pointer;
+}
+
+.engagement-chip[aria-pressed="true"] {
+  border-color: var(--rms-text-link, #145d55);
+  background: var(--rms-text-link, #145d55);
+  color: #fff;
+}
+
+.engagement-invitees {
+  max-height: 260px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--rms-border, #e2e8f0);
+  border-radius: var(--rms-radius-sm, 6px);
+}
+
+/* Conversation (interview and survey follow-up) */
+.engagement-chat {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.engagement-bubble {
+  max-width: 85%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  line-height: 1.4;
+}
+
+.engagement-bubble--them {
+  justify-self: start;
+  background: var(--rms-bg-subtle, #eef4f3);
+  color: var(--rms-text, #0f172a);
+}
+
+.engagement-bubble--me {
+  justify-self: end;
+  background: var(--rms-text-link, #145d55);
+  color: #fff;
+}
+
+.engagement-bubble small {
+  display: block;
+  margin-bottom: 2px;
+  opacity: 0.75;
+  font-size: 0.75rem;
+}
+
+.engagement-compose {
+  display: grid;
+  gap: 8px;
+}
+
+.engagement-compose textarea {
+  width: 100%;
+  min-height: 84px;
+}
+
+/* Public survey page: rendered outside .app-shell, so it carries its own form look. */
+.feedback-survey {
+  min-height: 100vh;
+  padding: 32px 16px;
+  background: var(--rms-bg-body, #f7faf9);
+  color: var(--rms-text, #0f172a);
+  font-family: inherit;
+}
+
+.feedback-survey__inner {
+  max-width: 640px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+
+.feedback-survey__card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--rms-border-strong, #d5e3df);
+  border-radius: var(--rms-radius-md, 12px);
+  background: var(--rms-bg-panel, #fff);
+}
+
+.feedback-survey h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.feedback-survey__muted { color: var(--rms-text-muted, #64748b); margin: 0; }
+
+.feedback-survey__question {
+  display: grid;
+  gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.feedback-survey__question legend { font-weight: 600; margin-bottom: 6px; }
+
+.feedback-survey__scale-labels {
+  display: flex;
+  justify-content: space-between;
+  max-width: 260px;
+  font-size: 0.75rem;
+  color: var(--rms-text-muted, #64748b);
+}
+
+.feedback-survey textarea,
+.feedback-survey input[type="text"] {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--rms-border-strong, #cbd5e1);
+  border-radius: var(--rms-radius-sm, 6px);
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.feedback-survey button.feedback-survey__primary {
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--rms-radius-sm, 6px);
+  background: var(--rms-text-link, #145d55);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.feedback-survey button.feedback-survey__secondary {
+  padding: 10px 16px;
+  border: 1px solid var(--rms-border-strong, #cbd5e1);
+  border-radius: var(--rms-radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.feedback-survey button:disabled { opacity: 0.6; cursor: default; }
+
+.feedback-survey__error {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--rms-danger-border, #fecaca);
+  border-radius: var(--rms-radius-sm, 6px);
+  background: var(--rms-danger-soft, #fef2f2);
+  color: var(--rms-danger-text, #b91c1c);
+}
+
+.feedback-survey__success {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--rms-success-border, #a7d7cf);
+  border-radius: var(--rms-radius-sm, 6px);
+  background: var(--rms-success-soft, #e8f4f2);
+  color: var(--rms-success-text, #145d55);
+}
+
+.feedback-survey__link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--rms-text-link, #145d55);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
