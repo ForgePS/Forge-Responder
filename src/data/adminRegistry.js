@@ -7,6 +7,7 @@ export const NAV_MODULE_MAP = {
   Personnel: "personnel",
   Certifications: "certifications",
   Training: "training",
+  "Live Fire": "training",
   Scheduling: "scheduling",
   "Time Sheets": "timeSheets",
   "Daily Log": "dailyLog",

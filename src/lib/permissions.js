@@ -11,6 +11,7 @@ const navPermissionMap = {
   Personnel: "viewPersonnel",
   Certifications: "viewCertifications",
   Training: "viewTraining",
+  "Live Fire": "viewTraining",
   Scheduling: "viewSchedule",
   "Time Sheets": "editSchedule",
   "Daily Log": "viewDailyLog",
