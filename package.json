@@ -46,6 +46,7 @@
     "demo:usb": "node scripts/offline-demo/make-usb.mjs",
     "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-forge-rms",
     "deploy:staging": "firebase deploy --only hosting,functions,firestore:rules,firestore:indexes,storage --project staging",
+    "deploy:functions:batched": "node scripts/deploy-functions-batched.mjs",
     "seed:staging": "node scripts/seed-staging.mjs",
     "build:report-agents-catalog": "node scripts/build-report-agents-catalog.mjs"
   },

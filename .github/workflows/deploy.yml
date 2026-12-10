@@ -1,5 +1,5 @@
-# Deploys the website, Cloud Functions, Firestore rules and indexes, and
-# Storage rules to Firebase. Setup and permissions: docs/deploy.md.
+# Deploys Cloud Functions (in batches), then Firestore rules and indexes and
+# Storage rules, then the website. Setup and permissions: docs/deploy.md.
 #
 #   Staging     automatically, after CI passes on a push to main.
 #   Production  only by hand: Actions > Deploy > Run workflow, branch main,
@@ -39,7 +39,9 @@ jobs:
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A deploy that changes function code takes a while: about 27 batches of
+    # 10 with a 90-second pause between them.
+    timeout-minutes: 150
     environment: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'staging' }}
     concurrency:
       # One deploy per target at a time; a newer one waits rather than
@@ -100,18 +102,34 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
-      # --project takes the .firebaserc alias; the hosting predeploy step
-      # (scripts/build-for-project.mjs) builds the site for that project.
-      # No --force: if the deploy would delete a Cloud Function that is no
-      # longer in the code, it stops instead, so a person decides.
-      - name: Deploy to ${{ env.TARGET }}
+      # --project takes the .firebaserc alias.
+      - name: Choose the Firebase project
+        run: echo "FIREBASE_ALIAS=$([ "$TARGET" = "production" ] && echo prod || echo staging)" >> "$GITHUB_ENV"
+
+      # Functions first, a few at a time: deploying all 250+ at once runs into
+      # Google's per-minute limits on Cloud Functions and Cloud Run changes (and
+      # staging's CPU limit). See scripts/deploy-functions-batched.mjs. A function
+      # removed from the code is never deleted here; delete it by hand.
+      - name: Deploy Cloud Functions
+        run: node scripts/deploy-functions-batched.mjs --project "$FIREBASE_ALIAS"
+
+      # Rules after functions, so the new rules never go live before the
+      # functions they expect.
+      - name: Deploy Firestore rules and indexes, and Storage rules
         run: |
-          alias=$([ "$TARGET" = "production" ] && echo prod || echo staging)
-          npx firebase deploy \
-            --project "$alias" \
-            --only hosting,functions,firestore:rules,firestore:indexes,storage \
-            --non-interactive \
-            --message "GitHub Actions ${GITHUB_RUN_ID}: ${SHA:0:7}"
+          npx firebase deploy --project "$FIREBASE_ALIAS" --non-interactive \
+            --only firestore:rules,firestore:indexes,storage
+
+      # The hosting predeploy step (scripts/build-for-project.mjs) builds the
+      # site for this project. Uploads can drop partway; a second try skips the
+      # files already uploaded.
+      - name: Deploy the website
+        run: |
+          deploy() {
+            npx firebase deploy --project "$FIREBASE_ALIAS" --non-interactive \
+              --only hosting --message "GitHub Actions ${GITHUB_RUN_ID}: ${SHA:0:7}"
+          }
+          deploy || { echo "::warning::Website upload failed; trying once more."; sleep 30; deploy; }
 
       - name: Summary
         if: always()

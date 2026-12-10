@@ -1,6 +1,6 @@
 # Deploying with GitHub Actions
 
-`.github/workflows/deploy.yml` deploys everything `firebase.json` describes: the website, Cloud Functions, Firestore rules and indexes, and Storage rules.
+`.github/workflows/deploy.yml` deploys everything `firebase.json` describes, in this order: Cloud Functions (in batches, see below), then Firestore rules and indexes and Storage rules, then the website.
 
 | Target | Firebase project | When |
 |---|---|---|
@@ -8,6 +8,37 @@
 | production | `rms-dashboard-7562e` | By hand: **Actions → Deploy → Run workflow**, branch `main`, target `production` |
 
 A deploy started by hand stops before deploying anything if CI has not passed on that commit. Production deploys only from `main`.
+
+## Why functions deploy in batches
+
+All Cloud Functions ship from one folder, so any change to it makes the Firebase CLI redeploy every function at once, more than 250 of them. That trips three Google limits:
+
+- Cloud Functions: *Per project mutation requests per minute per region*
+- Cloud Run: *Write requests per minute per region*
+- On staging, Cloud Run's *total CPU per project per region* (20 vCPU)
+
+`scripts/deploy-functions-batched.mjs` deploys 10 functions at a time with a 90-second pause, retries failed batches once, and exits with an error if any still fail. Functions that haven't changed are skipped, so running it again only redeploys what is still out of date. When nothing in `functions/` changed, it finishes quickly.
+
+If the limits are raised (in the Cloud console, **IAM & Admin → Quotas**), you can pass a bigger `--batch-size` or a shorter `--pause`.
+
+## Deploying by hand
+
+From an up-to-date `main`, with `npm ci` run in the repo and in `functions/`:
+
+```bash
+npm run deploy:functions:batched -- --project staging
+npx firebase deploy --only firestore:rules,firestore:indexes,storage --project staging
+npx firebase deploy --only hosting --project staging
+```
+
+For production, use `--project prod`. `--dry-run` lists the batches without deploying.
+
+In Google Cloud Shell:
+
+- Run `unset GOOGLE_CLOUD_QUOTA_PROJECT` and `gcloud config set project <project id>` first. Cloud Shell bills API calls to its active project, which otherwise may not be the one you're deploying to.
+- `npm run deploy:staging` deploys every function at once and runs into the limits above; use the batched commands instead.
+- Use Node 22 (`nvm install 22 && nvm use 22`).
+- If the website upload stops with "An unexpected error has occurred", run the hosting deploy again; files already uploaded are skipped.
 
 ## One-time setup
 
