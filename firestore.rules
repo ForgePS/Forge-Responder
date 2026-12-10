@@ -928,10 +928,14 @@ service cloud.firestore {
     // END parity:permits
 
     // BEGIN parity:controlledSubstances — Controlled substances ledger (functions/lib/parity/controlledSubstances)
+    // Crews (useControlledSubstances) read the ledger, containers, balances, pending
+    // witness actions and discrepancies; the audit trail needs view or manage.
     function parityControlledSubstancesReadable(departmentId, collection) {
       return collection.matches("emsControlled[A-Z].*")
         && parityModuleOn(departmentId, "emsManagement")
-        && memberCanAny(departmentId, ["viewControlledSubstances", "useControlledSubstances", "manageControlledSubstances"]);
+        && (collection == "emsControlledAuditEvents"
+          ? memberCanAny(departmentId, ["viewControlledSubstances", "manageControlledSubstances"])
+          : memberCanAny(departmentId, ["viewControlledSubstances", "useControlledSubstances", "manageControlledSubstances"]));
     }
     // END parity:controlledSubstances
 

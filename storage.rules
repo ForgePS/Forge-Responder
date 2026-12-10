@@ -257,6 +257,22 @@ service firebase.storage {
     // BEGIN parity:permits — Permit documents and plan review sets
     // END parity:permits
     // BEGIN parity:controlledSubstances — Controlled substance receipts and DEA forms
+    // parity/{departmentId}/controlledSubstances/{entryId}/{fileName}: a receipt, invoice or
+    // DEA form (222, 41, 106) for a ledger entry. Uploaded once, never replaced or deleted;
+    // the controlledSubstancesAddAttachment callable then lists it on the entry.
+    match /parity/{departmentId}/controlledSubstances/{entryId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewControlledSubstances", "useControlledSubstances", "manageControlledSubstances"]);
+      allow create: if isAuthenticated() && canAccessDepartment(departmentId)
+        && departmentId != "forge-demo"
+        && parityMemberCanAny(departmentId, ["useControlledSubstances", "manageControlledSubstances"])
+        && resource == null
+        && entryId.matches("[A-Za-z0-9_-]{1,120}")
+        && fileName.matches("[A-Za-z0-9_-]{8,64}[.](pdf|jpg|jpeg|png|webp)")
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType in ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+      allow update, delete: if false;
+    }
     // END parity:controlledSubstances
     // BEGIN parity:performance — Accreditation exhibits
     // END parity:performance
