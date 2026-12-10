@@ -898,10 +898,18 @@ service cloud.firestore {
     // END parity:ppe
 
     // BEGIN parity:exposures — Health & exposure records (functions/lib/parity/exposures)
+    // Confidential medical records: only members granted viewExposureRecords or
+    // manageExposureRecords (and platform creators) read them. Unlike memberCanAny,
+    // department admins (IT admin) don't pass on their role alone. Members read their
+    // own records only through the exposureMemberHistory callable, never directly.
     function parityExposuresReadable(departmentId, collection) {
       return collection.matches("(exposure|healthRecord)[A-Z].*")
         && parityModuleOn(departmentId, "personnel")
-        && memberCanAny(departmentId, ["viewExposureRecords", "manageExposureRecords"]);
+        && (isPlatformCreator()
+          || (isDemoAccount() && isDemoDepartment(departmentId))
+          || (exists(grantPath(departmentId))
+            && get(grantPath(departmentId)).data.get("permissions", {}).keys()
+              .hasAny(["viewExposureRecords", "manageExposureRecords"])));
     }
     // END parity:exposures
 

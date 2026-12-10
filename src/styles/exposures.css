@@ -1,0 +1,44 @@
+/* Health & exposure records (src/pages/ExposureRecordsPage.jsx, components/exposures, My Exposures).
+   Builds on ems-inventory.css (tables, forms, chips, detail lists). */
+
+.exposure-page .panel + .panel { margin-top: 14px; }
+.exposure-form .ems-subhead { margin: 14px 0 6px; }
+.exposure-label-row { display: inline-flex; align-items: center; gap: 8px; }
+
+.exposure-filters label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--rms-text-muted); }
+.exposure-filters label input { min-width: 140px; }
+
+.exposure-substance-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 0.7fr) auto;
+  gap: 6px;
+  margin-bottom: 6px;
+  align-items: center;
+}
+
+.exposure-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.exposure-toolbar-spacer { flex: 1 1 auto; }
+
+.exposure-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.exposure-inline-box { border: 1px solid var(--rms-border); border-radius: 8px; padding: 10px; margin: 0 0 12px; }
+
+.exposure-followups,
+.exposure-due-list,
+.exposure-doc-list,
+.exposure-history-list { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
+.exposure-followups li,
+.exposure-due-list li,
+.exposure-doc-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.exposure-followups li > div,
+.exposure-due-list li > div { flex: 1 1 240px; }
+.exposure-followup-form { border-top: 1px solid var(--rms-border); padding-top: 10px; margin: 8px 0; }
+
+.exposure-due-inline { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+
+.exposure-attach { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.exposure-attach input[type="text"],
+.exposure-attach input:not([type]) { flex: 1 1 200px; min-height: 34px; }
+
+@media (max-width: 640px) {
+  .exposure-substance-row { grid-template-columns: 1fr 1fr; }
+}

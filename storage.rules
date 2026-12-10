@@ -251,6 +251,52 @@ service firebase.storage {
     // BEGIN parity:ppe — PPE & SCBA photos and service documents
     // END parity:ppe
     // BEGIN parity:exposures — Exposure and health record documents
+    // parity/{d}/exposures/{owner}/{recordId}/{file}: owner is the member's sign-in uid
+    // ("unlinked" when the member has none). Confidential: the member reads their own
+    // folder; viewExposureRecords/manageExposureRecords grants read all (department admin
+    // roles alone don't). Members upload only to their own exposure while it's still
+    // "reported"; officers with manageExposureRecords upload to any record. Files are
+    // listed on the record by the exposureAttachDocument callable, which checks the folder;
+    // nobody replaces or deletes a file from the browser (claims evidence).
+    function exposureGrants(departmentId) {
+      return firestore.exists(/databases/(default)/documents/departments/$(departmentId)/memberGrants/$(request.auth.uid))
+        ? firestore.get(/databases/(default)/documents/departments/$(departmentId)/memberGrants/$(request.auth.uid)).data.get("permissions", {}).keys()
+        : [];
+    }
+    function exposureModuleOn(departmentId) {
+      return isPlatformCreator()
+        || !firestore.exists(/databases/(default)/documents/platformEntitlements/$(departmentId))
+        || !("modules" in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data)
+        || "personnel" in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data.modules;
+    }
+    function exposureOfficer(departmentId, keys) {
+      return isPlatformCreator() || (isDepartmentMember(departmentId) && exposureGrants(departmentId).hasAny(keys));
+    }
+    function ownExposureOpen(departmentId, ownerUid, recordId) {
+      return ownerUid == request.auth.uid
+        && isDepartmentMember(departmentId)
+        && exposureGrants(departmentId).hasAny(["reportExposure"])
+        && firestore.exists(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId))
+        && firestore.get(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId)).data.get("memberUid", "") == request.auth.uid
+        && firestore.get(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId)).data.get("status", "") == "reported";
+    }
+    match /parity/{departmentId}/exposures/{ownerUid}/{recordId}/{fileName} {
+      allow read: if isAuthenticated() && exposureModuleOn(departmentId)
+        && ((ownerUid == request.auth.uid && isDepartmentMember(departmentId))
+          || exposureOfficer(departmentId, ["viewExposureRecords", "manageExposureRecords"]));
+      // Not in the shared demo department: its login is public.
+      allow create: if isAuthenticated()
+        && departmentId != "forge-demo"
+        && exposureModuleOn(departmentId)
+        && resource == null
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType in ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+        && fileName.matches("[A-Za-z0-9_-]{8,64}[.](pdf|jpg|png|webp)")
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && (exposureOfficer(departmentId, ["manageExposureRecords"]) || ownExposureOpen(departmentId, ownerUid, recordId));
+      allow update, delete: if false;
+    }
     // END parity:exposures
     // BEGIN parity:incidentReviews — Investigation evidence photos and AAR attachments
     // END parity:incidentReviews
