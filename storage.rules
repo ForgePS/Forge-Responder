@@ -253,6 +253,45 @@ service firebase.storage {
     // BEGIN parity:exposures — Exposure and health record documents
     // END parity:exposures
     // BEGIN parity:incidentReviews — Investigation evidence photos and AAR attachments
+    // parity/{departmentId}/incidentReviews/investigations/{caseId}/{file}: scene and evidence
+    //   photos and case documents. Investigators add them (then list them on the case's photo
+    //   log through the fireInvestigations callable); nobody replaces or deletes one, so the
+    //   photo log always points at the original file. Investigators and viewers read them.
+    // parity/{departmentId}/incidentReviews/afterActions/{reviewId}/{file}: AAR attachments
+    //   (diagrams, photos, PDFs), added by AAR managers, read by anyone who reads AARs.
+    function irModuleOn(departmentId, moduleKey) {
+      return isPlatformCreator()
+        || !firestore.exists(/databases/(default)/documents/platformEntitlements/$(departmentId))
+        || !("modules" in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data)
+        || moduleKey in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data.modules;
+    }
+    function irUploadOk(fileName) {
+      return isAuthenticated()
+        && resource == null
+        && request.resource.size < 25 * 1024 * 1024
+        && request.resource.contentType in ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        && fileName.matches("[A-Za-z0-9_-]{8,64}[.](jpg|png|webp|pdf)")
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid;
+    }
+    match /parity/{departmentId}/incidentReviews/investigations/{caseId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "investigations")
+        && parityMemberCanAny(departmentId, ["viewInvestigations", "manageInvestigations"]);
+      allow create: if irUploadOk(fileName) && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "investigations")
+        && parityMemberCanAny(departmentId, ["manageInvestigations"]);
+      allow update, delete: if false;
+    }
+    match /parity/{departmentId}/incidentReviews/afterActions/{reviewId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "nerisFireReports")
+        && parityMemberCanAny(departmentId, ["viewAfterActionReviews", "manageAfterActionReviews"]);
+      allow create: if irUploadOk(fileName) && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "nerisFireReports")
+        && parityMemberCanAny(departmentId, ["manageAfterActionReviews"]);
+      allow update, delete: if false;
+    }
     // END parity:incidentReviews
     // BEGIN parity:permits — Permit documents and plan review sets
     // END parity:permits
