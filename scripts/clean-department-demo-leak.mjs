@@ -5,6 +5,9 @@
  * List headers are kept and their itemCount set to what is left, so browsers with an old cached copy load the
  * cleaned list instead of re-creating it.
  *
+ * --identical-only: remove an item only when its content equals a source copy, so records the department has
+ * since edited are kept (use it for a department that is in use).
+ *
  * DRY RUN by default. --apply first saves everything it will remove to backups/leak-<dept>-<timestamp>.json
  * (gitignored), then deletes.
  *
@@ -51,13 +54,35 @@ async function readList(ref) {
   return { snap, header, perItem: false, itemDocs: [], items: (Array.isArray(header?.items) ? header.items : []).map(parseItem) };
 }
 
+// --identical-only: remove an item only when its content equals a source copy (the department never changed it).
+const IDENTICAL_ONLY = process.argv.includes("--identical-only");
+
+/** An item's content without the storage and save stamps, keys sorted, for comparing copies. */
+function contentKey(item) {
+  const { _order, updatedAt, updatedBy, ...rest } = item || {};
+  return JSON.stringify(Object.keys(rest).sort().reduce((out, key) => ({ ...out, [key]: rest[key] }), {}));
+}
+
+/** id -> the contents of every source copy with that id. */
 async function sourceIds(listKey) {
-  const ids = new Set((DEMO_LIST_SEEDS[listKey] || []).map(idOf).filter(Boolean));
+  const ids = new Map();
+  const add = (item) => {
+    const id = idOf(item);
+    if (!id) return;
+    if (!ids.has(id)) ids.set(id, new Set());
+    ids.get(id).add(contentKey(item));
+  };
+  (DEMO_LIST_SEEDS[listKey] || []).forEach(add);
   for (const src of SOURCES) {
     const { items } = await readList(db.doc(`departments/${src}/lists/${listKey}`));
-    for (const item of items) if (idOf(item)) ids.add(idOf(item));
+    items.forEach(add);
   }
-  return ids;
+  return {
+    has: (item, fallbackId = "") => {
+      const copies = ids.get(idOf(item) || fallbackId);
+      return Boolean(copies) && (!IDENTICAL_ONLY || copies.has(contentKey(item)));
+    },
+  };
 }
 
 async function main() {
@@ -70,8 +95,9 @@ async function main() {
     const list = await readList(ref);
     const ids = await sourceIds(ref.id);
     // Per-item docs are keyed by an encoded id; match on the item's own id field, falling back to the doc id.
-    const removeDocs = list.itemDocs.filter((d) => ids.has(idOf(d.data())) || ids.has(decodeURIComponent(d.id)));
-    const keepArray = list.perItem ? null : list.items.filter((item) => !ids.has(idOf(item)));
+    // Same shape as readList gives the source copies, so contents compare like for like.
+    const removeDocs = list.itemDocs.filter((d) => ids.has({ id: d.id, ...d.data() }, decodeURIComponent(d.id)));
+    const keepArray = list.perItem ? null : list.items.filter((item) => !ids.has(item));
     const removeCount = list.perItem ? removeDocs.length : list.items.length - keepArray.length;
     const left = list.perItem ? list.itemDocs.length - removeDocs.length : keepArray.length;
     // A header whose itemCount no longer matches its items (personnel: 48 counted, none stored) is corrected too.
