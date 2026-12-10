@@ -19,8 +19,10 @@ import {
   Wrench,
 } from "lucide-react";
 import { FORGE_ACADEMY_CLASS_SCHEDULE_URL } from "../lib/platformUrls.js";
+import { PARITY_PORTAL_BY_NAME, withParityPortalNav } from "./parityModules.js";
+import { PARITY_NAV_MODULES } from "./parityPermissions.js";
 
-export const employeePortalNavGroups = [
+const baseEmployeePortalNavGroups = [
   {
     label: "",
     items: [
@@ -63,6 +65,9 @@ export const employeePortalNavGroups = [
   },
 ];
 
+// The parity modules (docs/parity/PLAN.md) add My PPE, My Exposures, My Incident Responses and My Check-in.
+export const employeePortalNavGroups = withParityPortalNav(baseEmployeePortalNavGroups);
+
 /** Employee Portal menu item -> the module it belongs to (hidden when that module is off). */
 const PORTAL_ITEM_MODULES = {
   "My Schedule": "scheduling",
@@ -76,6 +81,7 @@ const PORTAL_ITEM_MODULES = {
   "Maintenance Issues": "maintenance",
   Messages: "internalEmail",
   "Field App": "hydrants",
+  ...Object.fromEntries(Object.keys(PARITY_PORTAL_BY_NAME).map((name) => [name, PARITY_NAV_MODULES[name]])),
 };
 
 export function filterEmployeePortalNav(
@@ -86,6 +92,8 @@ export function filterEmployeePortalNav(
     canViewFieldApp = true,
     isModuleEnabled = () => true,
     academyConnected = false,
+    // (key) => boolean; parity portal pages that need a permission check it.
+    hasPermission = () => true,
   } = {}
 ) {
   return groups
@@ -97,6 +105,8 @@ export function filterEmployeePortalNav(
         if (name === "Field App" && !canViewFieldApp) return false;
         // Nothing to open until the department connects an Academy.
         if (name === "Academy Class Schedule" && !academyConnected) return false;
+        const parity = PARITY_PORTAL_BY_NAME[name];
+        if (parity?.anyOf?.length && !parity.anyOf.some((key) => hasPermission(key))) return false;
         const moduleKey = PORTAL_ITEM_MODULES[name];
         return !moduleKey || isModuleEnabled(moduleKey);
       }),

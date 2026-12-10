@@ -24,6 +24,7 @@ test("prevention tree has expected first-level groups only", () => {
     "Overview",
     "Inspections",
     "Code Enforcement",
+    "Permits & Plan Review",
     "Hydrants",
     "Administration",
   ]);

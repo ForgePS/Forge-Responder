@@ -11,6 +11,7 @@ import { TenantProvider } from "./context/TenantContext.jsx";
 import { isAlertDashboardPath } from "./lib/gatewayRouting.js";
 import { isUtilityAckPath } from "./lib/hydrantDamage/utilityAckPortal.js";
 import { isFieldAppPath } from "./field/fieldPaths.js";
+import { isCommunityFeedbackPath } from "./lib/parity/publicPaths.js";
 import "./theme/tokens.css";
 import "./styles.css";
 import "./modern-theme.css";
@@ -34,6 +35,8 @@ import { ThemeProvider } from "./context/ThemeContext.jsx";
 // The offline field app (/field) loads on demand and is cached by its service worker.
 import BrowserTabBranding from "./components/BrowserTabBranding.jsx";
 const FieldApp = lazy(() => import("./field/FieldApp.jsx"));
+// Public community feedback survey (/feedback/<token>): residents and patients, no sign-in.
+const CommunityFeedbackSurveyPage = lazy(() => import("./pages/CommunityFeedbackSurveyPage.jsx"));
 
 function Root() {
   const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
@@ -53,6 +56,16 @@ function Root() {
     return (
       <ErrorBoundary>
         <UtilityAckPortalPage />
+      </ErrorBoundary>
+    );
+  }
+
+  if (isCommunityFeedbackPath(pathname)) {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={null}>
+          <CommunityFeedbackSurveyPage />
+        </Suspense>
       </ErrorBoundary>
     );
   }

@@ -134,6 +134,7 @@ import { normalizePayRules } from "./lib/payRules.js";
 import { normalizeDailyLogSettings } from "./lib/dailyLogSettings.js";
 const CreatorConsolePage = lazyPage(() => import("./pages/CreatorConsolePage.jsx"));
 import { ModulePage, AccessDeniedModule, ModuleNotIncluded } from "./pages/ModulePage.jsx";
+import { PARITY_PAGE_BY_NAME, parityComponent, withParityNav } from "./data/parityModules.js";
 import { NAV_MODULE_MAP } from "./data/adminRegistry.js";
 import SaveFailedNotice from "./components/SaveFailedNotice.jsx";
 const CertificationsPage = lazyPage(() => import("./pages/CertificationsPage.jsx"));
@@ -235,7 +236,7 @@ import { isFleetPageVisible } from "./lib/fleet/fleetNavVisibility.js";
 const NAV_SUBTITLES = { "Forge AI": "Public Safety Operations Intelligence" };
 
 // The program's modules, in order. `description` shows under an open section.
-const navGroups = [
+const baseNavGroups = [
   {
     label: "Dashboard",
     description: "Your department at a glance, messages and help.",
@@ -319,6 +320,9 @@ const navGroups = [
     ],
   },
 ];
+
+// The parity modules (docs/parity/PLAN.md) add their pages from src/data/parityModules.js.
+const navGroups = withParityNav(baseNavGroups);
 
 // Department pages (need Admin RMS access) and personal pages (Responder Hub).
 const DEPARTMENT_PAGE_NAMES = new Set(
@@ -926,8 +930,9 @@ function AppShell() {
       canViewFieldApp,
       isModuleEnabled,
       academyConnected,
+      hasPermission: (key) => isCreator || hasPermission(permissions, key),
     }),
-    [canViewInternalEmail, canViewDailyLog, canViewFieldApp, isModuleEnabled, academyConnected]
+    [canViewInternalEmail, canViewDailyLog, canViewFieldApp, isModuleEnabled, academyConnected, isCreator, permissions]
   );
   // One app: department pages for people with Admin RMS access, personal pages
   // (Responder Hub) for members of the portal. Each menu shows only what the role allows.
@@ -1443,10 +1448,23 @@ function AppShell() {
       {...overrides}
     />
   );
+  // Parity modules (docs/parity/PLAN.md): one page component per menu item, opened with any
+  // one of its permissions. Plan modules are checked by the menu and by every callable.
+  const renderParityPage = (entry) => {
+    if (!(isCreator || canAccessNavItem(entry.name, permissions, { isCreator }))) return <AccessDeniedModule name={entry.name} />;
+    const ParityPage = parityComponent(entry);
+    return (
+      <Suspense fallback={<div className="page-loading" role="status">Loading…</div>}>
+        <ParityPage onNavigate={navigate} permissions={permissions} isCreator={isCreator} personnel={personnel} membership={membership} user={user} />
+      </Suspense>
+    );
+  };
   const pageContent = effectiveAppView === "employee" ? (
     renderEmployeePortal()
   ) : current === "Dashboard" ? (
     <CommandDashboard personal={renderEmployeePortal({ embedded: true, previewPerson: null })} onNavigate={navigate} departmentId={departmentId} personnel={personnel} certifications={liveCertifications} apparatus={apparatusLive} workOrders={fleetWorkOrdersForDashboard || workOrders} training={training} assets={assets} inspections={inspections} documents={documents} scheduleDays={scheduleDays} leaveRequests={leaveRequests} shiftTrades={shiftTrades} shiftRotation={shiftRotation} liveDayMetrics={dashboardLiveDayMetrics} dutyDayId={currentDutyDayId} />
+  ) : PARITY_PAGE_BY_NAME[current] ? (
+    renderParityPage(PARITY_PAGE_BY_NAME[current])
   ) : current === "Personnel" ? (
     hasPermission(permissions, "viewPersonnel") ? (
       <PersonnelPage

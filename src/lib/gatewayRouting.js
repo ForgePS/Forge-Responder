@@ -52,6 +52,7 @@ export const RESERVED_GATEWAY_PATHS = new Set([
   "undefined",
   "utility-ack",
   "field",
+  "feedback",
 ]);
 
 /** Accidental / mistyped branch IDs that should be soft-disabled from the creator registry. */

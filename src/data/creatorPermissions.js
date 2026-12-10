@@ -1,4 +1,7 @@
+import { PARITY_PERMISSION_KEYS } from "./parityPermissions.js";
+
 export const CREATOR_PERMISSIONS = {
+  ...Object.fromEntries(PARITY_PERMISSION_KEYS.map((key) => [key, true])),
   isPlatformCreator: true,
   accessAllDepartments: true,
   manageDepartments: true,

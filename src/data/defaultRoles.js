@@ -1,9 +1,12 @@
+import { PARITY_ROLE_DEFAULTS } from "./parityPermissions.js";
+
 export const defaultRoles = [
   {
     id: "creator",
     name: "Creator",
     description: "FORGE platform owner with access to all department branches",
     permissions: {
+      ...PARITY_ROLE_DEFAULTS.creator,
       viewEmsInventory: true,
       viewEmsEquipment: true,
       viewEmsMedications: true,
@@ -196,6 +199,7 @@ export const defaultRoles = [
     name: "Fire Chief",
     description: "Full administrative access",
     permissions: {
+      ...PARITY_ROLE_DEFAULTS.fireChief,
       viewEmsInventory: true,
       viewEmsEquipment: true,
       viewEmsMedications: true,
@@ -379,6 +383,7 @@ export const defaultRoles = [
     name: "Firefighter",
     description: "Employee portal access",
     permissions: {
+      ...PARITY_ROLE_DEFAULTS.firefighter,
       viewEmsInventory: true,
       viewEmsEquipment: true,
       viewEmsMedications: true,
@@ -431,6 +436,7 @@ export const defaultRoles = [
     name: "Company Officer",
     description: "Captains and lieutenants: employee portal plus the Admin RMS views a company officer works in",
     permissions: {
+      ...PARITY_ROLE_DEFAULTS.companyOfficer,
       viewEmsInventory: true,
       viewEmsEquipment: true,
       viewEmsMedications: true,
@@ -502,6 +508,7 @@ export const defaultRoles = [
     name: "Battalion Chief",
     description: "Shift command: everything a company officer has, plus the shift's schedule, unit status and hydrant damage follow-up",
     permissions: {
+      ...PARITY_ROLE_DEFAULTS.battalionChief,
       viewEmsInventory: true,
       viewEmsEquipment: true,
       viewEmsMedications: true,
@@ -588,6 +595,7 @@ export const defaultRoles = [
     name: "Read Only",
     description: "View-only administrative access",
     permissions: {
+      ...PARITY_ROLE_DEFAULTS.readOnly,
       viewEmsInventory: true,
       viewEmsEquipment: true,
       viewEmsMedications: true,
@@ -660,6 +668,7 @@ export const defaultRoles = [
     name: "IT Admin",
     description: "System and user administration",
     permissions: {
+      ...PARITY_ROLE_DEFAULTS.itAdmin,
       viewEmsInventory: true,
       viewEmsEquipment: true,
       viewEmsMedications: true,

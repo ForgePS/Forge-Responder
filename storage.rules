@@ -242,6 +242,31 @@ service firebase.storage {
           || (resource.metadata != null && resource.metadata.get("uploadedBy", "") == request.auth.uid));
     }
 
+    // ---- Parity modules (docs/parity/PLAN.md): parity/{departmentId}/{workstream}/... ----
+    // Each workstream owns the rules between its BEGIN/END markers. Nothing under
+    // parity/ is readable or writable without a rule there (the catch-all denies).
+    function parityMemberCanAny(departmentId, keys) {
+      return emsMemberCanAny(departmentId, keys);
+    }
+    // BEGIN parity:ppe — PPE & SCBA photos and service documents
+    // END parity:ppe
+    // BEGIN parity:exposures — Exposure and health record documents
+    // END parity:exposures
+    // BEGIN parity:incidentReviews — Investigation evidence photos and AAR attachments
+    // END parity:incidentReviews
+    // BEGIN parity:permits — Permit documents and plan review sets
+    // END parity:permits
+    // BEGIN parity:controlledSubstances — Controlled substance receipts and DEA forms
+    // END parity:controlledSubstances
+    // BEGIN parity:performance — Accreditation exhibits
+    // END parity:performance
+    // BEGIN parity:reportAgents — Dispatch audio recordings
+    // END parity:reportAgents
+    // BEGIN parity:aiStudio — Captured documents and incident video assets
+    // END parity:aiStudio
+    // BEGIN parity:engagement — Culture Check and community feedback uploads
+    // END parity:engagement
+
     // Platform-wide branding (creator console logo uploads).
     match /platform/{allPaths=**} {
       allow read: if isAuthenticated();
