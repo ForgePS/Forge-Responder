@@ -227,30 +227,6 @@ export default function HydrantImportSection({
         </div>
       </div>
 
-      <div className="module-card">
-        <div className="module-card-header">
-          <strong>Supported Formats</strong>
-          <span>Use the standard hydrant field structure.</span>
-        </div>
-        <div className="integration-grid">
-          <div>
-            <strong>CSV</strong>
-            <p>Header row required. Minimum columns: hydrant_id or location_id. Include latitude and longitude for map placement.</p>
-          </div>
-          <div>
-            <strong>JSON</strong>
-            <p>Accepts a plain array, a hydrants wrapper object, or ArcGIS-style feature exports.</p>
-          </div>
-          <div>
-            <strong>Merge</strong>
-            <p>Updates matching hydrants using only the columns you filled in. Blank cells are ignored and will not erase existing data.</p>
-          </div>
-          <div>
-            <strong>Replace</strong>
-            <p>Clears this department&apos;s saved hydrant records in the cloud and reloads from the file. Only use this when the file is a complete inventory.</p>
-          </div>
-        </div>
-      </div>
     </section>
   );
 }
