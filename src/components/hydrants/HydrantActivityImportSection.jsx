@@ -96,7 +96,7 @@ export default function HydrantActivityImportSection({
   }
 
   return (
-    <section className="sync-page module-page">
+    <section className="sync-page module-page" id="hydrant-activity-import">
       <div className="module-card hydrant-import-card">
         <div className="module-card-header">
           <strong>Import Flow Tests &amp; Inspections</strong>
@@ -128,6 +128,7 @@ export default function HydrantActivityImportSection({
           {fileName && <em>{fileName}</em>}
           <input
             ref={inputRef}
+            id="hydrant-activity-import-file"
             type="file"
             accept=".csv,text/csv"
             hidden

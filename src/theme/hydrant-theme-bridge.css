@@ -887,6 +887,19 @@ html[data-theme="dark"] .hydrant-module-root .session-pill.active {
   gap: 12px;
 }
 
+/* Sync / Import stacks three sections: don't give each one a full screen of height,
+   or the upload sections sit a screen below the templates and look missing. */
+.hydrant-module-root .sync-page.module-page {
+  min-height: 0;
+}
+
+.hydrant-module-root .hydrant-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .hydrant-module-root .hydrant-template-card-head span {
   display: block;
   margin-top: 4px;

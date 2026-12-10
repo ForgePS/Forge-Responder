@@ -101,7 +101,7 @@ export default function HydrantImportSection({
   }
 
   return (
-    <section className="sync-page module-page">
+    <section className="sync-page module-page" id="hydrant-inventory-import">
       <div className="module-card hydrant-import-card">
         <div className="module-card-header">
           <strong>Import Hydrants</strong>
@@ -133,6 +133,7 @@ export default function HydrantImportSection({
           {fileName && <em>{fileName}</em>}
           <input
             ref={inputRef}
+            id="hydrant-inventory-import-file"
             type="file"
             accept=".csv,.json,application/json,text/csv"
             hidden
