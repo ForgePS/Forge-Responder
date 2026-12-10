@@ -409,6 +409,20 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "permitRecords",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "expiresOn",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
@@ -488,6 +502,26 @@
           "queryScope": "COLLECTION_GROUP"
         }
       ]
+    },
+    {
+      "collectionGroup": "responsePerfRows",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "responsePerfEmsRows",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "responsePerfAnomalies",
+      "fieldPath": "series",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "accreditationIsoYears",
+      "fieldPath": "members",
+      "indexes": []
     }
   ]
 }

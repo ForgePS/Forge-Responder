@@ -4,7 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   PARITY_MODULE_OPTIONS,
   PARITY_NAV_MODULES,
@@ -20,6 +20,18 @@ import { canAccessNavItem } from "../../src/lib/permissions.js";
 const require = createRequire(import.meta.url);
 const catalog = require("../../functions/lib/moduleCatalog.js");
 const rules = readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
+
+function parityPrefixPattern() {
+  return rules.match(/function isParityCollection\(collection\) \{\s*return collection\.matches\("(\([^)]+\))\.\*"\)/)[1];
+}
+
+function* walk(dirUrl) {
+  for (const entry of readdirSync(dirUrl, { withFileTypes: true })) {
+    const url = new URL(entry.name + (entry.isDirectory() ? "/" : ""), dirUrl);
+    if (entry.isDirectory()) yield* walk(url);
+    else if (/\.(c?js|mjs)$/.test(entry.name)) yield url;
+  }
+}
 
 describe("parity registry", () => {
   const names = [...PARITY_PAGES, ...PARITY_PORTAL_ITEMS].map((p) => p.name);
@@ -73,8 +85,7 @@ describe("parity registry", () => {
   });
 
   it("read-gates every parity collection prefix in firestore.rules", () => {
-    const regex = rules.match(/function isParityCollection\(collection\) \{\s*return collection\.matches\("([^"]+)"\)/)[1];
-    const re = new RegExp(`^${regex}$`);
+    const re = new RegExp(`^${parityPrefixPattern()}.*$`);
     const parityPrefixes = catalog.COLLECTION_PREFIX_MODULES.slice(catalog.COLLECTION_PREFIX_MODULES.findIndex(([p]) => p === "ppe"));
     for (const [prefix] of parityPrefixes) {
       assert.ok(re.test(`${prefix}Items`), `${prefix} is not a parity collection in the rules`);
@@ -82,5 +93,25 @@ describe("parity registry", () => {
     for (const name of ["fleetAssets", "inspectionNotices", "trainingRecords", "pcrs", "emsInventoryItems"]) {
       assert.ok(!re.test(name), `${name} must not be a parity collection`);
     }
+    // A misnamed collection is still caught (and closed) rather than left to the tenant catch-all.
+    assert.ok(re.test("boardReports"));
+  });
+
+  it("names every collection the parity callables use with a prefix and a capital letter", () => {
+    const prefixed = new RegExp(`^${parityPrefixPattern()}`);
+    const named = new RegExp(`^${parityPrefixPattern()}[A-Z][A-Za-z0-9]*$`);
+    const found = new Set();
+    for (const file of walk(new URL("../../functions/lib/parity/", import.meta.url))) {
+      const code = readFileSync(file, "utf8");
+      for (const m of code.matchAll(/departments\/\$\{[^}]+\}\/([A-Za-z]+)(?:\$\{([A-Za-z]+)\})?/g)) {
+        if (m[2]) continue; // a prefix plus a computed suffix (checked where the suffixes are listed)
+        found.add(m[1]);
+      }
+    }
+    // Existing collections the parity modules read (trainingRecords, pcrs, ...) are not theirs to name.
+    const own = [...found].filter((name) => prefixed.test(name));
+    assert.ok(own.length > 20, `only ${own.length} parity collections found`);
+    const bad = own.filter((name) => !named.test(name));
+    assert.deepEqual(bad, []);
   });
 });

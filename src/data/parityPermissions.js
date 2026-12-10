@@ -97,6 +97,7 @@ export const PARITY_PERMISSION_GROUPS = [
     viewResponsePerformance: "View response performance (NFPA 1710/1720), response time anomalies and standards of cover",
     viewAccreditationReports: "View accreditation reports (ISO and CFAI)",
     viewEmsPerformance: "View EMS performance and QA dashboards",
+    manageResponsePerformance: "Manage response performance: refresh figures, set benchmarks and review response time flags",
   } },
   { label: "AI Agents", keys: {
     useAiAgents: "Use AI agents: the NERIS report agent, in-app chat, document capture and incident videos",
@@ -127,7 +128,7 @@ export const PARITY_ROLE_DEFAULTS = {
     "viewAfterActionReviews", "manageAfterActionReviews",
     "viewPermits", "viewPlanReviews",
     "viewControlledSubstances", "useControlledSubstances",
-    "viewResponsePerformance", "viewAccreditationReports", "viewEmsPerformance",
+    "viewResponsePerformance", "viewAccreditationReports", "viewEmsPerformance", "manageResponsePerformance",
     "useAiAgents", "transcribeDispatchAudio", "viewBoardReports", "manageBoardReports", "viewCommunityFeedback",
   ),
   companyOfficer: pick(

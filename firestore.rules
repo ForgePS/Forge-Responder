@@ -885,8 +885,11 @@ service cloud.firestore {
     function parityModuleOn(departmentId, moduleKey) {
       return isPlatformCreator() || moduleOn(departmentId, moduleKey);
     }
+    // Any name starting with a parity prefix, so a misnamed collection (e.g. "boardReports")
+    // is closed rather than falling through to the tenant catch-all. The per-workstream
+    // functions below only open the properly named ones (prefix + capital letter).
     function isParityCollection(collection) {
-      return collection.matches("(ppe|scba|exposure|healthRecord|fireInvestigation|afterAction|permit|planReview|emsControlled|responsePerf|accreditation|aiAgent|dispatchAudio|boardReport|docCapture|incidentVideo|culture|communityFeedback)[A-Z].*");
+      return collection.matches("(ppe|scba|exposure|healthRecord|fireInvestigation|afterAction|permit|planReview|emsControlled|responsePerf|accreditation|aiAgent|dispatchAudio|boardReport|docCapture|incidentVideo|culture|communityFeedback).*");
     }
 
     // BEGIN parity:ppe — PPE & SCBA (functions/lib/parity/ppe)
