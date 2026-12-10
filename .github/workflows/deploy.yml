@@ -1,0 +1,138 @@
+# Deploys Cloud Functions (in batches), then Firestore rules and indexes and
+# Storage rules, then the website. Setup and permissions: docs/deploy.md.
+#
+#   Staging     automatically, after CI passes on a push to main.
+#   Production  only by hand: Actions > Deploy > Run workflow, branch main,
+#               target "production". It refuses a commit CI has not passed.
+#
+# Each target is a GitHub environment ("staging", "production") holding the
+# credentials for its own Firebase project, so a staging key can never deploy
+# to production. Add required reviewers to the "production" environment to
+# make every production deploy wait for approval.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+  actions: read # check CI's result for the commit
+  id-token: write # Workload Identity Federation, when configured
+
+jobs:
+  deploy:
+    # A workflow_run deploy goes only to staging, and only for a successful CI
+    # run on a push to main (not a pull request that targets main).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    # A deploy that changes function code takes a while: about 27 batches of
+    # 10 with a 90-second pause between them.
+    timeout-minutes: 150
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'staging' }}
+    concurrency:
+      # One deploy per target at a time; a newer one waits rather than
+      # cancelling a deploy halfway through.
+      group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.target || 'staging' }}
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'staging' }}
+      SHA: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check the commit can be deployed
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$TARGET" = "production" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production deploys only from main (this run is on $GITHUB_REF)."
+            exit 1
+          fi
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count')
+          if [ "$passed" = "0" ]; then
+            echo "::error::CI has not passed on $SHA. Wait for it to finish, or fix it, then run this again."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      - name: Install (web app)
+        run: npm ci
+
+      - name: Install (Cloud Functions)
+        run: npm ci
+        working-directory: functions
+
+      # Workload Identity Federation (no stored key) when the environment sets
+      # the GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT variables;
+      # otherwise the FIREBASE_SERVICE_ACCOUNT secret (a JSON key).
+      - name: Sign in to Google Cloud (Workload Identity Federation)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Sign in to Google Cloud (service account key)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      # --project takes the .firebaserc alias.
+      - name: Choose the Firebase project
+        run: echo "FIREBASE_ALIAS=$([ "$TARGET" = "production" ] && echo prod || echo staging)" >> "$GITHUB_ENV"
+
+      # Functions first, a few at a time: deploying all 250+ at once runs into
+      # Google's per-minute limits on Cloud Functions and Cloud Run changes (and
+      # staging's CPU limit). See scripts/deploy-functions-batched.mjs. A function
+      # removed from the code is never deleted here; delete it by hand.
+      - name: Deploy Cloud Functions
+        run: node scripts/deploy-functions-batched.mjs --project "$FIREBASE_ALIAS"
+
+      # Rules after functions, so the new rules never go live before the
+      # functions they expect.
+      - name: Deploy Firestore rules and indexes, and Storage rules
+        run: |
+          npx firebase deploy --project "$FIREBASE_ALIAS" --non-interactive \
+            --only firestore:rules,firestore:indexes,storage
+
+      # The hosting predeploy step (scripts/build-for-project.mjs) builds the
+      # site for this project. Uploads can drop partway; a second try skips the
+      # files already uploaded.
+      - name: Deploy the website
+        run: |
+          deploy() {
+            npx firebase deploy --project "$FIREBASE_ALIAS" --non-interactive \
+              --only hosting --message "GitHub Actions ${GITHUB_RUN_ID}: ${SHA:0:7}"
+          }
+          deploy || { echo "::warning::Website upload failed; trying once more."; sleep 30; deploy; }
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Deploy to $TARGET: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit \`${SHA:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
