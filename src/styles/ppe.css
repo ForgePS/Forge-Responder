@@ -1,0 +1,28 @@
+/* PPE & SCBA (src/components/ppe/, src/pages/PpePage.jsx, ScbaPage.jsx, components/employee/MyPpe.jsx).
+   Builds on ems-inventory.css and ems-equipment.css; only PPE specifics live here. */
+.ppe-page .fleet-summary { margin-bottom: 16px; }
+.ppe-page .panel + .panel { margin-top: 16px; }
+.ppe-overdue { color: var(--rms-critical, #b42318); font-weight: 600; }
+.ppe-soon { color: var(--rms-warning, #b54708); font-weight: 600; }
+.ppe-event-photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.ppe-compliance-head { margin: 0 0 8px; font-size: 15px; }
+.ppe-compliance-head strong { font-size: 22px; margin-right: 4px; }
+.ppe-compliance-section + .ppe-compliance-section { margin-top: 8px; }
+.ppe-pick-list { max-height: 320px; overflow: auto; }
+.ppe-return-line { margin: 10px 0 0; }
+.ppe-return-line legend { font-weight: 600; }
+
+.ppe-portal { display: grid; gap: 16px; }
+.ppe-my-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ppe-my-item {
+  display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap;
+  padding: 12px; border: 1px solid var(--rms-border); border-radius: 8px;
+}
+.ppe-my-item > div:first-child { display: grid; gap: 6px; min-width: 0; }
+.ppe-my-item .ems-problem { margin: 0; }
+.ppe-my-item .ems-row-actions button { min-height: 40px; }
+
+@media (max-width: 640px) {
+  .ppe-my-item .ems-row-actions { width: 100%; }
+  .ppe-my-item .ems-row-actions button { flex: 1 1 auto; }
+}

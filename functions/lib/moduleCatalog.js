@@ -12,7 +12,7 @@ const MODULE_KEYS = [
   "timeSheets", "dailyLog", "apparatus", "assets", "maintenance", "hoseTesting",
   "occupancies", "inspections", "preplans", "hydrants", "documents",
   "analytics", "nerisFireReports", "internalEmail", "digitalDashboard",
-  "ems", "emsManagement", "administration",
+  "ems", "emsManagement", "ppe", "investigations", "aiAgents", "administration",
 ];
 
 /** Modules that can never be switched off (home page and the admin screens). */
@@ -108,6 +108,26 @@ const COLLECTION_PREFIX_MODULES = [
   ["fps", "inspections"],
   ["preplan", "preplans"],
   ["training", "training"],
+  // Parity modules (docs/parity/PLAN.md). Written by Cloud Functions only; the
+  // Firestore rules read-gate them in the parity*Readable() functions.
+  ["ppe", "ppe"],
+  ["scba", "ppe"],
+  ["exposure", "personnel"],
+  ["healthRecord", "personnel"],
+  ["fireInvestigation", "investigations"],
+  ["afterAction", "nerisFireReports"],
+  ["permit", "inspections"],
+  ["planReview", "inspections"],
+  ["emsControlled", "emsManagement"],
+  ["responsePerf", "analytics"],
+  ["accreditation", "analytics"],
+  ["aiAgent", "aiAgents"],
+  ["dispatchAudio", "aiAgents"],
+  ["boardReport", "aiAgents"],
+  ["docCapture", "aiAgents"],
+  ["incidentVideo", "aiAgents"],
+  ["culture", "aiAgents"],
+  ["communityFeedback", "aiAgents"],
 ];
 
 /** Module for a collection under departments/<id>/, or "" when it isn't gated. */

@@ -1,0 +1,43 @@
+/* Controlled substances (src/pages/ControlledSubstancesPage.jsx). Reuses the EMS inventory,
+   panel, table, badge and form styles; only what's specific to this page lives here. */
+.cs-page .module-heading { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
+.cs-chain {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  border: 1px solid var(--rms-border); border-radius: 8px; padding: 8px 12px; max-width: 460px;
+}
+.cs-chain strong { display: block; }
+.cs-chain small { display: block; color: var(--rms-text-muted); }
+.cs-chain-ok { border-color: var(--rms-success); }
+.cs-chain-ok > svg { color: var(--rms-success-text, var(--rms-success)); }
+.cs-chain-broken { border-color: var(--rms-danger); background: color-mix(in srgb, var(--rms-danger) 8%, transparent); }
+.cs-chain-broken > svg { color: var(--rms-danger-text, var(--rms-danger)); }
+.cs-chain-stale { border-color: var(--rms-warning); }
+.cs-chain-stale > svg { color: var(--rms-warning); }
+
+.cs-containers { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-bottom: 16px; }
+.cs-container-card { border: 1px solid var(--rms-border); border-radius: 8px; padding: 12px; display: grid; gap: 8px; align-content: start; }
+.cs-container-card header { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.cs-container-card h3 { margin: 0; font-size: 1rem; }
+.cs-seal { font-variant-numeric: tabular-nums; }
+.cs-pending-note { font-size: 0.85rem; font-weight: 600; }
+.cs-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; word-break: break-all; color: var(--rms-text-muted); }
+.cs-legal { font-size: 0.8rem; color: var(--rms-text-muted); }
+.cs-count-table input { width: 80px; min-height: 36px; }
+.cs-diff-short { color: var(--rms-danger-text); font-weight: 600; }
+.cs-diff-over { color: var(--rms-warning-text, var(--rms-text-strong)); font-weight: 600; }
+.cs-witness-card { border: 1px solid var(--rms-border); border-radius: 8px; padding: 12px; display: grid; gap: 6px; margin-bottom: 10px; }
+.cs-witness-card.mine { border-style: dashed; }
+.cs-report-head { display: grid; gap: 2px; margin-bottom: 12px; }
+.cs-report-head h2 { margin: 0; }
+.cs-signature-lines { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 32px; }
+.cs-signature-lines div { border-top: 1px solid var(--rms-text-strong, #000); padding-top: 4px; font-size: 0.8rem; }
+
+@media print {
+  body:has(.cs-print-area) * { visibility: hidden; }
+  body:has(.cs-print-area) .cs-print-area,
+  body:has(.cs-print-area) .cs-print-area * { visibility: visible; }
+  body:has(.cs-print-area) .cs-print-area { position: absolute; left: 0; top: 0; width: 100%; }
+  .cs-print-area .cs-no-print { display: none !important; }
+  .cs-print-area table { font-size: 10pt; }
+  .cs-print-area th, .cs-print-area td { padding: 3px 6px; }
+}

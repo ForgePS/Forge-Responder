@@ -2,6 +2,7 @@ import { CREATOR_PERMISSIONS } from "../data/creatorPermissions.js";
 import { defaultRoles, legacyRoleMap } from "../data/defaultRoles.js";
 import { filterNavGroupsTree } from "./navTree.js";
 import { isAdminMembershipRoles } from "./adminGuards.js";
+import { PARITY_PAGE_ANY_OF } from "../data/parityPermissions.js";
 
 const defaultRolesById = Object.fromEntries(defaultRoles.map((role) => [role.id, role]));
 
@@ -237,6 +238,11 @@ export function canAccessNavItem(itemName, permissions = {}, options = {}) {
     return Boolean(options.isCreator)
       || ["viewEmsEquipment", "checkEmsEquipment", "transferEmsEquipment", "manageEmsEquipment"]
         .some((key) => hasPermission(permissions, key));
+  }
+  // Parity modules (docs/parity/PLAN.md): any one of the page's permissions opens it.
+  if (PARITY_PAGE_ANY_OF[itemName]) {
+    const anyOf = PARITY_PAGE_ANY_OF[itemName];
+    return Boolean(options.isCreator) || !anyOf.length || anyOf.some((key) => hasPermission(permissions, key));
   }
   if (itemName === "EMS Medications") {
     return Boolean(options.isCreator)

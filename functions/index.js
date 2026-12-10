@@ -1986,3 +1986,31 @@ exports.preplanSurveyNotify = onDocumentWritten(
   { document: "departments/{departmentId}/preplanSurveys/{surveyId}", retry: true },
   (event) => require("./lib/preplanSurveys").handleSurveyWritten(admin.firestore(), event),
 );
+
+// ---- Parity modules (docs/parity/PLAN.md) ----
+// PPE & SCBA, health and exposure records, fire investigations and after action reviews,
+// permits and plan review, controlled substances, response performance and accreditation,
+// and the AI agents. Each workstream's file in lib/parity/ registers its own callables,
+// scheduled jobs and triggers; the names it returns become exports here.
+{
+  const parityDeps = {
+    admin,
+    onCall,
+    onRequest,
+    onSchedule,
+    onDocumentWritten,
+    HttpsError,
+    secrets: { anthropicApiKey, resendApiKey, twilioAccountSid, twilioAuthToken, twilioFromNumber },
+  };
+  const PARITY_WORKSTREAMS = [
+    "ppe", "exposures", "incidentReviews", "permits", "controlledSubstances",
+    "performance", "reportAgents", "aiStudio", "engagement",
+  ];
+  for (const workstream of PARITY_WORKSTREAMS) {
+    const registered = require(`./lib/parity/${workstream}`).register(parityDeps);
+    for (const [name, fn] of Object.entries(registered)) {
+      if (exports[name]) throw new Error(`Parity workstream ${workstream} reuses the export name ${name}.`);
+      exports[name] = fn;
+    }
+  }
+}

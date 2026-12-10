@@ -6,7 +6,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
   {
-    ignores: ["dist/**", "node_modules/**", "functions/**", "functions-identity/**", "_recovered-platform/**", "_vendor/**", "public/**", "scripts/**", "tests/**"],
+    ignores: ["dist/**", "node_modules/**", "functions/**", "functions-identity/**", "_recovered-platform/**", "_vendor/**", "public/**", "scripts/**", "tests/**", ".claude/**"],
   },
   {
     files: ["src/**/*.{js,jsx}"],

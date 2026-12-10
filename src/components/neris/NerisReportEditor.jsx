@@ -1,13 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Building2, Check, CheckCircle2, ClipboardCheck, Clock, Download, Flame, HeartPulse,
   Info, Link2, Loader2, LifeBuoy, Lock, MapPin, Paperclip, Plus, Radio, Search, Send, ShieldAlert, Trash2, Trees, Truck,
-  Unlock, Users, Wrench, Zap, Biohazard, DollarSign, Sparkles, WifiOff, RefreshCw,
+  Unlock, Users, Wrench, Zap, Biohazard, DollarSign, Sparkles, WifiOff, RefreshCw, MessageSquare,
 } from "lucide-react";
 import { Field, Picker, ProgressRing, Section, TextArea, TextInput, YesNo } from "./NerisControls.jsx";
 import NerisAiNarrative from "./NerisAiNarrative.jsx";
 import ForgeAiLaunchButton from "../../components/forgeAi/ForgeAiLaunchButton.jsx";
 import NerisSubmitSection from "./NerisSubmitSection.jsx";
+import DictatedTextArea from "../reportAgents/DictatedTextArea.jsx";
+import ReportAgentPanel, { useReportAgentAccess } from "../reportAgents/ReportAgentPanel.jsx";
 import NerisCadImportModal from "./NerisCadImportModal.jsx";
 import {
   INCIDENT_KINDS, STEPS, applicability, asList, checklistProgress, codeLabel, core, incidentTypes, isBlank,
@@ -54,7 +56,12 @@ export default function NerisReportEditor({
   onClose,
   onOpenReport,
   onDelete,
+  onApplyAgentChanges,
+  assistantRequest = null,
 }) {
+  const agentAllowed = useReportAgentAccess() && Boolean(onApplyAgentChanges) && Boolean(report.id);
+  const [assistantOpen, setAssistantOpen] = useState(() => Boolean(assistantRequest));
+  useEffect(() => { if (assistantRequest) setAssistantOpen(true); }, [assistantRequest]);
   const [stepId, setStepId] = useState(() => (report.status === "Needs Review" || report.status === "Approved" || report.status === "Ready for Submission" ? "review" : "basics"));
   const [cadOpen, setCadOpen] = useState(false);
   const editable = canEdit && !report.locked;
@@ -110,6 +117,11 @@ export default function NerisReportEditor({
               className="nr-btn nr-btn-ghost"
               title="Forge AI checks the saved report against Forge's NERIS rules. It doesn't change the report."
             />
+          ) : null}
+          {agentAllowed ? (
+            <button type="button" className={`nr-btn ${assistantOpen ? "nr-btn-soft" : "nr-btn-ghost"}`} aria-pressed={assistantOpen} onClick={() => setAssistantOpen((v) => !v)} title="Ask about this report, or have the assistant propose changes for you to accept">
+              <MessageSquare size={15} /> Report assistant
+            </button>
           ) : null}
           {onDelete && canEdit && !report.locked && ["Draft", "In Progress", "Returned"].includes(report.status || "Draft") ? (
             <button type="button" className="nr-icon-btn" title="Delete this draft" aria-label="Delete this draft" onClick={onDelete}><Trash2 size={15} /></button>
@@ -228,7 +240,7 @@ export default function NerisReportEditor({
                   <Picker value={ws.cad?.alarmLevel} options={withCurrentOption(ALARM_LEVEL_OPTIONS, ws.cad?.alarmLevel)} disabled={!editable} placeholder="Choose alarm level" onChange={(v) => updateWorkspace("cad", { alarmLevel: v })} />
                 </Field>
                 <Field label="Dispatch notes" wide>
-                  <TextArea rows={2} value={ws.cad?.initialComments} disabled={!editable} onChange={(v) => updateWorkspace("cad", { initialComments: v })} />
+                  <DictatedTextArea rows={2} value={ws.cad?.initialComments} disabled={!editable} onChange={(v) => updateWorkspace("cad", { initialComments: v })} />
                 </Field>
                 {checklist.filter((i) => i.problem && i.step === "response").map((i) => (
                   <p key={i.id} className="nr-error nr-wide"><ShieldAlert size={14} /> {i.label}</p>
@@ -344,7 +356,7 @@ export default function NerisReportEditor({
                 <Section title="Rescue" icon={LifeBuoy}>
                   <Field label="Type of rescue"><TextInput value={ws.rescue?.type} disabled={!editable} placeholder="e.g. Vehicle extrication" onChange={(v) => updateWorkspace("rescue", { type: v })} /></Field>
                   <Field label="People extricated"><TextInput type="number" min="0" value={ws.rescue?.extricated} disabled={!editable} onChange={(v) => updateWorkspace("rescue", { extricated: v })} /></Field>
-                  <Field label="Rescue notes" wide><TextArea value={ws.rescue?.notes} disabled={!editable} onChange={(v) => updateWorkspace("rescue", { notes: v })} /></Field>
+                  <Field label="Rescue notes" wide><DictatedTextArea value={ws.rescue?.notes} disabled={!editable} onChange={(v) => updateWorkspace("rescue", { notes: v })} /></Field>
                 </Section>
               ) : null}
               {a.hazmat ? <ModuleSection title="Hazardous condition" icon={Biohazard} moduleId="mod_hazard" report={report} editable={editable} onUpdateModule={onUpdateModule} checklist={checklist} /> : null}
@@ -353,7 +365,7 @@ export default function NerisReportEditor({
                   <Field label="Civilian injuries"><TextInput type="number" min="0" value={ws.casualties?.injuries} disabled={!editable} placeholder="0" onChange={(v) => updateWorkspace("casualties", { injuries: v })} /></Field>
                   <Field label="Civilian deaths"><TextInput type="number" min="0" value={ws.casualties?.fatalities} disabled={!editable} placeholder="0" onChange={(v) => updateWorkspace("casualties", { fatalities: v })} /></Field>
                   <Field label="Firefighter injuries"><TextInput type="number" min="0" value={ws.casualties?.ffInjuries} disabled={!editable} placeholder="0" onChange={(v) => updateWorkspace("casualties", { ffInjuries: v })} /></Field>
-                  <Field label="Notes" wide><TextArea rows={2} value={ws.casualties?.notes} disabled={!editable} onChange={(v) => updateWorkspace("casualties", { notes: v })} /></Field>
+                  <Field label="Notes" wide><DictatedTextArea rows={2} value={ws.casualties?.notes} disabled={!editable} onChange={(v) => updateWorkspace("casualties", { notes: v })} /></Field>
                 </Section>
               ) : null}
               {a.fire ? (
@@ -427,6 +439,17 @@ export default function NerisReportEditor({
           </div>
         </aside>
       </div>
+
+      {agentAllowed && assistantOpen ? (
+        <ReportAgentPanel
+          report={report}
+          editable={editable}
+          online={online}
+          startRequest={assistantRequest}
+          onApply={onApplyAgentChanges}
+          onClose={() => setAssistantOpen(false)}
+        />
+      ) : null}
 
       {cadOpen ? (
         <NerisCadImportModal open report={report} onClose={() => setCadOpen(false)} onApply={(next) => { onUpdate(next); setCadOpen(false); }} />

@@ -8,7 +8,8 @@
  */
 
 const NFPA1710_BENCHMARKS = {
-  callProcessingSeconds: 60,
+  // NFPA 1710 (2020) 4.1.2.3.3: alarm processing 64 seconds on 90% of calls.
+  callProcessingSeconds: 64,
   turnoutSeconds: 80,
   travelSeconds: 240,
   totalResponseSeconds: 300,
@@ -35,6 +36,16 @@ function secondsBetween(start, end) {
   if (!a || !b) return null;
   const diff = Math.round((b - a) / 1000);
   return diff < 0 ? null : diff;
+}
+
+/** Both times recorded to the second and identical: a copied time, not a real 0-second interval. */
+function copiedTime(start, end) {
+  if (!start || !end) return false;
+  const withSeconds = (v) => /\d{1,2}:\d{2}:\d{2}/.test(String(v));
+  if (!withSeconds(start) || !withSeconds(end)) return false;
+  const a = parseTime(start);
+  const b = parseTime(end);
+  return Boolean(a && b && a.getTime() === b.getTime());
 }
 
 function pickUnitTime(units, field, mode = "earliest") {
@@ -68,7 +79,10 @@ export function extractIncidentTimings(report = {}) {
     incidentDate: report.incidentDate,
     incidentType: report.incidentTypeSummary,
     address: report.incidentAddress,
-    callProcessingSeconds: secondsBetween(received, dispatch),
+    callProcessingSeconds: copiedTime(received, dispatch) ? null : secondsBetween(received, dispatch),
+    // Received and dispatched recorded to the same second: one time was copied into the
+    // other, so call processing wasn't really measured (it would show as a perfect 0 s).
+    callProcessingCopied: copiedTime(received, dispatch),
     turnoutSeconds: secondsBetween(dispatch, enroute),
     travelSeconds: secondsBetween(enroute, arrival),
     totalResponseSeconds: secondsBetween(dispatch, arrival),
@@ -127,6 +141,8 @@ export function buildNfpa1710Metrics(reports = []) {
   return {
     incidentCount: reports.length,
     measuredCount: incidents.length,
+    /** Reports whose call received and dispatch times were identical to the second (left out of call processing). */
+    copiedCallProcessing: all.filter((t) => t.callProcessingCopied).length,
     compliance,
     scene,
     incidents,
@@ -134,12 +150,17 @@ export function buildNfpa1710Metrics(reports = []) {
   };
 }
 
-/** A number the user actually entered (blank / non-numeric → null). */
+/**
+ * A number the user actually entered (blank / non-numeric → null). Dollar signs, commas
+ * and spaces are allowed ("$25,000"); negative numbers are not real counts or losses.
+ */
 function enteredNumber(...values) {
   for (const value of values) {
-    if (value === null || value === undefined || String(value).trim() === "") continue;
-    const n = Number(value);
-    if (Number.isFinite(n)) return n;
+    if (value === null || value === undefined) continue;
+    const text = typeof value === "number" ? String(value) : String(value).replace(/[$,\s]/g, "");
+    if (text === "") continue;
+    const n = Number(text);
+    if (Number.isFinite(n) && n >= 0) return n;
   }
   return null;
 }

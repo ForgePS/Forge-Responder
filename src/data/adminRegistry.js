@@ -1,5 +1,6 @@
 import { MODULE_DATASETS } from "./moduleDatasets.js";
 import { CREATOR_PERMISSIONS } from "./creatorPermissions.js";
+import { PARITY_MODULE_OPTIONS, PARITY_NAV_MODULES, PARITY_PERMISSION_GROUPS, PARITY_PERMISSION_LABELS } from "./parityPermissions.js";
 
 export const NAV_MODULE_MAP = {
   Dashboard: "dashboard",
@@ -107,7 +108,8 @@ export const NAV_MODULE_MAP = {
   Analytics: "analytics",
   "Messages": "internalEmail",
   "Digital Dashboard": "digitalDashboard",
-  "System Admin": "administration"
+  "System Admin": "administration",
+  ...PARITY_NAV_MODULES,
 };
 
 export const ADMIN_MODULE_OPTIONS = [
@@ -133,6 +135,7 @@ export const ADMIN_MODULE_OPTIONS = [
   { key: "digitalDashboard", label: "Digital Dashboard (signage)" },
   { key: "ems", label: "EMS Patient Care Reports" },
   { key: "emsManagement", label: "EMS Management (supplies, inventory, equipment and check-offs)" },
+  ...PARITY_MODULE_OPTIONS,
   { key: "administration", label: "System Admin" }
 ];
 
@@ -336,6 +339,7 @@ export const ADMIN_PERMISSION_LABELS = {
   academySyncRun: "Academy sync run",
   academySyncViewErrors: "Academy sync view errors",
   academyAuditView: "Academy audit view",
+  ...PARITY_PERMISSION_LABELS,
 };
 
 export const ADMIN_PERMISSION_GROUPS = [
@@ -512,7 +516,8 @@ export const ADMIN_PERMISSION_GROUPS = [
       "academySyncViewErrors",
       "academyAuditView",
     ]
-  }
+  },
+  ...PARITY_PERMISSION_GROUPS.map((group) => ({ label: group.label, keys: Object.keys(group.keys) })),
 ];
 
 export function formatPermissionLabel(key) {

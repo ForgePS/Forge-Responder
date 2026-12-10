@@ -160,6 +160,9 @@ export default function NerisAnalyticsPage({ reports = [] }) {
         <section className="neris-analytics-grid">
           <p className="neris-analytics-note">
             Percent of incidents at or under the NFPA 1710 benchmark. An incident only counts toward a measure when both of its times were recorded on the report.
+            {nfpa1710.copiedCallProcessing
+              ? ` ${nfpa1710.copiedCallProcessing} report${nfpa1710.copiedCallProcessing === 1 ? " has" : "s have"} the same call received and dispatched time to the second (one was copied), so call processing isn't counted for ${nfpa1710.copiedCallProcessing === 1 ? "it" : "them"}.`
+              : ""}
           </p>
           <div className="neris-analytics-metrics">
             <MetricCard label="Incidents with any times" value={nfpa1710.measuredCount} sub={`of ${nfpa1710.incidentCount} reports`} />

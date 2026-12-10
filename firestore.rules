@@ -878,12 +878,175 @@ service cloud.firestore {
       ];
     }
 
+    // ---- Parity modules (docs/parity/PLAN.md) ----
+    // Collections under departments/<id>/ named with these prefixes are written only by
+    // Cloud Functions (functions/lib/parity/*). Each workstream owns the function between
+    // its BEGIN/END markers and decides who may read its collections there.
+    function parityModuleOn(departmentId, moduleKey) {
+      return isPlatformCreator() || moduleOn(departmentId, moduleKey);
+    }
+    // Any name starting with a parity prefix, so a misnamed collection (e.g. "boardReports")
+    // is closed rather than falling through to the tenant catch-all. The per-workstream
+    // functions below only open the properly named ones (prefix + capital letter).
+    function isParityCollection(collection) {
+      return collection.matches("(ppe|scba|exposure|healthRecord|fireInvestigation|afterAction|permit|planReview|emsControlled|responsePerf|accreditation|aiAgent|dispatchAudio|boardReport|docCapture|incidentVideo|culture|communityFeedback).*");
+    }
+
+    // BEGIN parity:ppe — PPE & SCBA (functions/lib/parity/ppe)
+    // Gear, history, providers, work orders, SCBA tests and settings: anyone with a PPE
+    // permission. The audit trail: managers only. Members without a PPE permission see
+    // their own gear through the ppeMyGear callable, never by reading these.
+    function parityPpeReadable(departmentId, collection) {
+      return collection.matches("(ppe|scba)[A-Z].*")
+        && parityModuleOn(departmentId, "ppe")
+        && (collection == "ppeAuditEvents"
+          ? memberCanAny(departmentId, ["managePpe"])
+          : memberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]));
+    }
+    // END parity:ppe
+
+    // BEGIN parity:exposures — Health & exposure records (functions/lib/parity/exposures)
+    // Confidential medical records: only members granted viewExposureRecords or
+    // manageExposureRecords (and platform creators) read them. Unlike memberCanAny,
+    // department admins (IT admin) don't pass on their role alone. Members read their
+    // own records only through the exposureMemberHistory callable, never directly.
+    function parityExposuresReadable(departmentId, collection) {
+      return collection.matches("(exposure|healthRecord)[A-Z].*")
+        && parityModuleOn(departmentId, "personnel")
+        && (isPlatformCreator()
+          || (isDemoAccount() && isDemoDepartment(departmentId))
+          || (exists(grantPath(departmentId))
+            && get(grantPath(departmentId)).data.get("permissions", {}).keys()
+              .hasAny(["viewExposureRecords", "manageExposureRecords"])));
+    }
+    // END parity:exposures
+
+    // BEGIN parity:incidentReviews — Fire investigations and after action reviews (functions/lib/parity/incidentReviews)
+    // Investigation case files, evidence, custody, photo, interview and lab logs: investigators
+    // and viewers. AARs: the working review, participants' raw answers, action items and the
+    // audit log are for AAR managers only; everyone with viewAfterActionReviews reads what was
+    // published (afterActionPublished). Participants reach their own answers through the
+    // afterActionReviews callable, so they need no read access here.
+    function parityIncidentReviewsReadable(departmentId, collection) {
+      return (collection.matches("fireInvestigation[A-Z].*")
+          && parityModuleOn(departmentId, "investigations")
+          && memberCanAny(departmentId, ["viewInvestigations", "manageInvestigations"]))
+        || (collection == "afterActionPublished"
+          && parityModuleOn(departmentId, "nerisFireReports")
+          && memberCanAny(departmentId, ["viewAfterActionReviews", "manageAfterActionReviews"]))
+        || (collection.matches("afterAction[A-Z].*")
+          && parityModuleOn(departmentId, "nerisFireReports")
+          && memberCanAny(departmentId, ["manageAfterActionReviews"]));
+    }
+    // END parity:incidentReviews
+
+    // BEGIN parity:permits — Permits and plan review (functions/lib/parity/permits)
+    function parityPermitsReadable(departmentId, collection) {
+      // permitTypes, permitRecords, permitSettings, permitCounters, permitAuditEvents;
+      // planReviewSubmittals, planReviewCycles, planReviewComments, planReviewSettings,
+      // planReviewCounters, planReviewAuditEvents. Members with editInspections process both
+      // (the callables accept it), so they read both too.
+      return (collection.matches("permit[A-Z].*")
+          && parityModuleOn(departmentId, "inspections")
+          && memberCanAny(departmentId, ["viewPermits", "managePermits", "viewInspections", "editInspections"]))
+        || (collection.matches("planReview[A-Z].*")
+          && parityModuleOn(departmentId, "inspections")
+          && memberCanAny(departmentId, ["viewPlanReviews", "reviewPlans", "viewInspections", "editInspections"]));
+    }
+    // END parity:permits
+
+    // BEGIN parity:controlledSubstances — Controlled substances ledger (functions/lib/parity/controlledSubstances)
+    // Crews (useControlledSubstances) read the ledger, containers, balances, pending
+    // witness actions and discrepancies; the audit trail needs view or manage.
+    function parityControlledSubstancesReadable(departmentId, collection) {
+      return collection.matches("emsControlled[A-Z].*")
+        && parityModuleOn(departmentId, "emsManagement")
+        && (collection == "emsControlledAuditEvents"
+          ? memberCanAny(departmentId, ["viewControlledSubstances", "manageControlledSubstances"])
+          : memberCanAny(departmentId, ["viewControlledSubstances", "useControlledSubstances", "manageControlledSubstances"]));
+    }
+    // END parity:controlledSubstances
+
+    // BEGIN parity:performance — Response performance, accreditation, EMS performance (functions/lib/parity/performance)
+    // EMS rows (responsePerfEms*): EMS plan and viewEmsPerformance. Incident rows, flags and
+    // settings (other responsePerf*): Analytics plan and response performance or accreditation
+    // viewers (CFAI tables are built from the same rows). accreditation*: accreditation viewers.
+    // Audit events: managers only. Portal members read their own responses and training hours
+    // through callables, never these collections.
+    function parityPerformanceReadable(departmentId, collection) {
+      return (collection.matches("responsePerfEms[A-Z].*")
+          && parityModuleOn(departmentId, "ems")
+          && memberCanAny(departmentId, ["viewEmsPerformance"]))
+        || (collection == "responsePerfAuditEvents"
+          && parityModuleOn(departmentId, "analytics")
+          && memberCanAny(departmentId, ["manageResponsePerformance", "manageHeatZoneSettings"]))
+        || (collection.matches("responsePerf[A-Z].*")
+          && !collection.matches("responsePerf(Ems|Audit)[A-Z].*")
+          && parityModuleOn(departmentId, "analytics")
+          && memberCanAny(departmentId, ["viewResponsePerformance", "viewAccreditationReports"]))
+        || (collection.matches("accreditation[A-Z].*")
+          && parityModuleOn(departmentId, "analytics")
+          && memberCanAny(departmentId, ["viewAccreditationReports"]));
+    }
+    // END parity:performance
+
+    // BEGIN parity:reportAgents — NERIS report agent, chat and dispatch audio (functions/lib/parity/reportAgents)
+    // Report assistant conversations are private to the member who had them (the
+    // document id is <reportId>__<uid>); the assistant's audit trail is for admins.
+    // Dispatch recordings and transcripts: members who may transcribe dispatch audio.
+    function parityReportAgentsReadable(departmentId, collection) {
+      return (collection == "aiAgentConversations"
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["useAiAgents"])
+          && resource != null
+          && resource.data.get("ownerUid", "") == request.auth.uid)
+        || (collection == "aiAgentAuditEvents"
+          && parityModuleOn(departmentId, "aiAgents")
+          && isDepartmentAdmin(departmentId))
+        || (collection.matches("dispatchAudio[A-Z].*")
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["transcribeDispatchAudio"]));
+    }
+    // END parity:reportAgents
+
+    // BEGIN parity:aiStudio — Board reports, document capture, incident videos (functions/lib/parity/aiStudio)
+    // Published board reports are read by viewers; drafts, versions and the audit trail
+    // only by members who write them. Captures and videos by members who use the agents.
+    function parityAiStudioReadable(departmentId, collection) {
+      return (collection == "boardReportPublished"
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["viewBoardReports", "manageBoardReports"]))
+        || (collection.matches("boardReport[A-Z].*")
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["manageBoardReports"]))
+        || (collection.matches("(docCapture|incidentVideo)[A-Z].*")
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["useAiAgents"]));
+    }
+    // END parity:aiStudio
+
+    // BEGIN parity:engagement — Culture Check and community feedback (functions/lib/parity/engagement)
+    function parityEngagementReadable(departmentId, collection) {
+      // Culture Check answers (cultureInterviews) and round keys (cultureRoundKeys) are never
+      // readable by anyone in the browser, the department admin and platform staff included;
+      // members reach their own answers through callables while the round is open.
+      // Community feedback: survey tokens, contacts and opt-outs are server-only; staff
+      // read surveys (contact masked), settings and summaries.
+      return (collection.matches("culture(Rounds|Summaries|Settings)")
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["viewCultureInsights", "manageCultureCheck"]))
+        || (collection.matches("communityFeedback(Surveys|Settings|Summaries)")
+          && parityModuleOn(departmentId, "aiAgents")
+          && memberCanAny(departmentId, ["viewCommunityFeedback", "manageCommunityFeedback"]));
+    }
+    // END parity:engagement
+
     // Every tenant collection that has its own explicit rule below. The tenant catch-all
     // must not apply to these, otherwise it would override their stricter rules
     // (Firestore allows a request if ANY matching rule allows it).
     // Kept in sync by tests/rules/firestore.rules.test.mjs.
     function hasExplicitTenantRule(collection) {
-      return collection in [
+      return isParityCollection(collection) || collection in [
         "academyAuditLogs", "academyEvents", "academyIntegrations", "adoptedCodeProfiles", "deletedRecords",
         "auditLogs", "codeExtractionIssues", "codeSavedSections", "codeSearchHistory", "counters",
         "internalEmails", "memberGrants", "personnelPrivate", "preplanRestricted",
@@ -2483,6 +2646,21 @@ service cloud.firestore {
       match /trainingSettings/{settingId} {
         allow read: if canAccessDepartment(departmentId);
         allow write: if canManageModule(departmentId, "training", trainingConfigKeys());
+      }
+      // Parity modules (docs/parity/PLAN.md): read per the parity*Readable() functions,
+      // written only by Cloud Functions.
+      match /{collection}/{document} {
+        allow read: if isParityCollection(collection) && canAccessDepartment(departmentId)
+          && (parityPpeReadable(departmentId, collection)
+            || parityExposuresReadable(departmentId, collection)
+            || parityIncidentReviewsReadable(departmentId, collection)
+            || parityPermitsReadable(departmentId, collection)
+            || parityControlledSubstancesReadable(departmentId, collection)
+            || parityPerformanceReadable(departmentId, collection)
+            || parityReportAgentsReadable(departmentId, collection)
+            || parityAiStudioReadable(departmentId, collection)
+            || parityEngagementReadable(departmentId, collection));
+        allow write: if false;
       }
       // Fallback for tenant collections without an explicit rule above.
       match /{collection}/{document} {

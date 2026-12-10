@@ -242,6 +242,291 @@ service firebase.storage {
           || (resource.metadata != null && resource.metadata.get("uploadedBy", "") == request.auth.uid));
     }
 
+    // ---- Parity modules (docs/parity/PLAN.md): parity/{departmentId}/{workstream}/... ----
+    // Each workstream owns the rules between its BEGIN/END markers. Nothing under
+    // parity/ is readable or writable without a rule there (the catch-all denies).
+    function parityMemberCanAny(departmentId, keys) {
+      return emsMemberCanAny(departmentId, keys);
+    }
+    // BEGIN parity:ppe — PPE & SCBA photos and service documents
+    // Files are added once (never replaced) and listed on the record by a callable that
+    // checks the path; the server deletes them. Images and PDFs under 25 MB (10 MB for a
+    // member's own report photos).
+    function ppeFileName(fileName) {
+      return fileName.matches("[A-Za-z0-9_-]{8,64}[.](jpg|jpeg|png|webp|heic|pdf)");
+    }
+    function ppeUpload(maxBytes, imagesOnly) {
+      return resource == null
+        && request.resource.size < maxBytes
+        && (request.resource.contentType.matches("image/.*") || (!imagesOnly && request.resource.contentType == "application/pdf"))
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid;
+    }
+    // Item photos and documents: parity/{d}/ppe/items/{itemId}/{file}.
+    match /parity/{departmentId}/ppe/items/{itemId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]);
+      allow create: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["servicePpe", "managePpe"])
+        && ppeFileName(fileName) && ppeUpload(25 * 1024 * 1024, false);
+      allow update, delete: if false;
+    }
+    // A member's own damage/contamination report photos: parity/{d}/ppe/reports/{uid}/{file}.
+    match /parity/{departmentId}/ppe/reports/{uid}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && (uid == request.auth.uid || parityMemberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]));
+      allow create: if isAuthenticated() && uid == request.auth.uid
+        && (isDepartmentMember(departmentId) || isPlatformCreator())
+        && ppeFileName(fileName) && ppeUpload(10 * 1024 * 1024, true);
+      allow update, delete: if false;
+    }
+    // Work order and invoice documents: parity/{d}/ppe/workOrders/{workOrderId}/{file}.
+    match /parity/{departmentId}/ppe/workOrders/{workOrderId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]);
+      allow create: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["managePpe"])
+        && ppeFileName(fileName) && ppeUpload(25 * 1024 * 1024, false);
+      allow update, delete: if false;
+    }
+    // END parity:ppe
+    // BEGIN parity:exposures — Exposure and health record documents
+    // parity/{d}/exposures/{owner}/{recordId}/{file}: owner is the member's sign-in uid
+    // ("unlinked" when the member has none). Confidential: the member reads their own
+    // folder; viewExposureRecords/manageExposureRecords grants read all (department admin
+    // roles alone don't). Members upload only to their own exposure while it's still
+    // "reported"; officers with manageExposureRecords upload to any record. Files are
+    // listed on the record by the exposureAttachDocument callable, which checks the folder;
+    // nobody replaces or deletes a file from the browser (claims evidence).
+    function exposureGrants(departmentId) {
+      return firestore.exists(/databases/(default)/documents/departments/$(departmentId)/memberGrants/$(request.auth.uid))
+        ? firestore.get(/databases/(default)/documents/departments/$(departmentId)/memberGrants/$(request.auth.uid)).data.get("permissions", {}).keys()
+        : [];
+    }
+    function exposureModuleOn(departmentId) {
+      return isPlatformCreator()
+        || !firestore.exists(/databases/(default)/documents/platformEntitlements/$(departmentId))
+        || !("modules" in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data)
+        || "personnel" in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data.modules;
+    }
+    function exposureOfficer(departmentId, keys) {
+      return isPlatformCreator() || (isDepartmentMember(departmentId) && exposureGrants(departmentId).hasAny(keys));
+    }
+    function ownExposureOpen(departmentId, ownerUid, recordId) {
+      return ownerUid == request.auth.uid
+        && isDepartmentMember(departmentId)
+        && exposureGrants(departmentId).hasAny(["reportExposure"])
+        && firestore.exists(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId))
+        && firestore.get(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId)).data.get("memberUid", "") == request.auth.uid
+        && firestore.get(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId)).data.get("status", "") == "reported";
+    }
+    match /parity/{departmentId}/exposures/{ownerUid}/{recordId}/{fileName} {
+      allow read: if isAuthenticated() && exposureModuleOn(departmentId)
+        && ((ownerUid == request.auth.uid && isDepartmentMember(departmentId))
+          || exposureOfficer(departmentId, ["viewExposureRecords", "manageExposureRecords"]));
+      // Not in the shared demo department: its login is public.
+      allow create: if isAuthenticated()
+        && departmentId != "forge-demo"
+        && exposureModuleOn(departmentId)
+        && resource == null
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType in ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+        && fileName.matches("[A-Za-z0-9_-]{8,64}[.](pdf|jpg|png|webp)")
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && (exposureOfficer(departmentId, ["manageExposureRecords"]) || ownExposureOpen(departmentId, ownerUid, recordId));
+      allow update, delete: if false;
+    }
+    // END parity:exposures
+    // BEGIN parity:incidentReviews — Investigation evidence photos and AAR attachments
+    // parity/{departmentId}/incidentReviews/investigations/{caseId}/{file}: scene and evidence
+    //   photos and case documents. Investigators add them (then list them on the case's photo
+    //   log through the fireInvestigations callable); nobody replaces or deletes one, so the
+    //   photo log always points at the original file. Investigators and viewers read them.
+    // parity/{departmentId}/incidentReviews/afterActions/{reviewId}/{file}: AAR attachments
+    //   (diagrams, photos, PDFs), added by AAR managers, read by anyone who reads AARs.
+    function irModuleOn(departmentId, moduleKey) {
+      return isPlatformCreator()
+        || !firestore.exists(/databases/(default)/documents/platformEntitlements/$(departmentId))
+        || !("modules" in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data)
+        || moduleKey in firestore.get(/databases/(default)/documents/platformEntitlements/$(departmentId)).data.modules;
+    }
+    function irUploadOk(fileName) {
+      return isAuthenticated()
+        && resource == null
+        && request.resource.size < 25 * 1024 * 1024
+        && request.resource.contentType in ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        && fileName.matches("[A-Za-z0-9_-]{8,64}[.](jpg|png|webp|pdf)")
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid;
+    }
+    match /parity/{departmentId}/incidentReviews/investigations/{caseId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "investigations")
+        && parityMemberCanAny(departmentId, ["viewInvestigations", "manageInvestigations"]);
+      allow create: if irUploadOk(fileName) && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "investigations")
+        && parityMemberCanAny(departmentId, ["manageInvestigations"]);
+      allow update, delete: if false;
+    }
+    match /parity/{departmentId}/incidentReviews/afterActions/{reviewId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "nerisFireReports")
+        && parityMemberCanAny(departmentId, ["viewAfterActionReviews", "manageAfterActionReviews"]);
+      allow create: if irUploadOk(fileName) && canAccessDepartment(departmentId)
+        && irModuleOn(departmentId, "nerisFireReports")
+        && parityMemberCanAny(departmentId, ["manageAfterActionReviews"]);
+      allow update, delete: if false;
+    }
+    // END parity:incidentReviews
+    // BEGIN parity:permits — Permit documents and plan review sets
+    // parity/{departmentId}/permits/permits/{permitId}/{fileId}.{pdf|jpg|png}  (25 MB)
+    // parity/{departmentId}/permits/planReviews/{submittalId}/{fileId}.pdf    (100 MB)
+    // Staff who process permits / review plans upload a new file under their own name; the
+    // permitsApi / planReviewApi callable then checks it and lists it on the record. Nobody
+    // replaces or deletes a file from the browser (the callables delete removed files).
+    function permitFileViewKeys(area) {
+      return area == "permits"
+        ? ["viewPermits", "managePermits", "viewInspections", "editInspections"]
+        : ["viewPlanReviews", "reviewPlans", "viewInspections", "editInspections"];
+    }
+    function permitFileWorkKeys(area) {
+      return area == "permits" ? ["managePermits", "editInspections"] : ["reviewPlans", "editInspections"];
+    }
+    function permitFileAllowed(area, fileName) {
+      return area == "permits"
+        ? request.resource.size < 25 * 1024 * 1024
+          && request.resource.contentType in ["application/pdf", "image/jpeg", "image/png"]
+          && fileName.matches("[A-Za-z0-9_-]{8,64}[.](pdf|jpg|png)")
+        : request.resource.size < 100 * 1024 * 1024
+          && request.resource.contentType == "application/pdf"
+          && fileName.matches("[A-Za-z0-9_-]{8,64}[.]pdf");
+    }
+    match /parity/{departmentId}/permits/{area}/{recordId}/{fileName} {
+      allow read: if isAuthenticated() && area in ["permits", "planReviews"]
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, permitFileViewKeys(area));
+      allow create: if isAuthenticated() && area in ["permits", "planReviews"]
+        && resource == null
+        && recordId.matches("[A-Za-z0-9_-]{1,120}")
+        && permitFileAllowed(area, fileName)
+        && isAllowedDemoUpload(departmentId)
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, permitFileWorkKeys(area));
+      allow update, delete: if false;
+    }
+    // END parity:permits
+    // BEGIN parity:controlledSubstances — Controlled substance receipts and DEA forms
+    // parity/{departmentId}/controlledSubstances/{entryId}/{fileName}: a receipt, invoice or
+    // DEA form (222, 41, 106) for a ledger entry. Uploaded once, never replaced or deleted;
+    // the controlledSubstancesAddAttachment callable then lists it on the entry.
+    match /parity/{departmentId}/controlledSubstances/{entryId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewControlledSubstances", "useControlledSubstances", "manageControlledSubstances"]);
+      allow create: if isAuthenticated() && canAccessDepartment(departmentId)
+        && departmentId != "forge-demo"
+        && parityMemberCanAny(departmentId, ["useControlledSubstances", "manageControlledSubstances"])
+        && resource == null
+        && entryId.matches("[A-Za-z0-9_-]{1,120}")
+        && fileName.matches("[A-Za-z0-9_-]{8,64}[.](pdf|jpg|jpeg|png|webp)")
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType in ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+      allow update, delete: if false;
+    }
+    // END parity:controlledSubstances
+    // BEGIN parity:performance — Accreditation exhibits
+    // Nothing is stored here yet: CFAI and ISO exhibits are built in the browser from the
+    // stored tables and downloaded (XLSX, CSV, print). Reads only, for accreditation viewers.
+    match /parity/{departmentId}/performance/{allPaths=**} {
+      allow read: if canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewAccreditationReports"]);
+      allow write: if false;
+    }
+    // END parity:performance
+    // BEGIN parity:reportAgents — Dispatch audio recordings
+    // parity/{departmentId}/reportAgents/dispatchAudio/{recordingId}/audio.{ext}. The callable
+    // dispatchAudioCreateUpload reserves the recording (dispatchAudioRecordings/{recordingId},
+    // status awaiting_upload); only the member who reserved it uploads the one file, of the
+    // type and extension reserved, under 50 MB. Members who may transcribe dispatch audio can
+    // play it back. Never replaced or removed from the browser (dispatchAudioDelete does that).
+    // Not in the shared demo department: its login is public and dispatch audio has addresses
+    // and callers' details.
+    function dispatchAudioRecordPath(departmentId, recordingId) {
+      return /databases/(default)/documents/departments/$(departmentId)/dispatchAudioRecordings/$(recordingId);
+    }
+    match /parity/{departmentId}/reportAgents/dispatchAudio/{recordingId}/{fileName} {
+      allow read: if isAuthenticated()
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["transcribeDispatchAudio"]);
+      allow create: if isAuthenticated()
+        && departmentId != "forge-demo"
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["transcribeDispatchAudio"])
+        && resource == null
+        && request.resource.size < 50 * 1024 * 1024
+        && request.resource.contentType.matches("audio/(mpeg|mp3|wav|x-wav|wave|mp4|x-m4a|m4a|ogg|webm|flac|x-flac)")
+        && fileName.matches("audio[.](mp3|wav|m4a|ogg|webm|flac)")
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && firestore.exists(dispatchAudioRecordPath(departmentId, recordingId))
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("createdBy", "") == request.auth.uid
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("status", "") == "awaiting_upload"
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("contentType", "") == request.resource.contentType
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("uploadPath", "") == "parity/" + departmentId + "/reportAgents/dispatchAudio/" + recordingId + "/" + fileName;
+      allow update, delete: if false;
+    }
+    // END parity:reportAgents
+    // BEGIN parity:aiStudio — Captured documents and incident video assets
+    // A captured paper record: parity/{departmentId}/aiStudio/captures/{captureId}/source.{ext}.
+    // The aiStudioCaptureCreate callable writes docCaptureRecords/{captureId} first; the uploader may
+    // then add exactly that one file (same type, under the size cap). Members who use the AI
+    // agents read it (the review screen shows it beside the fields). Never replaced or deleted
+    // from the browser: discarding goes through aiStudioCaptureDiscard. Not in the shared demo
+    // department (its login is public). Incident videos are rendered and downloaded in the
+    // browser; nothing is stored for them here.
+    function aiStudioEntitlements(departmentId) {
+      return /databases/(default)/documents/platformEntitlements/$(departmentId);
+    }
+    function aiStudioModuleOn(departmentId) {
+      return isPlatformCreator()
+        || !firestore.exists(aiStudioEntitlements(departmentId))
+        || firestore.get(aiStudioEntitlements(departmentId)).data.get("modules", null) == null
+        || "aiAgents" in firestore.get(aiStudioEntitlements(departmentId)).data.modules;
+    }
+    function aiStudioCapture(departmentId, captureId) {
+      return firestore.get(/databases/(default)/documents/departments/$(departmentId)/docCaptureRecords/$(captureId)).data;
+    }
+    match /parity/{departmentId}/aiStudio/captures/{captureId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && aiStudioModuleOn(departmentId)
+        && parityMemberCanAny(departmentId, ["useAiAgents"]);
+      allow create: if isAuthenticated()
+        && departmentId != "forge-demo"
+        && resource == null
+        && captureId.matches("DC-[A-Za-z0-9_-]{8,64}")
+        && fileName.matches("source[.](jpg|png|webp|pdf)")
+        && request.resource.contentType in ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        && request.resource.size < (request.resource.contentType == "application/pdf" ? 20 * 1024 * 1024 : 5 * 1024 * 1024)
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && canAccessDepartment(departmentId)
+        && aiStudioModuleOn(departmentId)
+        && parityMemberCanAny(departmentId, ["useAiAgents"])
+        && firestore.exists(/databases/(default)/documents/departments/$(departmentId)/docCaptureRecords/$(captureId))
+        && aiStudioCapture(departmentId, captureId).get("createdBy", "") == request.auth.uid
+        && aiStudioCapture(departmentId, captureId).get("status", "") == "awaiting_upload"
+        && aiStudioCapture(departmentId, captureId).get("contentType", "") == request.resource.contentType
+        && aiStudioCapture(departmentId, captureId).get("storagePath", "") == "parity/" + departmentId + "/aiStudio/captures/" + captureId + "/" + fileName;
+      allow update, delete: if false;
+    }
+    // END parity:aiStudio
+    // BEGIN parity:engagement — Culture Check and community feedback uploads
+    // No uploads: Culture Check and community feedback store text only, so nothing under
+    // parity/{departmentId}/engagement/ is readable or writable (the catch-all below denies it).
+    // END parity:engagement
+
     // Platform-wide branding (creator console logo uploads).
     match /platform/{allPaths=**} {
       allow read: if isAuthenticated();

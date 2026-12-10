@@ -6,6 +6,7 @@ import {
   BookOpen,
   ClipboardCheck,
   DollarSign,
+  DraftingCompass,
   Droplets,
   FileBarChart2,
   FileCheck2,
@@ -18,6 +19,7 @@ import {
   Radio,
   Settings2,
   ShieldCheck,
+  Stamp,
   Tablet,
   UserRound,
   Wifi,
@@ -79,6 +81,15 @@ export const PREVENTION_NAV_TREE = [
           { name: "Code Administration", icon: Settings2 },
         ],
       },
+    ],
+  },
+  {
+    id: "prevention-permits",
+    label: "Permits & Plan Review",
+    icon: Stamp,
+    children: [
+      { name: "Permits", icon: Stamp },
+      { name: "Plan Review", icon: DraftingCompass },
     ],
   },
   {

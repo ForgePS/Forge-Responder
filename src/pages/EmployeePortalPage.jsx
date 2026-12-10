@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   CalendarDays,
@@ -118,6 +118,8 @@ function formatShortDate(value) {
 }
 import CallShiftOffers from "../components/employee/CallShiftOffers.jsx";
 import EmployeeApparatusCheck from "../components/employee/EmployeeApparatusCheck.jsx";
+import { PARITY_PORTAL_BY_NAME, parityComponent } from "../data/parityModules.js";
+import MyTrainingHours from "../components/performance/MyTrainingHours.jsx";
 
 const defaultLeaveForm = {
   type: "Vacation",
@@ -1398,8 +1400,19 @@ export default function EmployeePortalPage({
         </Panel>
       )}
 
+      {PARITY_PORTAL_BY_NAME[current] && (() => {
+        // Parity modules (docs/parity/PLAN.md): My PPE, My Exposures, My Incident Responses, My Check-in.
+        const PortalPage = parityComponent(PARITY_PORTAL_BY_NAME[current]);
+        return (
+          <Suspense fallback={<div className="page-loading" role="status">Loading…</div>}>
+            <PortalPage person={myPerson} membership={membership} user={user} permissions={permissions} isCreator={isCreator} onNavigate={onNavigate} />
+          </Suspense>
+        );
+      })()}
+
       {current === "My Training" && (
         <Panel title="My Training" icon={Activity}>
+          <MyTrainingHours />
           <div className="training-table">
             <div className="training-row training-head"><span>Course</span><span>Date</span><span>Completion</span><span>Status</span></div>
             {myTraining.map((item) => (

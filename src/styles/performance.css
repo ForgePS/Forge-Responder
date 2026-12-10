@@ -1,0 +1,129 @@
+/* Response Performance, Accreditation & ISO, EMS Performance, My Incident Responses. */
+.perf-page .cert-toolbar { flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.perf-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0 0 14px; }
+.perf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--rms-text-muted); }
+.perf-field select,
+.perf-field input {
+  min-width: 130px;
+  padding: 6px 8px;
+  border: 1px solid var(--rms-border);
+  border-radius: var(--rms-radius-sm);
+  background: var(--rms-bg-input);
+  color: var(--rms-text-body);
+  font-size: 13px;
+}
+.perf-field textarea {
+  width: 100%;
+  min-height: 70px;
+  padding: 6px 8px;
+  border: 1px solid var(--rms-border);
+  border-radius: var(--rms-radius-sm);
+  background: var(--rms-bg-input);
+  color: var(--rms-text-body);
+  font: inherit;
+}
+.perf-note { margin: 0 0 10px; font-size: 13px; color: var(--rms-text-muted); }
+.perf-empty { margin: 0; padding: 12px 0; font-size: 13px; color: var(--rms-text-muted); }
+.perf-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-bottom: 14px; }
+.perf-metrics { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 14px; }
+.perf-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--rms-border);
+  border-left: 4px solid var(--rms-border-strong);
+  border-radius: var(--rms-radius-md);
+  background: var(--rms-bg-surface);
+}
+.perf-metric span { font-size: 12px; color: var(--rms-text-muted); }
+.perf-metric strong { font-size: 22px; color: var(--rms-text-strong); line-height: 1.2; }
+.perf-metric small { font-size: 12px; color: var(--rms-text-muted); }
+.perf-metric.is-good { border-left-color: var(--rms-success); }
+.perf-metric.is-bad { border-left-color: var(--rms-critical); }
+.perf-metric.is-warn { border-left-color: var(--rms-warning); }
+.perf-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--rms-border);
+  color: var(--rms-text-muted);
+  white-space: nowrap;
+}
+.perf-pill.is-good { color: var(--rms-success-text); background: var(--rms-success-soft); border-color: var(--rms-success-border); }
+.perf-pill.is-bad { color: var(--rms-danger-text); background: var(--rms-danger-soft); border-color: var(--rms-danger-border); }
+.perf-pill.is-warn { color: var(--rms-text-strong); border-color: var(--rms-warning); }
+
+/* horizontal bars with benchmark marker */
+.perf-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.perf-bar-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) 64px 40px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border-radius: var(--rms-radius-sm);
+}
+button.perf-bar-row { cursor: pointer; }
+button.perf-bar-row:hover { background: var(--rms-bg-hover); }
+.perf-bar-label { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rms-text-body); }
+.perf-bar-track { position: relative; height: 14px; background: var(--rms-bg-surface-2); border-radius: 3px; }
+.perf-bar-track > span { position: absolute; inset: 0 auto 0 0; background: var(--rms-primary); border-radius: 3px; }
+.perf-bar-track > span.is-over { background: var(--rms-warning); }
+.perf-bar-track > i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--rms-text-strong); }
+.perf-bar-value { font-size: 13px; text-align: right; color: var(--rms-text-strong); }
+.perf-bar-count { font-size: 11px; color: var(--rms-text-muted); text-align: right; }
+
+/* trend line */
+.perf-trend { width: 100%; height: auto; display: block; }
+.perf-trend-grid { stroke: var(--rms-border-subtle, var(--rms-border)); stroke-width: 1; }
+.perf-trend-axis { fill: var(--rms-text-muted); font-size: 11px; }
+.perf-trend-bench { stroke: var(--rms-text-strong); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.perf-trend-bench-label { fill: var(--rms-text-muted); font-size: 11px; }
+.perf-trend-line { fill: none; stroke: var(--rms-primary); stroke-width: 2; }
+.perf-trend-dot { fill: var(--rms-primary); }
+.perf-trend-dot.is-over { fill: var(--rms-warning); }
+
+/* columns (hour of day) */
+.perf-columns { display: grid; gap: 2px; align-items: end; height: 150px; }
+.perf-col { display: flex; flex-direction: column; height: 100%; }
+.perf-col-track { position: relative; flex: 1; background: var(--rms-bg-surface-2); border-radius: 2px; }
+.perf-col-track > span { position: absolute; left: 0; right: 0; bottom: 0; background: var(--rms-primary); border-radius: 2px; }
+.perf-col-track > span.is-over { background: var(--rms-warning); }
+.perf-col-track > i { position: absolute; left: -1px; right: -1px; height: 2px; background: var(--rms-text-strong); }
+.perf-col-tick { height: 16px; font-size: 10px; color: var(--rms-text-muted); text-align: center; }
+
+/* tables */
+.perf-table-wrap { overflow-x: auto; }
+.perf-page .data-table td.num,
+.perf-page .data-table th.num { text-align: right; white-space: nowrap; }
+.perf-page .data-table tr.is-selected td { background: var(--rms-primary-soft); }
+.perf-problem { color: var(--rms-danger-text); font-size: 12px; }
+
+/* anomalies */
+.perf-flag { padding: 10px 12px; border: 1px solid var(--rms-border); border-radius: var(--rms-radius-md); background: var(--rms-bg-surface); margin-bottom: 8px; }
+.perf-flag header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.perf-flag h4 { margin: 0; font-size: 14px; color: var(--rms-text-strong); }
+.perf-flag p { margin: 6px 0 0; font-size: 13px; color: var(--rms-text-body); }
+.perf-flag-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.perf-ai { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--rms-accent, var(--rms-primary)); background: var(--rms-bg-surface-2); font-size: 13px; }
+.perf-ai ul { margin: 4px 0; padding-left: 18px; }
+.perf-ai small { color: var(--rms-text-muted); }
+
+/* settings */
+.perf-settings-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+
+@media print {
+  .perf-page .cert-toolbar,
+  .perf-page .perf-filters,
+  .perf-page .segmented-control,
+  .perf-flag-actions { display: none !important; }
+}
