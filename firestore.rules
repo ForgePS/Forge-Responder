@@ -969,10 +969,18 @@ service cloud.firestore {
     // END parity:performance
 
     // BEGIN parity:reportAgents — NERIS report agent, chat and dispatch audio (functions/lib/parity/reportAgents)
+    // Report assistant conversations are private to the member who had them (the
+    // document id is <reportId>__<uid>); the assistant's audit trail is for admins.
+    // Dispatch recordings and transcripts: members who may transcribe dispatch audio.
     function parityReportAgentsReadable(departmentId, collection) {
-      return (collection.matches("aiAgent[A-Z].*")
+      return (collection == "aiAgentConversations"
           && parityModuleOn(departmentId, "aiAgents")
-          && memberCanAny(departmentId, ["useAiAgents"]))
+          && memberCanAny(departmentId, ["useAiAgents"])
+          && resource != null
+          && resource.data.get("ownerUid", "") == request.auth.uid)
+        || (collection == "aiAgentAuditEvents"
+          && parityModuleOn(departmentId, "aiAgents")
+          && isDepartmentAdmin(departmentId))
         || (collection.matches("dispatchAudio[A-Z].*")
           && parityModuleOn(departmentId, "aiAgents")
           && memberCanAny(departmentId, ["transcribeDispatchAudio"]));

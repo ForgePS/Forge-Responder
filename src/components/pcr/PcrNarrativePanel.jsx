@@ -6,6 +6,8 @@
 import { useState } from "react";
 import { CheckCircle2, Loader2, RotateCcw, ShieldCheck, Sparkles, TriangleAlert, Wand2 } from "lucide-react";
 import { TextArea } from "../neris/NerisControls.jsx";
+import DictationButton, { joinDictation } from "../voice/DictationButton.jsx";
+import "../../styles/reportAgents.css";
 import { getValue, setLeaf } from "../../lib/nemsis/pcrModel.js";
 import { pcrNarrativeFacts, quickPcrNarrative } from "../../lib/nemsis/pcrNarrativeFacts.js";
 
@@ -78,6 +80,9 @@ export default function PcrNarrativePanel({ schema, report, editable, online, ai
           onChange={setNotes}
           placeholder={"- Pt found sitting in recliner, alert, diaphoretic\n- Pain started 30 min PTA, 8/10, radiating to L arm\n- 12-lead sent, no STEMI\n- Moved to stretcher, transported without change"}
         />
+        <div className="ra-dictate-row">
+          <DictationButton disabled={!editable || busy} onText={(chunk) => setNotes((v) => joinDictation(v, chunk))} />
+        </div>
         <div className="nr-ai-controls">
           <div className="nr-segmented nr-small" role="radiogroup" aria-label="Format">
             {STYLES.map((s) => (
@@ -119,6 +124,9 @@ export default function PcrNarrativePanel({ schema, report, editable, online, ai
           </div>
         </div>
         <TextArea rows={16} value={body} disabled={!editable || busy} onChange={(value) => save(value)} placeholder="Write the narrative here, or use the AI narrator." />
+        <div className="ra-dictate-row">
+          <DictationButton disabled={!editable || busy} onText={(chunk) => save(joinDictation(body, chunk))} />
+        </div>
         {missing.length ? (
           <div className="nr-missing-facts">
             <strong>The AI left these out because they aren't in the report yet:</strong>

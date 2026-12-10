@@ -402,6 +402,37 @@ service firebase.storage {
     // BEGIN parity:performance — Accreditation exhibits
     // END parity:performance
     // BEGIN parity:reportAgents — Dispatch audio recordings
+    // parity/{departmentId}/reportAgents/dispatchAudio/{recordingId}/audio.{ext}. The callable
+    // dispatchAudioCreateUpload reserves the recording (dispatchAudioRecordings/{recordingId},
+    // status awaiting_upload); only the member who reserved it uploads the one file, of the
+    // type and extension reserved, under 50 MB. Members who may transcribe dispatch audio can
+    // play it back. Never replaced or removed from the browser (dispatchAudioDelete does that).
+    // Not in the shared demo department: its login is public and dispatch audio has addresses
+    // and callers' details.
+    function dispatchAudioRecordPath(departmentId, recordingId) {
+      return /databases/(default)/documents/departments/$(departmentId)/dispatchAudioRecordings/$(recordingId);
+    }
+    match /parity/{departmentId}/reportAgents/dispatchAudio/{recordingId}/{fileName} {
+      allow read: if isAuthenticated()
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["transcribeDispatchAudio"]);
+      allow create: if isAuthenticated()
+        && departmentId != "forge-demo"
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["transcribeDispatchAudio"])
+        && resource == null
+        && request.resource.size < 50 * 1024 * 1024
+        && request.resource.contentType.matches("audio/(mpeg|mp3|wav|x-wav|wave|mp4|x-m4a|m4a|ogg|webm|flac|x-flac)")
+        && fileName.matches("audio[.](mp3|wav|m4a|ogg|webm|flac)")
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && firestore.exists(dispatchAudioRecordPath(departmentId, recordingId))
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("createdBy", "") == request.auth.uid
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("status", "") == "awaiting_upload"
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("contentType", "") == request.resource.contentType
+        && firestore.get(dispatchAudioRecordPath(departmentId, recordingId)).data.get("uploadPath", "") == "parity/" + departmentId + "/reportAgents/dispatchAudio/" + recordingId + "/" + fileName;
+      allow update, delete: if false;
+    }
     // END parity:reportAgents
     // BEGIN parity:aiStudio — Captured documents and incident video assets
     // A captured paper record: parity/{departmentId}/aiStudio/captures/{captureId}/source.{ext}.
