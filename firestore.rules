@@ -919,13 +919,21 @@ service cloud.firestore {
     // END parity:exposures
 
     // BEGIN parity:incidentReviews — Fire investigations and after action reviews (functions/lib/parity/incidentReviews)
+    // Investigation case files, evidence, custody, photo, interview and lab logs: investigators
+    // and viewers. AARs: the working review, participants' raw answers, action items and the
+    // audit log are for AAR managers only; everyone with viewAfterActionReviews reads what was
+    // published (afterActionPublished). Participants reach their own answers through the
+    // afterActionReviews callable, so they need no read access here.
     function parityIncidentReviewsReadable(departmentId, collection) {
       return (collection.matches("fireInvestigation[A-Z].*")
           && parityModuleOn(departmentId, "investigations")
           && memberCanAny(departmentId, ["viewInvestigations", "manageInvestigations"]))
+        || (collection == "afterActionPublished"
+          && parityModuleOn(departmentId, "nerisFireReports")
+          && memberCanAny(departmentId, ["viewAfterActionReviews", "manageAfterActionReviews"]))
         || (collection.matches("afterAction[A-Z].*")
           && parityModuleOn(departmentId, "nerisFireReports")
-          && memberCanAny(departmentId, ["viewAfterActionReviews", "manageAfterActionReviews"]));
+          && memberCanAny(departmentId, ["manageAfterActionReviews"]));
     }
     // END parity:incidentReviews
 
