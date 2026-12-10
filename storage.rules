@@ -311,6 +311,8 @@ service firebase.storage {
     // BEGIN parity:aiStudio — Captured documents and incident video assets
     // END parity:aiStudio
     // BEGIN parity:engagement — Culture Check and community feedback uploads
+    // No uploads: Culture Check and community feedback store text only, so nothing under
+    // parity/{departmentId}/engagement/ is readable or writable (the catch-all below denies it).
     // END parity:engagement
 
     // Platform-wide branding (creator console logo uploads).
