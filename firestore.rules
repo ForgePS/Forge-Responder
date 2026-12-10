@@ -890,10 +890,15 @@ service cloud.firestore {
     }
 
     // BEGIN parity:ppe — PPE & SCBA (functions/lib/parity/ppe)
+    // Gear, history, providers, work orders, SCBA tests and settings: anyone with a PPE
+    // permission. The audit trail: managers only. Members without a PPE permission see
+    // their own gear through the ppeMyGear callable, never by reading these.
     function parityPpeReadable(departmentId, collection) {
       return collection.matches("(ppe|scba)[A-Z].*")
         && parityModuleOn(departmentId, "ppe")
-        && memberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]);
+        && (collection == "ppeAuditEvents"
+          ? memberCanAny(departmentId, ["managePpe"])
+          : memberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]));
     }
     // END parity:ppe
 

@@ -249,6 +249,46 @@ service firebase.storage {
       return emsMemberCanAny(departmentId, keys);
     }
     // BEGIN parity:ppe — PPE & SCBA photos and service documents
+    // Files are added once (never replaced) and listed on the record by a callable that
+    // checks the path; the server deletes them. Images and PDFs under 25 MB (10 MB for a
+    // member's own report photos).
+    function ppeFileName(fileName) {
+      return fileName.matches("[A-Za-z0-9_-]{8,64}[.](jpg|jpeg|png|webp|heic|pdf)");
+    }
+    function ppeUpload(maxBytes, imagesOnly) {
+      return resource == null
+        && request.resource.size < maxBytes
+        && (request.resource.contentType.matches("image/.*") || (!imagesOnly && request.resource.contentType == "application/pdf"))
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid;
+    }
+    // Item photos and documents: parity/{d}/ppe/items/{itemId}/{file}.
+    match /parity/{departmentId}/ppe/items/{itemId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]);
+      allow create: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["servicePpe", "managePpe"])
+        && ppeFileName(fileName) && ppeUpload(25 * 1024 * 1024, false);
+      allow update, delete: if false;
+    }
+    // A member's own damage/contamination report photos: parity/{d}/ppe/reports/{uid}/{file}.
+    match /parity/{departmentId}/ppe/reports/{uid}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && (uid == request.auth.uid || parityMemberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]));
+      allow create: if isAuthenticated() && uid == request.auth.uid
+        && (isDepartmentMember(departmentId) || isPlatformCreator())
+        && ppeFileName(fileName) && ppeUpload(10 * 1024 * 1024, true);
+      allow update, delete: if false;
+    }
+    // Work order and invoice documents: parity/{d}/ppe/workOrders/{workOrderId}/{file}.
+    match /parity/{departmentId}/ppe/workOrders/{workOrderId}/{fileName} {
+      allow read: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewPpe", "servicePpe", "managePpe"]);
+      allow create: if isAuthenticated() && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["managePpe"])
+        && ppeFileName(fileName) && ppeUpload(25 * 1024 * 1024, false);
+      allow update, delete: if false;
+    }
     // END parity:ppe
     // BEGIN parity:exposures — Exposure and health record documents
     // parity/{d}/exposures/{owner}/{recordId}/{file}: owner is the member's sign-in uid

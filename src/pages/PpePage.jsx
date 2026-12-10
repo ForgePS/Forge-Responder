@@ -1,6 +1,6 @@
-// Placeholder until its parity workstream lands (docs/parity/PLAN.md).
-import { PlaceholderPage } from "./ModulePage.jsx";
+import PpeWorkspace from "../components/ppe/PpeWorkspace.jsx";
 
-export default function PpePage() {
-  return <PlaceholderPage name="PPE & Gear" />;
+/** PPE & Gear (NFPA 1850): turnout gear and other PPE, service providers, work orders and billing. */
+export default function PpePage({ permissions, isCreator, personnel }) {
+  return <PpeWorkspace variant="gear" permissions={permissions} isCreator={isCreator} personnel={personnel} />;
 }

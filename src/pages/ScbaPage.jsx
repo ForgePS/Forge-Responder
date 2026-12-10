@@ -1,6 +1,6 @@
-// Placeholder until its parity workstream lands (docs/parity/PLAN.md).
-import { PlaceholderPage } from "./ModulePage.jsx";
+import PpeWorkspace from "../components/ppe/PpeWorkspace.jsx";
 
-export default function ScbaPage() {
-  return <PlaceholderPage name="SCBA" />;
+/** SCBA (NFPA 1850): packs, cylinders and facepieces, flow and hydrostatic tests, fit tests and seats. */
+export default function ScbaPage({ permissions, isCreator, personnel }) {
+  return <PpeWorkspace variant="scba" permissions={permissions} isCreator={isCreator} personnel={personnel} />;
 }
