@@ -918,12 +918,16 @@ service cloud.firestore {
 
     // BEGIN parity:permits — Permits and plan review (functions/lib/parity/permits)
     function parityPermitsReadable(departmentId, collection) {
+      // permitTypes, permitRecords, permitSettings, permitCounters, permitAuditEvents;
+      // planReviewSubmittals, planReviewCycles, planReviewComments, planReviewSettings,
+      // planReviewCounters, planReviewAuditEvents. Members with editInspections process both
+      // (the callables accept it), so they read both too.
       return (collection.matches("permit[A-Z].*")
           && parityModuleOn(departmentId, "inspections")
-          && memberCanAny(departmentId, ["viewPermits", "managePermits", "viewInspections"]))
+          && memberCanAny(departmentId, ["viewPermits", "managePermits", "viewInspections", "editInspections"]))
         || (collection.matches("planReview[A-Z].*")
           && parityModuleOn(departmentId, "inspections")
-          && memberCanAny(departmentId, ["viewPlanReviews", "reviewPlans", "viewInspections"]));
+          && memberCanAny(departmentId, ["viewPlanReviews", "reviewPlans", "viewInspections", "editInspections"]));
     }
     // END parity:permits
 

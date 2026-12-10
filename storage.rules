@@ -255,6 +255,43 @@ service firebase.storage {
     // BEGIN parity:incidentReviews — Investigation evidence photos and AAR attachments
     // END parity:incidentReviews
     // BEGIN parity:permits — Permit documents and plan review sets
+    // parity/{departmentId}/permits/permits/{permitId}/{fileId}.{pdf|jpg|png}  (25 MB)
+    // parity/{departmentId}/permits/planReviews/{submittalId}/{fileId}.pdf    (100 MB)
+    // Staff who process permits / review plans upload a new file under their own name; the
+    // permitsApi / planReviewApi callable then checks it and lists it on the record. Nobody
+    // replaces or deletes a file from the browser (the callables delete removed files).
+    function permitFileViewKeys(area) {
+      return area == "permits"
+        ? ["viewPermits", "managePermits", "viewInspections", "editInspections"]
+        : ["viewPlanReviews", "reviewPlans", "viewInspections", "editInspections"];
+    }
+    function permitFileWorkKeys(area) {
+      return area == "permits" ? ["managePermits", "editInspections"] : ["reviewPlans", "editInspections"];
+    }
+    function permitFileAllowed(area, fileName) {
+      return area == "permits"
+        ? request.resource.size < 25 * 1024 * 1024
+          && request.resource.contentType in ["application/pdf", "image/jpeg", "image/png"]
+          && fileName.matches("[A-Za-z0-9_-]{8,64}[.](pdf|jpg|png)")
+        : request.resource.size < 100 * 1024 * 1024
+          && request.resource.contentType == "application/pdf"
+          && fileName.matches("[A-Za-z0-9_-]{8,64}[.]pdf");
+    }
+    match /parity/{departmentId}/permits/{area}/{recordId}/{fileName} {
+      allow read: if isAuthenticated() && area in ["permits", "planReviews"]
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, permitFileViewKeys(area));
+      allow create: if isAuthenticated() && area in ["permits", "planReviews"]
+        && resource == null
+        && recordId.matches("[A-Za-z0-9_-]{1,120}")
+        && permitFileAllowed(area, fileName)
+        && isAllowedDemoUpload(departmentId)
+        && request.resource.metadata != null
+        && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
+        && canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, permitFileWorkKeys(area));
+      allow update, delete: if false;
+    }
     // END parity:permits
     // BEGIN parity:controlledSubstances — Controlled substance receipts and DEA forms
     // END parity:controlledSubstances
