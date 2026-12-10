@@ -437,6 +437,13 @@ service firebase.storage {
     }
     // END parity:controlledSubstances
     // BEGIN parity:performance — Accreditation exhibits
+    // Nothing is stored here yet: CFAI and ISO exhibits are built in the browser from the
+    // stored tables and downloaded (XLSX, CSV, print). Reads only, for accreditation viewers.
+    match /parity/{departmentId}/performance/{allPaths=**} {
+      allow read: if canAccessDepartment(departmentId)
+        && parityMemberCanAny(departmentId, ["viewAccreditationReports"]);
+      allow write: if false;
+    }
     // END parity:performance
     // BEGIN parity:reportAgents — Dispatch audio recordings
     // parity/{departmentId}/reportAgents/dispatchAudio/{recordingId}/audio.{ext}. The callable

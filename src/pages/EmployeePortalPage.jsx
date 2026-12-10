@@ -119,6 +119,7 @@ function formatShortDate(value) {
 import CallShiftOffers from "../components/employee/CallShiftOffers.jsx";
 import EmployeeApparatusCheck from "../components/employee/EmployeeApparatusCheck.jsx";
 import { PARITY_PORTAL_BY_NAME, parityComponent } from "../data/parityModules.js";
+import MyTrainingHours from "../components/performance/MyTrainingHours.jsx";
 
 const defaultLeaveForm = {
   type: "Vacation",
@@ -1411,6 +1412,7 @@ export default function EmployeePortalPage({
 
       {current === "My Training" && (
         <Panel title="My Training" icon={Activity}>
+          <MyTrainingHours />
           <div className="training-table">
             <div className="training-row training-head"><span>Course</span><span>Date</span><span>Completion</span><span>Status</span></div>
             {myTraining.map((item) => (
