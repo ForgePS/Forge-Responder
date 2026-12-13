@@ -209,38 +209,6 @@ export default function HydrantActivityImportSection({
         </div>
       </div>
 
-      <div className="module-card">
-        <div className="module-card-header">
-          <strong>CSV Column Guide</strong>
-          <span>Required fields are marked with *.</span>
-        </div>
-        <div className="integration-grid">
-          <div>
-            <strong>record_type *</strong>
-            <p>Use <code>Flow Test</code> or <code>Inspection</code>.</p>
-          </div>
-          <div>
-            <strong>hydrant_id * / location_id</strong>
-            <p>Match existing hydrants by hydrant ID (example: HL 1000) or ArcGIS location_id.</p>
-          </div>
-          <div>
-            <strong>date / time</strong>
-            <p>Date as YYYY-MM-DD. Time as HH:MM (24-hour or standard).</p>
-          </div>
-          <div>
-            <strong>Flow test fields</strong>
-            <p>discharge_size (or discharge), pitot_psi, static_psi, residual_psi. flow_gpm, flow_result, and nfpa_class are calculated automatically when pitot/discharge are provided.</p>
-          </div>
-          <div>
-            <strong>flow_result / nfpa_class</strong>
-            <p>Flow codes: B = Class AA, G = Class A, O = Class B, R = Class C, OOS = Out of Service.</p>
-          </div>
-          <div>
-            <strong>Inspection fields</strong>
-            <p>notes and repair_needed (Yes/No). Status can be In Service, Needs Repair, or Out of Service.</p>
-          </div>
-        </div>
-      </div>
     </section>
   );
 }

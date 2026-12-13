@@ -2463,19 +2463,6 @@ function SettingsPage() {
   );
 }
 
-// Summarized daily activity (local + department cloud records) built in the browser.
-async function downloadDailyActivityCsv(departmentId, date = today()) {
-  const localRows = dailyActivityRows(date);
-  let rows = localRows;
-  try {
-    const cloudRows = await loadTenantHydrantCollection(departmentId || hydrantDepartmentId, "dailyActivity", []);
-    rows = mergeRecords(localRows, cloudRows.filter((row) => activityRowDate(row) === date));
-  } catch (error) {
-    console.error(error);
-  }
-  downloadCsv(`daily-activity-${date}.csv`, summarizedDailyActivityRows(rows));
-}
-
 function SyncImportPage({ departmentId, departmentName, hydrantCount, onImported }) {
   return (
     <>
@@ -2491,48 +2478,6 @@ function SyncImportPage({ departmentId, departmentName, hydrantCount, onImported
         hydrantCount={hydrantCount}
         onImported={onImported}
       />
-      <section className="sync-page module-page">
-      <div className="module-card">
-        <div className="module-card-header">
-          <strong>ImageTrend Elite Sync</strong>
-          <span>Planned integration workflow for daily activity and hydrant testing records.</span>
-        </div>
-        <div className="integration-grid">
-          <div>
-            <strong>Recommended Path</strong>
-            <p>Use ImageTrend Elite's approved integration/export method for your agency. Most agencies handle this through ImageTrend support, state EMS/fire reporting admins, or an authorized API/export interface.</p>
-          </div>
-          <div>
-            <strong>Data To Send</strong>
-            <p>Daily activity CSV, flow test records, inspection completion, hydrant ID, district, user, shift, date/time, NFPA class, calculated GPM, repair needed, and notes.</p>
-          </div>
-          <div>
-            <strong>Needed From ImageTrend</strong>
-            <p>Endpoint or import template, authentication method, required field names, accepted file format, and whether photo attachments are supported.</p>
-          </div>
-          <div>
-            <strong>Current App Support</strong>
-            <p>The app already creates daily activity and hydrant CSV exports. Once Elite's import/API format is known, this page can send or format records directly.</p>
-          </div>
-        </div>
-      </div>
-      <div className="module-card">
-        <div className="module-card-header">
-          <strong>Sync Configuration</strong>
-          <span>Fill these in once ImageTrend confirms your connection details.</span>
-        </div>
-        <div className="form-grid">
-          <Field label="Elite Endpoint / Import URL"><input placeholder="Provided by ImageTrend or agency admin" /></Field>
-          <Field label="Agency / Department ID"><input placeholder={`${resolveDepartmentDisplayName(hydrantProfile)} identifier`} /></Field>
-          <Field label="Export Format"><select defaultValue="Daily Activity CSV"><option>Daily Activity CSV</option><option value="Elite API JSON">ImageTrend Elite format</option><option>Custom Import Template</option></select></Field>
-          <Field label="Sync Mode"><select defaultValue="Manual Review"><option>Manual Review</option><option>Auto Send Daily</option><option>Export Only</option></select></Field>
-        </div>
-        <div className="report-actions">
-          <a className="button" href="/sample-daily-activity-report.csv"><Download size={16} /> Sample Activity CSV</a>
-          <button className="button" onClick={() => downloadDailyActivityCsv(departmentId)}><Download size={16} /> Today's Activity CSV</button>
-        </div>
-      </div>
-      </section>
     </>
   );
 }
