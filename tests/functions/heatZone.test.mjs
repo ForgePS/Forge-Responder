@@ -557,3 +557,117 @@ describe("address geocoding", () => {
     assert.equal((await call(A, "A-1")).mapped, true);
   });
 });
+
+describe("CAD call history", () => {
+  const cadRow = (callNumber, day, extra = {}) => ({
+    callNumber,
+    receivedAt: `2026-10-${day}T09:15:00`,
+    dispatchAt: `2026-10-${day}T09:16:00`,
+    arrivalAt: `2026-10-${day}T09:22:30`,
+    address: `${callNumber} History Ln`,
+    callType: "Structure Fire",
+    priority: "Emergency",
+    latitude: NORTH.latitude,
+    longitude: NORTH.longitude,
+    units: ["E1", "M2"],
+    ...extra,
+  });
+  const importCad = (uid, departmentId, rows, extra = {}) =>
+    heatZone.importCadCalls(db, req(uid, { departmentId, rows, finish: true, ...extra }));
+  const total = async (uid, departmentId) => (await heatZone.dashboard(db, as(uid, departmentId))).summary.totalCalls;
+
+  it("imported calls join the analytics without becoming NERIS reports", async () => {
+    const res = await importCad("chief-a", A, [cadRow("24-1001", "11"), cadRow("24-1002", "12", { latitude: SOUTH.latitude, longitude: SOUTH.longitude })]);
+    assert.equal(res.stored, 2);
+    assert.equal(res.rebuild.cadCalls.projected, 2);
+    assert.equal(await total("chief-a", A), 7);
+    const projection = (await db.doc(`departments/${A}/heatZoneCalls/cad-241001`).get()).data();
+    assert.equal(projection.source, "cad-history");
+    assert.equal(projection.status, "CAD history");
+    assert.equal(projection.districtId, districtsA.North);
+    assert.equal(projection.responseSeconds, 390);
+    assert.equal(projection.localHour, 9);
+    assert.deepEqual(projection.units, ["E1", "M2"]);
+    const reports = await db.collection(`departments/${A}/lists/${LIST}/items`).get();
+    assert.equal(reports.size, 5, "the NERIS report list is unchanged");
+    const audits = await db.collection(`departments/${A}/auditLogs`).where("action", "==", "heat_zone_cad_imported").get();
+    assert.equal(audits.size, 1);
+  });
+
+  it("stays in the importing department (release blocking)", async () => {
+    await importCad("chief-a", A, [cadRow("24-1001", "11")]);
+    assert.equal(await total("chief-b", B), 3);
+    assert.equal((await db.collection(`departments/${B}/heatZoneCadCalls`).get()).size, 0);
+    await expectCode(importCad("chief-a", B, [cadRow("24-2001", "11")]), "permission-denied");
+    await expectCode(heatZone.clearCadCalls(db, req("chief-a", { departmentId: B })), "permission-denied");
+    assert.equal((await db.collection(`departments/${B}/heatZoneCadCalls`).get()).size, 0);
+    // A stored call that claims another department is never projected.
+    await db.doc(`departments/${A}/heatZoneCadCalls/cad-spoof`).set({ ...cadRow("spoof", "13"), departmentId: B });
+    await heatZone.rebuildDepartment(db, A);
+    assert.equal((await db.doc(`departments/${A}/heatZoneCalls/cad-spoof`).get()).exists, false);
+  });
+
+  it("needs the manage-settings permission", async () => {
+    await expectCode(importCad(undefined, A, [cadRow("1", "11")]), "unauthenticated");
+    await expectCode(importCad("analyst-a", A, [cadRow("1", "11")]), "permission-denied");
+    await expectCode(heatZone.clearCadCalls(db, req("officer-a", { departmentId: A })), "permission-denied");
+    assert.equal((await db.collection(`departments/${A}/heatZoneCadCalls`).get()).size, 0);
+  });
+
+  it("re-importing a call number replaces it instead of adding a duplicate", async () => {
+    await importCad("chief-a", A, [cadRow("24-1001", "11")]);
+    await importCad("chief-a", A, [cadRow("24 1001", "11", { priority: "Routine" })]);
+    assert.equal((await db.collection(`departments/${A}/heatZoneCadCalls`).get()).size, 1);
+    assert.equal(await total("chief-a", A), 6);
+    assert.equal((await db.doc(`departments/${A}/heatZoneCalls/cad-241001`).get()).data().priority, "Routine");
+  });
+
+  it("a NERIS report with the same CAD call number replaces the imported call", async () => {
+    await importCad("chief-a", A, [cadRow("24-1001", "11"), cadRow("24-1002", "12")]);
+    assert.equal(await total("chief-a", A), 7);
+    const r = report("A-9", "11");
+    r.workspace.cad.incidentNumber = "24-1001";
+    await writeReport(A, r, 9);
+    assert.equal(await heatZone.handleItemWritten(db, itemEvent(A, "A-9")), "created");
+    assert.equal((await db.doc(`departments/${A}/heatZoneCalls/cad-241001`).get()).exists, false);
+    assert.equal(await total("chief-a", A), 7, "the call is counted once");
+    const rebuilt = await heatZone.rebuildDepartment(db, A);
+    assert.equal(rebuilt.cadCalls.covered, 1);
+    assert.equal(rebuilt.cadCalls.projected, 1);
+    assert.equal(await total("chief-a", A), 7);
+  });
+
+  it("rejects unusable rows and oversized requests", async () => {
+    const res = await importCad("chief-a", A, [
+      cadRow("ok-1", "11"),
+      cadRow("", "11"),
+      cadRow("no-time", "11", { receivedAt: "", dispatchAt: "" }),
+      cadRow("bad-time", "11", { receivedAt: "10/11/2026 9:15" }),
+    ], { offset: 100 });
+    assert.equal(res.stored, 1);
+    assert.equal(res.invalidCount, 3);
+    assert.deepEqual(res.invalid.map((p) => p.row), [102, 103, 104]);
+    await expectCode(importCad("chief-a", A, Array.from({ length: 501 }, (_, i) => cadRow(`n${i}`, "11"))), "invalid-argument");
+    await expectCode(importCad("chief-a", A, "not-a-list"), "invalid-argument");
+  });
+
+  it("calls without coordinates are counted, not mapped", async () => {
+    await importCad("chief-a", A, [cadRow("24-3001", "14", { latitude: "", longitude: "" })]);
+    const projection = (await db.doc(`departments/${A}/heatZoneCalls/cad-243001`).get()).data();
+    assert.equal(projection.mapped, false);
+    assert.equal(projection.districtId, "unassigned");
+    assert.equal(await total("chief-a", A), 6);
+  });
+
+  it("removing the history takes it out of the analytics and is audited", async () => {
+    await importCad("chief-a", A, [cadRow("24-1001", "11"), cadRow("24-1002", "12")]);
+    const res = await heatZone.clearCadCalls(db, req("chief-a", { departmentId: A }));
+    assert.equal(res.removed, 2);
+    assert.equal(await total("chief-a", A), 5);
+    assert.equal((await db.collection(`departments/${A}/heatZoneCadCalls`).get()).size, 0);
+    const settings = await heatZone.getSettings(db, req("chief-a", { departmentId: A }));
+    assert.equal(settings.cadHistory.calls, 0);
+    const audits = await db.collection(`departments/${A}/auditLogs`).where("action", "==", "heat_zone_cad_cleared").get();
+    assert.equal(audits.size, 1);
+  });
+});

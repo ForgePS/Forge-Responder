@@ -86,6 +86,21 @@ geocodedAt, retryAfter? (not_found only, +30 days), departmentId }`.
 * Projections gain `locationSource`: `"report"` (coordinates on the report, which always win),
   `"geocoded"` or `""` (not mapped).
 
+### `heatZoneCadCalls/{docId}` — imported CAD call history (server-only)
+
+`docId` is `cad-<call number in lower case, letters and digits only>` (a hash when longer than 80
+characters). `{ callNumber, receivedAt, dispatchAt, enrouteAt, arrivalAt, clearAt, address, callType,
+priority, latitude, longitude, units[], departmentId, importedAt, importedBy }`.
+
+* Written only by `heatZoneImportCadCalls`; removed by `heatZoneClearCadCalls`. Never part of the NERIS
+  report list and never submitted to NERIS.
+* Projected into `heatZoneCalls/{docId}` (same id) with `source: "cad-history"` and `status: "CAD history"`,
+  using the same rules as reports (time zone, districts, response time, geocoding).
+* A NERIS report whose CAD incident number, CAD call number or report number matches a stored call
+  replaces it: the report's trigger deletes the CAD projection, and every recalculation skips covered calls.
+  If that report is later deleted, the imported call returns at the next recalculation.
+* `heatZoneMeta/state.lastCadImport` = `{ at, by, calls }` after each completed import.
+
 ## "Migrations"
 
 Firestore has no DDL. The equivalent artefacts in this sprint:

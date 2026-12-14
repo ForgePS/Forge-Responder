@@ -2,9 +2,15 @@
 
 ## Data availability (platform gaps, not module bugs)
 
-1. **No CAD calls-for-service archive.** The module analyses NERIS incident reports, the only
-   authoritative incident records. Calls that never become a NERIS report are not counted.
-   Active911 alerts keep no history (rolling 25 alerts) and are not used.
+1. **CAD history is imported, not live.** The module analyses NERIS incident reports plus any CAD
+   calls-for-service history a manager imports from a CSV export (Settings → CAD call history). There is
+   no live CAD feed: calls after the last import appear only once they become NERIS reports or are
+   imported. Active911 alerts keep no history (rolling 25 alerts) and are not used.
+   * A CSV row needs a call number and a time of day; date-only rows are skipped rather than placed at midnight.
+   * Projected coordinates (state plane X/Y in feet) are not converted; those calls are placed by address
+     when geocoding is on.
+   * If an import stops part-way (network error), the calls already sent are stored but not on the map
+     until the import is run again or analytics are recalculated.
 2. **Coordinates.** Reports created in the editor have no latitude/longitude input; CAD imports and
    demo data carry coordinates. With **Settings → Address geocoding** turned on (needs the department's
    Google Geocoding key), reports without coordinates are placed from their incident address. Calls that

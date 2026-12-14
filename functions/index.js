@@ -1794,6 +1794,8 @@ exports.heatZoneSaveSettings = heatZoneCall(heatZone.saveSettings, { memory: "25
 exports.heatZoneSetDistrictAccess = heatZoneCall(heatZone.setDistrictAccess, { memory: "256MiB", timeoutSeconds: 30 });
 exports.heatZoneRebuild = heatZoneCall(heatZone.rebuild, { timeoutSeconds: 540 });
 exports.heatZoneSaveGeocoding = heatZoneCall(heatZone.saveGeocoding, { timeoutSeconds: 540 });
+exports.heatZoneImportCadCalls = heatZoneCall(heatZone.importCadCalls, { timeoutSeconds: 540 });
+exports.heatZoneClearCadCalls = heatZoneCall(heatZone.clearCadCalls, { timeoutSeconds: 540 });
 
 // Forge AI Operations Copilot (functions/lib/forgeAi). Read-only over department
 // records; every callable re-verifies membership, permissions and the

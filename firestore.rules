@@ -1090,7 +1090,7 @@ service cloud.firestore {
         "preplanAlerts", "preplanConversions", "preplanFindingLinks", "preplanFloorPlans", "preplanFloors",
         "preplanIncidentLinks", "preplanOfflineDevices", "preplanReviewTasks", "preplanSettings", "preplanSurveys", "preplanSiteMaps",
         "hydrants", "hydrantInspections", "hydrantFlowTests", "dailyActivity",
-        "heatZoneAccess", "heatZoneCalls", "heatZoneEvents", "heatZoneGeocodes", "heatZoneMeta", "heatZoneSettings", "heatZoneZones",
+        "heatZoneAccess", "heatZoneCadCalls", "heatZoneCalls", "heatZoneEvents", "heatZoneGeocodes", "heatZoneMeta", "heatZoneSettings", "heatZoneZones",
         "forgeAiBriefings", "forgeAiConversations", "forgeAiFeedback", "forgeAiMessageSources", "forgeAiMessages",
         "forgeAiSettings", "forgeAiUsage", "forgeAiUsageLogs",
         "formImports", "formSubmissions", "formTemplateVersions", "formTemplates",
@@ -1505,6 +1505,10 @@ service cloud.firestore {
         allow read, write: if false;
       }
       match /heatZoneGeocodes/{document} {
+        allow read, write: if false;
+      }
+      // Imported CAD call history: written and read only by the Heat Zone callables.
+      match /heatZoneCadCalls/{document} {
         allow read, write: if false;
       }
       // Forge AI (functions/lib/forgeAi). Written only by Cloud Functions. A member
