@@ -52,6 +52,8 @@ Ranges are limited to 3 years. The server returns the normalised filters it actu
 | `heatZoneSetDistrictAccess` | + `manageHeatZoneSettings` | Assign districts to a member |
 | `heatZoneRebuild` | + `manageHeatZoneSettings` | Recalculate every projection from the source reports |
 | `heatZoneSaveGeocoding` | + `manageHeatZoneSettings` | Turn address geocoding on or off; recalculates |
+| `heatZoneImportCadCalls` | + `manageHeatZoneSettings` | Store up to 500 CAD history calls; recalculates on the last chunk |
+| `heatZoneClearCadCalls` | + `manageHeatZoneSettings` | Remove all imported CAD history; recalculates |
 
 ### heatZoneDashboard
 
@@ -145,7 +147,19 @@ Each call writes `departments/{d}/auditLogs` (`action: "heat_zone_report_exporte
 * `heatZoneSaveGeocoding { departmentId, enabled: boolean }` → `{ enabled, rebuild }`. Turning it on
   needs a Google Geocoding (or Maps JS) key in the department's Google APIs integration
   (`failed-precondition` otherwise). Audited as `heat_zone_geocoding_changed`.
-* `heatZoneGetSettings` also returns `geocoding: { enabled, googleConfigured, geocodedAddresses }`.
+* `heatZoneGetSettings` also returns `geocoding: { enabled, googleConfigured, geocodedAddresses }`
+  and `cadHistory: { calls, lastImport: { at, by, calls } | null }`.
+* `heatZoneImportCadCalls { departmentId, rows: [...≤500], offset, finish }` → `{ stored, invalid: [{ row, error }] (first 50), invalidCount, rebuild }`.
+  A row is `{ callNumber, receivedAt, dispatchAt, enrouteAt, arrivalAt, clearAt, address, callType, priority,
+  latitude, longitude, units: [] }`. Times are wall-clock `YYYY-MM-DDTHH:mm[:ss]` (read in the department's
+  time zone) or ISO with a zone; the browser converts the CSV's formats (`src/lib/heatZone/cadHistoryCsv.js`).
+  A call number and a received or dispatch time are required; invalid coordinates are dropped, not guessed.
+  Rows with the same call number (ignoring case, spaces and punctuation) replace each other. `finish: true`
+  recalculates the analytics; `rebuild` is then the `heatZoneRebuild` result. Each chunk is audited as
+  `heat_zone_cad_imported`. At most 100,000 calls per department (`resource-exhausted`).
+* `heatZoneClearCadCalls { departmentId }` → `{ removed, rebuild }`. Audited as `heat_zone_cad_cleared`.
+* `heatZoneRebuild` results include `cadCalls: { stored, covered, projected }` (`covered`: imported calls
+  replaced by a NERIS report with the same CAD call number).
 
 ## Live updates
 

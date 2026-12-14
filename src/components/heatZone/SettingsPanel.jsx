@@ -6,6 +6,7 @@ import { formatInZone } from "../../lib/heatZone/heatZoneFilters.js";
 import { describeError, rebuildSummary } from "../../lib/heatZone/heatZoneUi.js";
 import AccessSettings from "./AccessSettings.jsx";
 import BoundarySettings from "./BoundarySettings.jsx";
+import CadHistorySettings from "./CadHistorySettings.jsx";
 import SectionStatus from "./SectionStatus.jsx";
 
 function validWeight(text) {
@@ -202,6 +203,14 @@ export default function SettingsPanel({ departmentId, timeZone, priorityOptions,
         run={(fn) => (anyBusy ? Promise.resolve() : run("geocoding", fn, "Locating addresses and recalculating…"))}
         onSaved={() => { onChanged({ zones: false }); setReloadKey((k) => k + 1); }}
       />
+      <CadHistorySettings
+        departmentId={departmentId}
+        cadHistory={data.cadHistory || {}}
+        timeZone={data.timeZone || timeZone}
+        status={status.cad}
+        run={(fn) => (anyBusy ? Promise.resolve() : run("cad", fn, "Importing CAD calls…"))}
+        onChanged={afterZonesChanged}
+      />
       <AccessSettings
         departmentId={departmentId}
         members={data.members || []}
@@ -212,7 +221,7 @@ export default function SettingsPanel({ departmentId, timeZone, priorityOptions,
       />
       <Panel title="Recalculate analytics" icon={RefreshCw}>
         <p className="hz-panel-note">
-          Rebuilds every Heat Zone record from the incident reports. Use this after a large CAD import or if numbers look out of date.
+          Rebuilds every Heat Zone record from the incident reports and imported CAD history. Use this if numbers look out of date.
           {lastRebuild ? ` Last recalculated ${formatInZone(lastRebuild, data.timeZone || timeZone)}.` : ""}
         </p>
         <SectionStatus status={status.rebuild} />

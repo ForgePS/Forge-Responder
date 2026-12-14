@@ -45,6 +45,12 @@ export const rebuildHeatZone = (departmentId) => call("heatZoneRebuild", { depar
 
 export const saveHeatZoneGeocoding = (departmentId, enabled) => call("heatZoneSaveGeocoding", { departmentId, enabled });
 
+/** One chunk (≤ 500 rows) of CAD call history; set finish on the last chunk to recalculate. */
+export const importHeatZoneCadCalls = (departmentId, rows, { offset = 0, finish = false } = {}) =>
+  call("heatZoneImportCadCalls", { departmentId, rows, offset, finish });
+
+export const clearHeatZoneCadCalls = (departmentId) => call("heatZoneClearCadCalls", { departmentId });
+
 /**
  * Listen to the department's analytics change counter. Firestore rules only
  * allow this for members with Heat Zone access in that department.

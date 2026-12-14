@@ -33,7 +33,7 @@ cross-department access.
 | Collection | Browser read | Browser write |
 |---|---|---|
 | `heatZoneMeta/state` | members of **that** department with `viewHeatZoneAnalytics` (`memberCanAny`) | never |
-| `heatZoneCalls`, `heatZoneZones`, `heatZoneSettings`, `heatZoneAccess`, `heatZoneEvents`, `heatZoneGeocodes` | never | never |
+| `heatZoneCalls`, `heatZoneZones`, `heatZoneSettings`, `heatZoneAccess`, `heatZoneEvents`, `heatZoneGeocodes`, `heatZoneCadCalls` | never | never |
 
 All seven are listed in `hasExplicitTenantRule()` so the tenant catch-all rule cannot widen them.
 Analytics are only reachable through the callables, which apply district scope — something rules

@@ -145,7 +145,14 @@ export function rebuildSummary(rebuild) {
   if (rebuild.removed) extra.push(`${formatCount(rebuild.removed)} removed`);
   if (rebuild.skipped) extra.push(`${formatCount(rebuild.skipped)} skipped`);
   if (rebuild.rejected) extra.push(`${formatCount(rebuild.rejected)} rejected`);
-  return `${parts[0]}${extra.length ? ` (${extra.join(", ")})` : ""}.${geocodeSummary(rebuild.geocoding)}`;
+  return `${parts[0]}${extra.length ? ` (${extra.join(", ")})` : ""}.${cadSummary(rebuild.cadCalls)}${geocodeSummary(rebuild.geocoding)}`;
+}
+
+/** " Includes N imported CAD calls …" sentence for a rebuild result, or "" without CAD history. */
+export function cadSummary(cad) {
+  if (!cad?.stored) return "";
+  const covered = cad.covered ? `; ${formatCount(cad.covered)} more are covered by NERIS reports` : "";
+  return ` Includes ${formatCount(cad.projected || 0)} imported CAD call${cad.projected === 1 ? "" : "s"}${covered}.`;
 }
 
 /** " Addresses: …" sentence for a rebuild result, or "" when geocoding is off. */

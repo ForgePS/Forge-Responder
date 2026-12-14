@@ -10,6 +10,7 @@
  *   heatZoneEvents/{eventId} processed-event ledger (dedupe; expireAt for TTL)
  *   heatZoneSettings/geocoding  { enabled } — address geocoding switch
  *   heatZoneGeocodes/{key}   geocoded report addresses (see geocode.js)
+ *   heatZoneCadCalls/{docId} imported CAD call history (see cadHistory.js; server-only)
  *
  * Every entry point derives the department from the request path (triggers) or
  * verifies the caller's membership + permissions server-side (callables).
@@ -25,6 +26,7 @@ const { SOURCE_LIST_KEY, UNASSIGNED, coordinates, projectReport } = require("./p
 const { addDays, localDayStartMs, localParts, safeTimeZone } = require("./time");
 const { createCache } = require("./cache");
 const geocode = require("./geocode");
+const cadHistory = require("./cadHistory");
 const { loadIntegration: loadGoogleApisIntegration } = require("../googleApisStore");
 
 const PERMISSIONS = Object.freeze({
@@ -56,6 +58,7 @@ const paths = {
   events: (d) => `departments/${d}/heatZoneEvents`,
   geocodingSettings: (d) => `departments/${d}/heatZoneSettings/geocoding`,
   geocodes: (d) => `departments/${d}/heatZoneGeocodes`,
+  cadCalls: (d) => `departments/${d}/heatZoneCadCalls`,
   sourceHeader: (d) => `departments/${d}/lists/${SOURCE_LIST_KEY}`,
   sourceItem: (d, docId) => `departments/${d}/lists/${SOURCE_LIST_KEY}/items/${docId}`,
 };
@@ -325,14 +328,21 @@ async function syncReport(db, departmentId, docId, { eventId = "", reason = "wri
       const stored = key ? await tx.get(db.doc(`${paths.geocodes(departmentId)}/${key}`)) : null;
       const entries = new Map(stored?.exists ? [[key, stored.data()]] : []);
       const projection = report ? projectReport(report, withGeocodes(ctx, entries)) : null;
+      // Imported CAD calls this report covers (same call number): the report replaces them.
+      const covered = projection
+        ? (await Promise.all(cadHistory.reportCallKeys(report).map(cadHistory.cadDocId)
+          .filter((id) => id && id !== docId)
+          .map((id) => tx.get(db.doc(`${paths.calls(departmentId)}/${id}`))))).filter((snap) => snap.exists)
+        : [];
       if (!projection) {
         outcome = existing.exists ? "deleted" : "skipped";
         if (existing.exists) tx.delete(projectionRef);
-      } else if (existing.exists && existing.data()?.contentHash === projection.contentHash) {
+      } else if (existing.exists && existing.data()?.contentHash === projection.contentHash && !covered.length) {
         outcome = "unchanged";
       } else {
         outcome = existing.exists ? "updated" : "created";
         tx.set(projectionRef, { ...projection, syncedAt: Date.now() });
+        for (const snap of covered) tx.delete(snap.ref);
       }
     }
     const changed = ["created", "updated", "deleted"].includes(outcome) || (outcome === "rejected" && existing.exists);
@@ -388,9 +398,25 @@ async function handleListWritten(db, event, options = {}) {
   return results;
 }
 
+/** Imported CAD calls not covered by a NERIS report, shaped like reports. */
+async function cadReports(db, departmentId, reports) {
+  const snap = await db.collection(paths.cadCalls(departmentId)).get();
+  const covered = new Set(reports.flatMap(cadHistory.reportCallKeys));
+  const out = [];
+  let coveredCount = 0;
+  for (const doc of snap.docs) {
+    const call = doc.data() || {};
+    if (text(call.departmentId) && text(call.departmentId) !== departmentId) continue;
+    if (covered.has(cadHistory.callKey(call.callNumber))) { coveredCount += 1; continue; }
+    out.push(cadHistory.cadCallToReport(doc.id, call, departmentId));
+  }
+  return { reports: out, counts: { stored: snap.size, covered: coveredCount } };
+}
+
 /**
- * Recalculate every projection for one department from the source list
- * (historical recalculation after zone/time-zone changes, or a backfill).
+ * Recalculate every projection for one department from the source list and the
+ * imported CAD call history (historical recalculation after zone/time-zone
+ * changes, a CAD import, or a backfill).
  */
 async function rebuildDepartment(db, departmentId, { reason = "rebuild", dryRun = false, geocoder, geocodeLimit = GEOCODE_REBUILD_LIMIT } = {}) {
   const baseCtx = await loadContext(db, departmentId);
@@ -404,13 +430,21 @@ async function rebuildDepartment(db, departmentId, { reason = "rebuild", dryRun 
     if (text(report.departmentId) && text(report.departmentId) !== departmentId) { rejected += 1; continue; }
     own.push(report);
   }
-  const { entries, counts: geocoding } = await ensureGeocodes(db, baseCtx, own, { geocoder, limit: geocodeLimit, dryRun });
+  const cad = await cadReports(db, departmentId, own);
+  const { entries, counts: geocoding } = await ensureGeocodes(db, baseCtx, [...own, ...cad.reports], { geocoder, limit: geocodeLimit, dryRun });
   const ctx = withGeocodes(baseCtx, entries);
   for (const report of own) {
     const docId = itemDocId(report.id);
     if (wanted.has(docId)) continue;
     const projection = projectReport(report, ctx);
     if (projection) wanted.set(docId, projection); else skipped += 1;
+  }
+  let cadProjected = 0;
+  const cadCtx = { ...ctx, source: cadHistory.CAD_SOURCE };
+  for (const report of cad.reports) {
+    if (wanted.has(report.id)) continue;
+    const projection = projectReport(report, cadCtx);
+    if (projection) { wanted.set(report.id, projection); cadProjected += 1; } else skipped += 1;
   }
   const existing = await db.collection(paths.calls(departmentId)).select("contentHash").get();
   const have = new Map(existing.docs.map((d) => [d.id, d.data()?.contentHash]));
@@ -419,7 +453,15 @@ async function rebuildDepartment(db, departmentId, { reason = "rebuild", dryRun 
     if (have.get(docId) !== projection.contentHash) writes.push(["set", docId, projection]);
   }
   for (const docId of have.keys()) if (!wanted.has(docId)) writes.push(["delete", docId]);
-  const counts = { projected: wanted.size, written: writes.filter((w) => w[0] === "set").length, removed: writes.filter((w) => w[0] === "delete").length, skipped, rejected, geocoding };
+  const counts = {
+    projected: wanted.size,
+    written: writes.filter((w) => w[0] === "set").length,
+    removed: writes.filter((w) => w[0] === "delete").length,
+    skipped,
+    rejected,
+    geocoding,
+    cadCalls: { ...cad.counts, projected: cadProjected },
+  };
   if (dryRun) return counts;
   const col = db.collection(paths.calls(departmentId));
   for (let i = 0; i < writes.length; i += 400) {
@@ -723,16 +765,18 @@ function zoneId(name) {
 async function getSettings(db, request) {
   const caller = await resolveCaller(db, request, [PERMISSIONS.view, PERMISSIONS.manage]);
   const ctx = await loadContext(db, caller.departmentId);
-  const [users, access, googleConfigured, geocodedCount] = await Promise.all([
+  const [users, access, googleConfigured, geocodedCount, cadCount] = await Promise.all([
     db.collection(`departments/${caller.departmentId}/users`).get(),
     db.collection(`departments/${caller.departmentId}/heatZoneAccess`).get(),
     hasGoogleKey(db, caller.departmentId),
     db.collection(paths.geocodes(caller.departmentId)).where("status", "==", geocode.STATUS.ok).count().get().then((snap) => snap.data().count).catch(() => null),
+    db.collection(paths.cadCalls(caller.departmentId)).count().get().then((snap) => snap.data().count).catch(() => null),
   ]);
   const byUid = new Map(access.docs.map((d) => [d.id, d.data()?.districtIds || []]));
   return {
     settings: ctx.settings,
     geocoding: { enabled: ctx.geocoding.enabled, googleConfigured, geocodedAddresses: geocodedCount },
+    cadHistory: { calls: cadCount, lastImport: ctx.meta.lastCadImport || null },
     timeZone: ctx.timeZone,
     zones: ctx.zones.map(({ id, name, kind, color, priority, active, bbox }) => ({ id, name, kind, color, priority, active, bbox })),
     members: users.docs
@@ -862,6 +906,76 @@ async function rebuild(db, request) {
   return result;
 }
 
+/**
+ * heatZoneImportCadCalls: store one chunk (up to 500 rows) of CAD call history.
+ * The browser sends the file in chunks and sets finish on the last one, which
+ * recalculates the analytics. Re-importing a call (same call number) replaces it.
+ */
+async function importCadCalls(db, request, { geocoder } = {}) {
+  const caller = await resolveCaller(db, request, [PERMISSIONS.view, PERMISSIONS.manage]);
+  const d = caller.departmentId;
+  const rows = request.data?.rows;
+  const finish = request.data?.finish === true;
+  if (!Array.isArray(rows) || (!rows.length && !finish)) throw new HttpsError("invalid-argument", "Send the CAD calls to import.");
+  if (rows.length > cadHistory.MAX_ROWS_PER_REQUEST) {
+    throw new HttpsError("invalid-argument", `Send at most ${cadHistory.MAX_ROWS_PER_REQUEST} calls at a time.`);
+  }
+  const offset = Math.max(0, Math.floor(Number(request.data?.offset) || 0));
+  const col = db.collection(paths.cadCalls(d));
+  const valid = new Map();
+  const invalid = [];
+  rows.forEach((row, i) => {
+    const { record, error } = cadHistory.normalizeCadRow(row);
+    if (error) { invalid.push({ row: offset + i + 1, error }); return; }
+    valid.set(cadHistory.cadDocId(record.callNumber), record);
+  });
+  if (valid.size) {
+    const current = (await col.count().get()).data().count;
+    if (current + valid.size > cadHistory.MAX_CALLS_PER_DEPARTMENT) {
+      throw new HttpsError("resource-exhausted", `A department can keep up to ${cadHistory.MAX_CALLS_PER_DEPARTMENT.toLocaleString("en-US")} CAD calls. Remove the current history first or import a shorter period.`);
+    }
+    const now = Date.now();
+    const entries = [...valid.entries()];
+    for (let i = 0; i < entries.length; i += 400) {
+      const batch = db.batch();
+      for (const [docId, record] of entries.slice(i, i + 400)) {
+        batch.set(col.doc(docId), { ...record, departmentId: d, importedAt: now, importedBy: caller.uid });
+      }
+      await batch.commit();
+    }
+    await audit(db, d, caller, "heat_zone_cad_imported",
+      `Imported ${valid.size} CAD call${valid.size === 1 ? "" : "s"} into Heat Zone (rows ${offset + 1}–${offset + rows.length})`,
+      { recordId: "cad-history", stored: valid.size, invalid: invalid.length });
+  }
+  let rebuildCounts = null;
+  if (finish) {
+    rebuildCounts = await rebuildDepartment(db, d, { reason: "cad-import", geocoder });
+    const calls = (await col.count().get()).data().count;
+    await db.doc(paths.meta(d)).set({ lastCadImport: { at: Date.now(), by: caller.actorName, calls } }, { merge: true });
+  }
+  return { stored: valid.size, invalid: invalid.slice(0, 50), invalidCount: invalid.length, rebuild: rebuildCounts };
+}
+
+/** heatZoneClearCadCalls: remove all imported CAD history, then recalculate. */
+async function clearCadCalls(db, request, { geocoder } = {}) {
+  const caller = await resolveCaller(db, request, [PERMISSIONS.view, PERMISSIONS.manage]);
+  const d = caller.departmentId;
+  const col = db.collection(paths.cadCalls(d));
+  let removed = 0;
+  for (;;) {
+    const snap = await col.limit(400).get();
+    if (snap.empty) break;
+    const batch = db.batch();
+    for (const doc of snap.docs) batch.delete(doc.ref);
+    await batch.commit();
+    removed += snap.size;
+  }
+  const rebuildCounts = await rebuildDepartment(db, d, { reason: "cad-cleared", geocoder });
+  await db.doc(paths.meta(d)).set({ lastCadImport: null }, { merge: true });
+  await audit(db, d, caller, "heat_zone_cad_cleared", `Removed ${removed} imported CAD call${removed === 1 ? "" : "s"} from Heat Zone`, { recordId: "cad-history", removed });
+  return { removed, rebuild: rebuildCounts };
+}
+
 module.exports = {
   MODULE_KEY,
   PERMISSIONS,
@@ -869,11 +983,13 @@ module.exports = {
   REPORT_TYPES,
   boundaries,
   cache,
+  clearCadCalls,
   dashboard,
   deleteZone,
   getSettings,
   handleItemWritten,
   handleListWritten,
+  importCadCalls,
   incident,
   markers,
   rebuild,

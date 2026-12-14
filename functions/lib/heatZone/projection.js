@@ -145,7 +145,8 @@ function hashOf(value) {
 
 /**
  * @param {object} report NERIS report item
- * @param {{departmentId:string, timeZone?:string, zones?:object[], zonesVersion?:number|string}} ctx
+ * @param {{departmentId:string, timeZone?:string, zones?:object[], zonesVersion?:number|string, source?:string}} ctx
+ *   source: where the record came from (default: the NERIS report list; "cad-history" for imported CAD calls)
  * @returns {object|null} projection, or null when the record cannot be analysed (no usable time)
  */
 function projectReport(report, ctx) {
@@ -164,7 +165,7 @@ function projectReport(report, ctx) {
   const projection = {
     departmentId: ctx.departmentId,
     sourceId: text(report.id),
-    source: SOURCE_LIST_KEY,
+    source: ctx.source || SOURCE_LIST_KEY,
     reportNumber: text(report.reportNumber) || text(cad.incidentNumber) || text(cad.cadCallNumber),
     occurredAt,
     localDate: local.date,
