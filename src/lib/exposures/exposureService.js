@@ -46,6 +46,14 @@ export const saveHealthRecord = (departmentId, record, requestId) =>
   callParity("exposureSaveHealthRecord", { departmentId, record, requestId: record.id ? undefined : requestId });
 export const voidHealthRecord = (departmentId, recordId, reason) =>
   callParity("exposureVoidHealthRecord", { departmentId, recordId, reason });
+/** A member adds (no id) or corrects (with id, while pending) their own health record. */
+export const saveMyHealthRecord = (departmentId, record, requestId) =>
+  callParity("exposureSaveMyHealthRecord", { departmentId, record, requestId: record.id ? undefined : requestId });
+export const withdrawMyHealthRecord = (departmentId, recordId, reason = "") =>
+  callParity("exposureWithdrawMyHealthRecord", { departmentId, recordId, reason });
+/** Officers: action "verify" or "reject" (reason required) on a member's pending record. */
+export const verifyHealthRecord = (departmentId, recordId, action, { reason = "", expectedUpdatedAt = "" } = {}) =>
+  callParity("exposureVerifyHealthRecord", { departmentId, recordId, action, reason, expectedUpdatedAt });
 export const saveExposureSettings = (departmentId, settings) =>
   callParity("exposureSaveSettings", { departmentId, settings });
 

@@ -42,6 +42,11 @@ export default function ExposureSettingsPanel({ departmentId, settings, canManag
             </tbody>
           </table>
         </div>
+        <label className="ems-check">
+          <input type="checkbox" checked={form.memberHealthRecords !== false} disabled={!canManage}
+            onChange={(e) => setForm((p) => ({ ...p, memberHealthRecords: e.target.checked }))} />
+          {" "}Members may add their own health records from the Employee Portal (they wait for an officer to verify them)
+        </label>
         <label className="config-field">
           <span>Show as due soon this many days ahead</span>
           <input type="number" min="1" max="180" value={form.dueSoonDays} disabled={!canManage} onChange={(e) => setForm((p) => ({ ...p, dueSoonDays: e.target.value }))} />

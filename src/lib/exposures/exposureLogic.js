@@ -77,6 +77,15 @@ export const EXPOSURE_STATUSES = {
 
 export const FOLLOW_UP_STATUSES = { open: "Open", done: "Done", cancelled: "Cancelled" };
 
+/** Same as the server's: a member's own record is pending until an officer verifies it. */
+export const HEALTH_RECORD_STATUSES = {
+  active: "On file",
+  pending: "Awaiting verification",
+  rejected: "Not accepted",
+  withdrawn: "Withdrawn",
+  voided: "Voided",
+};
+
 export const HEALTH_RECORD_TYPES = {
   physical: { label: "Annual medical exam (NFPA 1582)", months: 12 },
   fitness: { label: "Fitness evaluation (NFPA 1583)", months: 12 },
@@ -125,11 +134,12 @@ export const HEALTH_RESULTS = {
 
 export const DEFAULT_SETTINGS = {
   dueSoonDays: 30,
+  memberHealthRecords: true,
   requiredTypes: ["physical", "respiratorClearance"],
   intervals: Object.fromEntries(Object.entries(HEALTH_RECORD_TYPES).map(([k, v]) => [k, v.months])),
 };
 
-export const DUE_LABELS = { overdue: "Overdue", dueSoon: "Due soon", ok: "Current", missing: "Not on file", open: "Open" };
+export const DUE_LABELS = { overdue: "Overdue", dueSoon: "Due soon", ok: "Current", missing: "Not on file", open: "Open", pending: "Awaiting verification" };
 
 // ---------------------------------------------------------------- dates
 
@@ -172,6 +182,7 @@ export function withDefaults(settings) {
   const s = settings || {};
   return {
     dueSoonDays: Number.isInteger(s.dueSoonDays) ? s.dueSoonDays : DEFAULT_SETTINGS.dueSoonDays,
+    memberHealthRecords: s.memberHealthRecords !== false,
     intervals: { ...DEFAULT_SETTINGS.intervals, ...(s.intervals || {}) },
     requiredTypes: Array.isArray(s.requiredTypes) ? s.requiredTypes : [...DEFAULT_SETTINGS.requiredTypes],
   };
@@ -230,11 +241,25 @@ export function substancesSummary(substances = []) {
 
 const keyOf = (r) => `${r.type}|${r.subtype || ""}|${r.type === "other" || r.subtype === "other" ? (r.otherLabel || "").toLowerCase() : ""}`;
 
-/** The most recent active record of each kind (type + subtype). */
+/**
+ * True when a health record counts toward due dates and required records: entered by an
+ * officer, or added by the member and verified. Pending, rejected, withdrawn and voided
+ * records don't (same rule as the server's countsTowardDue).
+ */
+export function countsTowardDue(record) {
+  return Boolean(record) && (!record.status || record.status === "active");
+}
+
+/** True when the member may still edit or withdraw their own record (same rule as the server). */
+export function memberMayChange(record, user = {}) {
+  return Boolean(record) && record.source === "member" && record.status === "pending" && isOwnRecordForUser(record, user);
+}
+
+/** The most recent record of each kind (type + subtype) that counts toward due dates. */
 export function latestByKind(healthRecords = []) {
   const latest = new Map();
   for (const r of healthRecords) {
-    if (!r || r.status === "voided") continue;
+    if (!countsTowardDue(r)) continue;
     const k = keyOf(r);
     const cur = latest.get(k);
     if (!cur || String(r.date || "") > String(cur.date || "")
@@ -264,6 +289,11 @@ export function memberDueItems({ exposures = [], healthRecords = [], settings, t
     if (onFile.has(type) || !HEALTH_RECORD_TYPES[type]) continue;
     items.push({ kind: "health", recordId: "", label: HEALTH_RECORD_TYPES[type].label, dueDate: "", lastDate: "", status: "missing" });
   }
+  // A member's own record awaiting verification is shown, but satisfies nothing yet.
+  for (const r of healthRecords) {
+    if (r?.status !== "pending") continue;
+    items.push({ kind: "health", recordId: r.id, label: healthRecordLabel(r), dueDate: "", lastDate: r.date, status: "pending" });
+  }
   for (const e of exposures) {
     if (!e || ["voided", "closed"].includes(e.status)) continue;
     for (const f of e.followUps || []) {
@@ -275,7 +305,7 @@ export function memberDueItems({ exposures = [], healthRecords = [], settings, t
       });
     }
   }
-  const rank = { overdue: 0, missing: 1, dueSoon: 2, open: 3, ok: 4 };
+  const rank = { overdue: 0, missing: 1, dueSoon: 2, open: 3, pending: 4, ok: 5 };
   return items.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999")));
 }
 
@@ -333,6 +363,21 @@ export function filterExposures(list = [], { query = "", type = "", status = "",
   });
 }
 
+/**
+ * Health records for the officers' list. `status` "" shows everything but voided and
+ * withdrawn records; "pending" shows members' records awaiting verification.
+ */
+export function filterHealthRecords(list = [], { query = "", type = "", status = "" } = {}) {
+  const q = String(query || "").trim().toLowerCase();
+  return list.filter((r) => {
+    if (!r) return false;
+    const st = r.status || "active";
+    if (status ? st !== status : ["voided", "withdrawn"].includes(st)) return false;
+    if (type && r.type !== type) return false;
+    return !q || `${r.memberName} ${healthRecordLabel(r)} ${r.provider || ""}`.toLowerCase().includes(q);
+  });
+}
+
 // ---------------------------------------------------------------- export
 
 /** One CSV cell, quoted, with spreadsheet formulas neutralized. */
@@ -366,7 +411,7 @@ function exposureRow(e) {
 function healthRow(r) {
   return [
     "Health record", r.date, "", healthRecordLabel(r), "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-    r.status === "voided" ? "Voided" : "", HEALTH_RESULTS[r.result] || r.result, r.restrictions, r.provider, r.nextDueDate, r.notes,
+    r.status && r.status !== "active" ? HEALTH_RECORD_STATUSES[r.status] || r.status : "", HEALTH_RESULTS[r.result] || r.result, r.restrictions, r.provider, r.nextDueDate, r.notes,
     (r.documents || []).map((d) => d.name).join("; "),
   ];
 }
@@ -433,7 +478,7 @@ ${row("Reported", `${String(e.createdAt || "").slice(0, 10)} by ${e.createdByNam
 </table>
 </section>`;
   }).join("\n");
-  const healthRows = healthRecords.map((r) => `<tr><td>${escapeHtml(formatDate(r.date))}</td><td>${escapeHtml(healthRecordLabel(r))}</td><td>${escapeHtml(HEALTH_RESULTS[r.result] || r.result || "")}${r.restrictions ? `: ${escapeHtml(r.restrictions)}` : ""}</td><td>${escapeHtml(r.provider || "")}</td><td>${escapeHtml(formatDate(r.nextDueDate))}</td></tr>`).join("\n");
+  const healthRows = healthRecords.map((r) => `<tr><td>${escapeHtml(formatDate(r.date))}</td><td>${escapeHtml(healthRecordLabel(r))}</td><td>${escapeHtml(HEALTH_RESULTS[r.result] || r.result || "")}${r.restrictions ? `: ${escapeHtml(r.restrictions)}` : ""}${r.status && r.status !== "active" ? ` (${escapeHtml(HEALTH_RECORD_STATUSES[r.status] || r.status)})` : ""}</td><td>${escapeHtml(r.provider || "")}</td><td>${escapeHtml(formatDate(r.nextDueDate))}</td></tr>`).join("\n");
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(`Exposure history - ${member.name || ""}`)}</title>
 <style>

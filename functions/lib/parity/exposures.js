@@ -18,6 +18,9 @@ function register({ admin, onCall }) {
     exposureRemoveDocument: callWithFiles(service.removeDocument),
     exposureSaveHealthRecord: call(service.saveHealthRecord),
     exposureVoidHealthRecord: call(service.voidHealthRecord),
+    exposureSaveMyHealthRecord: call(service.saveMyHealthRecord),
+    exposureWithdrawMyHealthRecord: call(service.withdrawMyHealthRecord),
+    exposureVerifyHealthRecord: call(service.verifyHealthRecord),
     exposureSaveSettings: call(service.saveSettings),
     exposureMemberHistory: call(service.memberHistory),
   };
