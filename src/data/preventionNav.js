@@ -2,6 +2,7 @@ import {
   Activity,
   AlertTriangle,
   Archive,
+  ArchiveRestore,
   BarChart3,
   BookOpen,
   ClipboardCheck,
@@ -132,6 +133,7 @@ export const PREVENTION_NAV_TREE = [
       { name: "Configuration Studio", icon: Settings2 },
       { name: "Automation & Integrations", icon: Zap },
       { name: "Import & Data Quality", icon: ShieldCheck },
+      { name: "Deleted Records", icon: ArchiveRestore },
     ],
   },
 ];

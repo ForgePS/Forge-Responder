@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(new URL("../../functions/package.json", import.meta.url));
 const admin = require("firebase-admin");
-const { deleteRecordWithReason } = require("./lib/recordDeletion.js");
+const { deleteRecordWithReason, restoreDeletedRecord } = require("./lib/recordDeletion.js");
 
 const PROJECT_ID = "demo-forge-rms";
 const A = "dept-a";
@@ -108,5 +108,50 @@ describe("deleteRecordWithReason", () => {
 
   it("reports a record that's already gone", async () => {
     await expectCode(deleteRecordWithReason(db, req("chief-a", { departmentId: A, kind: "inspection", recordId: "INS-404", reason: "Duplicate record" })), "not-found");
+  });
+});
+
+describe("restoreDeletedRecord", () => {
+  const remove = (kind, recordId) => deleteRecordWithReason(db, req("chief-a", { departmentId: A, kind, recordId, reason: "Created by mistake" }));
+
+  it("puts a deleted inspection back and records who restored it", async () => {
+    const { deletedRecordId } = await remove("inspection", "INS-1");
+    const result = await restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId }));
+    assert.equal(result.recordId, "INS-1");
+    const back = (await db.doc(`departments/${A}/inspections/INS-1`).get()).data();
+    assert.equal(back.inspectionNumber, "INS-2026-0001");
+    assert.equal(back.status, "completed");
+    const archive = (await db.doc(`departments/${A}/deletedRecords/${deletedRecordId}`).get()).data();
+    assert.equal(archive.restoredByUid, "chief-a");
+    assert.ok(archive.restoredAt);
+    const actions = (await db.collection(`departments/${A}/auditLogs`).get()).docs.map((d) => d.data().action).sort();
+    assert.deepEqual(actions, ["delete", "restore"]);
+    // Each copy restores once.
+    await expectCode(restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId })), "failed-precondition");
+  });
+
+  it("puts a preplan back with its revisions and restricted answers", async () => {
+    const { deletedRecordId } = await remove("preplan", "PP-1");
+    const result = await restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId }));
+    assert.equal(result.relatedCount, 3);
+    for (const path of ["preplans/PP-1", "preplanRevisions/RV-1", "preplanRevisions/RV-2", "preplanRestricted/RV-1"]) {
+      assert.equal((await db.doc(`departments/${A}/${path}`).get()).exists, true, path);
+    }
+    assert.equal((await db.doc(`departments/${A}/preplanRestricted/RV-1`).get()).data().answers.gatesCodes, "1234");
+  });
+
+  it("won't overwrite a record that exists again under the same id", async () => {
+    const { deletedRecordId } = await remove("inspection", "INS-1");
+    await db.doc(`departments/${A}/inspections/INS-1`).set({ id: "INS-1", status: "draft" });
+    await expectCode(restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId })), "failed-precondition");
+    assert.equal((await db.doc(`departments/${A}/inspections/INS-1`).get()).data().status, "draft");
+  });
+
+  it("only administrators of that department restore", async () => {
+    const { deletedRecordId } = await remove("inspection", "INS-1");
+    await expectCode(restoreDeletedRecord(db, req("ff-a", { departmentId: A, deletedRecordId })), "permission-denied");
+    await expectCode(restoreDeletedRecord(db, req("chief-b", { departmentId: A, deletedRecordId })), "permission-denied");
+    await expectCode(restoreDeletedRecord(db, req("chief-b", { departmentId: B, deletedRecordId })), "not-found");
+    assert.equal((await db.doc(`departments/${A}/inspections/INS-1`).get()).exists, false);
   });
 });
