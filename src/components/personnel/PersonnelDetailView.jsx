@@ -2,6 +2,7 @@ import { Edit3, Save, Upload } from "lucide-react";
 import { getPersonDisplayName } from "../../lib/personnelSchema.js";
 import { resolvePersonEmsLevel } from "../../lib/personnelEmsCredentials.js";
 import { PERSONNEL_SECTIONS } from "../../lib/personnelSections.js";
+import { NO_ACCOUNT } from "../../lib/personnelAccounts.js";
 import PersonAvatar from "../PersonAvatar.jsx";
 import PersonnelProfileForm from "../PersonnelProfileForm.jsx";
 import ProfilePhotoCropModal from "../ProfilePhotoCropModal.jsx";
@@ -38,6 +39,10 @@ export default function PersonnelDetailView({
   setCertificationRecords,
   canEditCertifications = false,
   isNewRecord = false,
+  accountPrompt = false,
+  accountRoleId = "",
+  accountRoles = [],
+  onAccountRoleChange,
   onOpenEmployeeProfile,
   departmentId = "",
 }) {
@@ -133,7 +138,20 @@ export default function PersonnelDetailView({
             {!hideSectionHeading && <h3>{currentSection.label}</h3>}
           </div>
 
-          {savedMessage && <div className="success-banner">{savedMessage}</div>}
+          {savedMessage && <div className="success-banner" role="status">{savedMessage}</div>}
+          {accountPrompt && (
+            <div className="auth-help personnel-account-prompt">
+              <label>
+                <span>Sign-in account for {String(draft?.email || "").trim()}</span>
+                <select value={accountRoleId} onChange={(event) => onAccountRoleChange?.(event.target.value)}>
+                  <option value="">Choose a role…</option>
+                  {accountRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                  <option value={NO_ACCOUNT}>No sign-in account</option>
+                </select>
+              </label>
+              <small>Saving creates their FORGE sign-in with this role and emails them a link to choose a password.</small>
+            </div>
+          )}
           {pendingPhotoFile && (
             <ProfilePhotoCropModal
               file={pendingPhotoFile}

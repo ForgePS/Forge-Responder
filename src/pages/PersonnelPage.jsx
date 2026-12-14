@@ -23,6 +23,10 @@ import { limitCheck, limitMessage } from "../lib/moduleAccess.js";
 import { usePersonnelPrivate } from "../hooks/usePersonnelPrivate.js";
 import { savePersonnelPrivate } from "../lib/personnelPrivateService.js";
 import { friendlyError } from "../lib/friendlyError.js";
+import { createDepartmentUser, inviteErrorMessage } from "../lib/inviteService.js";
+import { hasPermission } from "../lib/permissions.js";
+import { listDepartmentMemberEmails } from "../lib/departmentMembership.js";
+import { NO_ACCOUNT, accountResultMessage, accountRoleOptions, needsAccountDecision, personnelEmail } from "../lib/personnelAccounts.js";
 import { degreeMigrationPatch, usableEquipment } from "../lib/personnelProfile.js";
 import {
   hasPrivateValue,
@@ -48,7 +52,8 @@ export default function PersonnelPage({
   onOpenEmployeeProfile,
 }) {
   const { entitlements } = useTenant();
-  const { isCreator, user } = useAuth();
+  const { isCreator, user, permissions, rolesById } = useAuth();
+  const canManageUsers = Boolean(isCreator || hasPermission(permissions, "manageUsers"));
   const safeRecords = Array.isArray(records) ? records : [];
   const [view, setView] = useState("list");
   const [selectedId, setSelectedId] = useState("");
@@ -59,6 +64,18 @@ export default function PersonnelPage({
   const [pendingPhotoFile, setPendingPhotoFile] = useState(null);
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  // Role for the sign-in account made when this person is saved (see personnelAccounts.js).
+  const [accountRoleId, setAccountRoleId] = useState("");
+  // Members' emails, so people who already have a sign-in aren't asked about one.
+  const [memberEmails, setMemberEmails] = useState(() => new Map());
+  useEffect(() => {
+    if (!canManageUsers || !departmentId) return undefined;
+    let active = true;
+    listDepartmentMemberEmails(departmentId)
+      .then((emails) => { if (active) setMemberEmails(emails); })
+      .catch((error) => console.warn("Couldn't load department members for personnel sign-ins", error));
+    return () => { active = false; };
+  }, [canManageUsers, departmentId]);
   const photoInputRef = useRef(null);
 
   const selected = safeRecords.find((person) => person.id === selectedId) || null;
@@ -106,6 +123,7 @@ export default function PersonnelPage({
     setActiveSection(options.section || "personalDetails");
     setEditing(Boolean(options.edit));
     setIsNewRecord(Boolean(options.isNew));
+    setAccountRoleId("");
     setSavedMessage("");
     setView("detail");
   }
@@ -135,6 +153,12 @@ export default function PersonnelPage({
     if (!draft?.id || !setRecords) return;
     if (privateStatus === "loading") {
       setSavedMessage("Private details are still loading. Try saving again in a moment.");
+      return;
+    }
+
+    const makeAccount = needsAccountDecision(draft, { canManageUsers, memberEmails });
+    if (makeAccount && !accountRoleId) {
+      setSavedMessage("Choose a role for this person's FORGE sign-in (under Sign-in account), or choose \"No sign-in account\".");
       return;
     }
 
@@ -206,13 +230,16 @@ export default function PersonnelPage({
       setSelectedId(updatedPerson.id);
       setEditing(false);
       setIsNewRecord(false);
-      setSavedMessage(
-        forgePersonId
-          ? "Profile saved (Forge person ID linked)"
-          : hubLinkError
-            ? "Profile saved. The FORGE person ID will link automatically once the connection is available."
-            : "Profile saved"
-      );
+      const profileMessage = forgePersonId
+        ? "Profile saved (Forge person ID linked)"
+        : hubLinkError
+          ? "Profile saved. The FORGE person ID will link automatically once the connection is available."
+          : "Profile saved";
+      setSavedMessage(profileMessage);
+      if (makeAccount && accountRoleId !== NO_ACCOUNT) {
+        await createAccountFor(updatedPerson, accountRoleId, profileMessage);
+      }
+      setAccountRoleId("");
     } catch (error) {
       console.error("Failed to save personnel profile", error);
       if (error instanceof IdentityReviewRequiredError) {
@@ -222,6 +249,30 @@ export default function PersonnelPage({
         return;
       }
       setSavedMessage(friendlyError(error, "Couldn't save the profile. Please try again."));
+    }
+  }
+
+  /** Create (or link) the FORGE sign-in for a saved person and remember it on the record. */
+  async function createAccountFor(person, roleId, profileMessage) {
+    const email = personnelEmail(person);
+    setSavedMessage(`${profileMessage}. Creating the sign-in for ${email}...`);
+    try {
+      const result = await createDepartmentUser({
+        departmentId,
+        email,
+        roleIds: [roleId],
+        displayName: [person.firstName, person.lastName].filter(Boolean).join(" ").trim(),
+        personnelId: person.id,
+      });
+      if (result?.uid) {
+        setMemberEmails((current) => new Map(current).set(email, result.uid));
+        setRecords((current) => current.map((row) => (row.id === person.id ? { ...row, accountUid: result.uid } : row)));
+        setDraft((current) => (current?.id === person.id ? { ...current, accountUid: result.uid } : current));
+      }
+      setSavedMessage(`${profileMessage}. ${accountResultMessage(result, email)}`);
+    } catch (error) {
+      console.error("Creating the personnel sign-in failed", error);
+      setSavedMessage(`${profileMessage}, but the sign-in for ${email} wasn't created: ${inviteErrorMessage(error)} Save again to retry, or add them in People & Access.`);
     }
   }
 
@@ -471,6 +522,10 @@ export default function PersonnelPage({
           setCertificationRecords={setCertificationRecords}
           canEditCertifications={canEditCertifications}
           isNewRecord={isNewRecord}
+          accountPrompt={editing && needsAccountDecision(draft, { canManageUsers, memberEmails })}
+          accountRoleId={accountRoleId}
+          accountRoles={accountRoleOptions(rolesById)}
+          onAccountRoleChange={setAccountRoleId}
           onOpenEmployeeProfile={onOpenEmployeeProfile}
           departmentId={departmentId}
         />

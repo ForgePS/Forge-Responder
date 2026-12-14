@@ -8,7 +8,7 @@ import {
 } from "../lib/departmentProvisioning.js";
 import { isValidUsZipCode } from "../lib/departmentBranchUtils.js";
 import { provisionDepartmentSubscription, registerPlatformDepartment } from "../lib/platformService.js";
-import { createInvite, inviteErrorMessage } from "../lib/inviteService.js";
+import { createDepartmentUser, inviteErrorMessage } from "../lib/inviteService.js";
 import { describeDomainStatus, registerDepartmentDomain } from "../lib/departmentDomainService.js";
 import { defaultSubscriptionDates } from "../lib/subscriptionUtils.js";
 import DepartmentStateSelect from "./DepartmentStateSelect.jsx";
@@ -183,18 +183,20 @@ export default function CreateDepartmentPanel({
           );
         });
 
-      // Invite the department's first administrator (Fire Chief role).
+      // Create the first administrator's sign-in (Fire Chief role) right away: their
+      // account and membership exist now, and they get an email to choose a password.
+      // (An invite only worked if they signed up from the link and verified their email.)
       const firstAdminEmail = form.firstAdminEmail.trim();
       setFirstAdminInvite(null);
       if (firstAdminEmail) {
         try {
-          const invite = await createInvite({
+          const account = await createDepartmentUser({
             departmentId: idCheck.id,
             email: firstAdminEmail,
             roleIds: ["fireChief"],
             sendEmail: true,
           });
-          setFirstAdminInvite({ ...invite, email: firstAdminEmail, departmentName: profile.name });
+          setFirstAdminInvite({ ...account, email: firstAdminEmail, departmentName: profile.name });
         } catch (inviteError) {
           setFirstAdminInvite({ error: inviteErrorMessage(inviteError), email: firstAdminEmail });
         }
@@ -388,30 +390,35 @@ export default function CreateDepartmentPanel({
 
       {firstAdminInvite?.error && (
         <p className="create-department-error">
-          Department created, but the administrator invite for {firstAdminInvite.email} failed: {firstAdminInvite.error}
-          {" "}You can invite them from User Permissions in that department.
+          Department created, but the administrator account for {firstAdminInvite.email} wasn&apos;t created: {firstAdminInvite.error}
+          {" "}You can add them from People &amp; Access in that department.
         </p>
       )}
-      {firstAdminInvite?.inviteUrl && (
+      {firstAdminInvite?.uid && (
         <div className="department-invite-result" role="status">
           <p className="auth-help">
-            Administrator invite for <strong>{firstAdminInvite.email}</strong>
-            {firstAdminInvite.emailStatus === "sent" ? " was emailed." : " is ready — send them this link:"}
-            {" "}It is shown only once.
+            {firstAdminInvite.status === "created" ? "Created the administrator account for " : "Added the existing FORGE account "}
+            <strong>{firstAdminInvite.email}</strong>
+            {firstAdminInvite.status === "created" ? "" : " as administrator"}
+            {firstAdminInvite.emailStatus === "sent"
+              ? (firstAdminInvite.setupLink || firstAdminInvite.status !== "created" ? " and emailed them." : " and emailed them a link to choose a password.")
+              : firstAdminInvite.setupLink ? ". The email didn't go out, so send them this link to choose a password (shown only once):" : "."}
           </p>
-          <div className="department-invite-link">
-            <code>{firstAdminInvite.inviteUrl}</code>
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={() => navigator.clipboard?.writeText(firstAdminInvite.inviteUrl).then(
-                () => onMessage?.("Invite link copied"),
-                () => window.prompt("Copy this invite link:", firstAdminInvite.inviteUrl)
-              )}
-            >
-              Copy link
-            </button>
-          </div>
+          {firstAdminInvite.setupLink && (
+            <div className="department-invite-link">
+              <code>{firstAdminInvite.setupLink}</code>
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(firstAdminInvite.setupLink).then(
+                  () => onMessage?.("Password link copied"),
+                  () => window.prompt("Copy this password link:", firstAdminInvite.setupLink)
+                )}
+              >
+                Copy link
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -422,7 +429,7 @@ export default function CreateDepartmentPanel({
       </div>
 
       <p className="auth-help">
-        Sets up the profile, settings, default roles, portal URL and registry entry in one step, adds creator access for your account, and invites the first administrator if you entered one.
+        Sets up the profile, settings, default roles, portal URL and registry entry in one step, adds creator access for your account, and creates the first administrator's sign-in (emailing them a password link) if you entered one.
       </p>
     </section>
   );

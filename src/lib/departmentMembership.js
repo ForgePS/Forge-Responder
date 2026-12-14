@@ -23,6 +23,19 @@ export async function departmentHasUsers(departmentId) {
   return !snap.empty;
 }
 
+/** Email → uid for the department's members (People & Access managers only). */
+export async function listDepartmentMemberEmails(departmentId) {
+  const firestoreDb = getFirestoreDb();
+  const emails = new Map();
+  if (!firestoreDb || !departmentId) return emails;
+  const snap = await getDocs(collection(firestoreDb, "departments", departmentId, "users"));
+  snap.docs.forEach((member) => {
+    const email = String(member.data()?.email || "").trim().toLowerCase();
+    if (email) emails.set(email, member.id);
+  });
+  return emails;
+}
+
 export async function createDepartmentMembership(departmentId, user, role = "read_only") {
   const firestoreDb = getFirestoreDb();
   if (!firestoreDb || !departmentId || !user?.uid) return null;

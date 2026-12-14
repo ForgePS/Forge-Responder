@@ -1,18 +1,28 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MailCheck, RefreshCw } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import { sendVerificationEmail } from "../lib/emailVerification.js";
 
 /**
  * Shown when an invite was refused only because the signed-in account's email
- * address isn't verified yet. Lets the person send the verification email and
- * retry the invite once they've clicked the link.
+ * address isn't verified yet. Sends the verification email straight away (once
+ * per page load; people missed the button and never got one), and lets the
+ * person resend it and retry the invite once they've clicked the link.
  */
 export default function InviteVerificationNotice() {
   const { user, inviteNeedsVerification, retryPendingInvite } = useAuth();
   const [sending, setSending] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [status, setStatus] = useState("");
+  const autoSent = useRef(false);
+
+  useEffect(() => {
+    if (!user || !inviteNeedsVerification || autoSent.current) return;
+    autoSent.current = true;
+    handleSend();
+    // handleSend only reads current state; run once when the notice first applies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, inviteNeedsVerification]);
 
   if (!user || !inviteNeedsVerification) return null;
 
@@ -64,7 +74,7 @@ export default function InviteVerificationNotice() {
       </p>
       <div className="platform-config-actions">
         <button className="secondary-button" type="button" onClick={handleSend} disabled={sending || retrying}>
-          <MailCheck size={14} /> {sending ? "Sending..." : "Send verification email"}
+          <MailCheck size={14} /> {sending ? "Sending..." : "Resend verification email"}
         </button>
         <button className="primary-button" type="button" onClick={handleRetry} disabled={sending || retrying}>
           <RefreshCw size={14} /> {retrying ? "Checking..." : "I've verified — try again"}
