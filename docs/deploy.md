@@ -21,6 +21,8 @@ All Cloud Functions ship from one folder, so any change to it makes the Firebase
 
 The Firebase CLI always redeploys a function named in `--only`, even if it hasn't changed. And all functions share one source package, so a change anywhere in `functions/` changes every one. So it's all or nothing: the workflow finds the commit of the last successful deploy to that target and passes it as `--since`. If `functions/` is the same as at that commit, the script deploys nothing and the step takes seconds. To force a full redeploy (for example after changing a function secret), run the workflow by hand and tick **Redeploy every Cloud Function**.
 
+The upgrade of `firebase-functions` from 6.x to 7.4.0 changes `functions/package.json` and its lockfile, so the next deploy to each target (staging and production) redeploys all of the functions, a full run of about an hour and 40 minutes. Their names and settings (regions, memory, CPU, timeouts, secrets, triggers, invoker) are unchanged.
+
 If a run by hand stops partway, `--start-at <batch number>` resumes from that batch, and the script prints the exact command for any batch that still failed.
 
 If the limits are raised (in the Cloud console, **IAM & Admin → Quotas**), you can pass a bigger `--batch-size` or a shorter `--pause`.
