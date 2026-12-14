@@ -36,6 +36,11 @@ keeps a copy of everything deleted, with who deleted it, when and why, in `delet
 It also writes the deletion to the audit log. Inspections and preplans can't be deleted any other way. Deleting
 is turned off in the public demo.
 
+**Prevention → Administration → Deleted Records** lists every deleted inspection and preplan with who deleted it, when
+and why. Administrators can filter by kind, search, see details from the saved copy and **Restore** a record. Restoring
+puts it back exactly as it was, with a preplan’s revisions, and is recorded in the audit log. A record restores once,
+and never over a record that exists again under the same ID.
+
 ## Permissions
 
 Grant paired `view*` / `edit*` (or `manage*`) keys per area. Export the matrix from **Import & Hardening**.

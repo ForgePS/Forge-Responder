@@ -185,6 +185,7 @@ const PreplansWorkQueuePage = lazyPage(() => import("./pages/PreplansModulePages
 const PreplanOperationalPage = lazyPage(() => import("./pages/PreplanOperationalPage.jsx"));
 const OccupanciesMasterPage = lazyPage(() => import("./pages/OccupanciesMasterPage.jsx"));
 const InspectionConfigStudioPage = lazyPage(() => import("./pages/InspectionConfigStudioPage.jsx"));
+const DeletedRecordsPage = lazyPage(() => import("./pages/DeletedRecordsPage.jsx"));
 const ViolationsPage = lazyPage(() => import("./pages/ViolationsPage.jsx"));
 const InspectionNoticesPage = lazyPage(() => import("./pages/InspectionNoticesPage.jsx"));
 const InspectionEnforcementPage = lazyPage(() => import("./pages/InspectionEnforcementPage.jsx"));
@@ -1771,6 +1772,10 @@ function AppShell() {
         onNavigate={setCurrent}
       />
     ) : <AccessDeniedModule name={current} />
+  ) : current === "Deleted Records" ? (
+    canAccessNavItem("Deleted Records", permissions, { isCreator })
+      ? <DeletedRecordsPage onNavigate={setCurrent} />
+      : <AccessDeniedModule name={current} />
   ) : current === "Configuration Studio" ? (
     hasPermission(permissions, "manageInspectionConfig")
       || hasPermission(permissions, "manageSystemSettings")
