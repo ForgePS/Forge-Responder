@@ -8,7 +8,7 @@ import {
   currentCycleReceived, daysBetween, formatDate, localToday, matchesSearch, planReviewAging, planReviewTypeLabel, turnaroundStats,
 } from "../lib/permits/permitConstants.js";
 import {
-  describeError, planReviewCall, watchInspectionTypes, watchOccupancies, watchPermitRecords, watchPersonnel, watchPlanReviewSettings, watchSubmittals,
+  describeError, planReviewCall, watchInspectionTypes, watchOccupancies, watchPermitRecords, watchPlanReviewSettings, watchSubmittals,
 } from "../lib/permits/permitsService.js";
 import PlanReviewDetail from "../components/permits/PlanReviewDetail.jsx";
 import SubmittalModal from "../components/permits/SubmittalModal.jsx";
@@ -97,7 +97,7 @@ function SubmittalTable({ submittals, today, onOpen, emptyText }) {
  * Fire protection plan review: submittals, plan sets, review cycles with code-cited
  * comments, outcomes and letters, turnaround, and the acceptance inspection.
  */
-export default function PlanReviewPage({ permissions, isCreator, user }) {
+export default function PlanReviewPage({ permissions, isCreator, user, personnel = [] }) {
   const { departmentId, profile } = useTenant();
   const has = (key) => isCreator || permissions?.[key] === true;
   const canReview = has("reviewPlans") || has("editInspections");
@@ -109,7 +109,6 @@ export default function PlanReviewPage({ permissions, isCreator, user }) {
   const [settings, setSettings] = useState(null);
   const [occupancies, setOccupancies] = useState([]);
   const [permits, setPermits] = useState([]);
-  const [personnel, setPersonnel] = useState([]);
   const [inspectionTypes, setInspectionTypes] = useState([]);
   const [openId, setOpenId] = useState("");
   const [modal, setModal] = useState("");
@@ -129,7 +128,6 @@ export default function PlanReviewPage({ permissions, isCreator, user }) {
       watchPlanReviewSettings(departmentId, setSettings, quiet),
       watchOccupancies(departmentId, setOccupancies, quiet),
       watchPermitRecords(departmentId, setPermits, quiet),
-      watchPersonnel(departmentId, setPersonnel, quiet),
       watchInspectionTypes(departmentId, setInspectionTypes, quiet),
     ];
     return () => stops.forEach((stop) => stop());

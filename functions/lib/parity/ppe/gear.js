@@ -18,6 +18,7 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const common = require("../common");
 const { loadPersonnelItems } = require("../../personnel");
 const logic = require("./logic");
+const reminderLogic = require("./reminderLogic");
 const {
   ANY, SERVICE, MANAGE, MAX_FILES, paths, resolveCaller, ruleError, audit, readSettings, dueFields,
   optionalDate, optionalMoney, describeItem, describeAssignee, checkFiles, applyItemAction,
@@ -65,28 +66,53 @@ function sameAssignee(a = {}, b = {}) {
 
 // ---------------------------------------------------------------- settings
 
+/**
+ * Intervals and/or reminder settings. Sending only `reminders` leaves the intervals (and
+ * every item's due dates) alone; sending `intervals` recomputes every item's due dates.
+ */
 async function saveSettings(db, request) {
   const caller = await resolveCaller(db, request, MANAGE);
-  let intervals;
+  const hasIntervals = request.data?.intervals !== undefined && request.data?.intervals !== null;
+  const hasReminders = request.data?.reminders !== undefined && request.data?.reminders !== null;
+  if (!hasIntervals && !hasReminders) throw new HttpsError("invalid-argument", "Nothing to save.");
+  let cleanIntervals = null;
+  let cleanReminders = null;
   try {
-    intervals = logic.cleanSettings(request.data?.intervals || {});
+    if (hasIntervals) cleanIntervals = logic.cleanSettings(request.data.intervals || {});
+    if (hasReminders) cleanReminders = reminderLogic.cleanReminderSettings(request.data.reminders || {});
   } catch (error) {
+    if (error instanceof reminderLogic.ReminderSettingsError) throw new HttpsError("invalid-argument", error.message);
     throw ruleError(error);
   }
   const d = caller.departmentId;
   const ref = db.doc(paths.settings(d));
   const at = nowIso();
-  await db.runTransaction(async (tx) => {
+  const saved = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    const before = snap.exists ? snap.data().intervals || {} : {};
-    const changed = Object.keys(intervals).filter((k) => intervals[k] !== (before[k] ?? logic.DEFAULT_SETTINGS[k]));
-    tx.set(ref, { id: "config", intervals, updatedAt: at, updatedBy: caller.uid, updatedByName: caller.name });
+    const stored = snap.exists ? snap.data() : {};
+    const before = stored.intervals || {};
+    const intervals = cleanIntervals || { ...logic.DEFAULT_SETTINGS, ...before };
+    const reminders = cleanReminders || reminderLogic.readReminderSettings(stored.reminders);
+    const changed = cleanIntervals ? Object.keys(intervals).filter((k) => intervals[k] !== (before[k] ?? logic.DEFAULT_SETTINGS[k])) : [];
+    const parts = changed.map((k) => `${logic.SETTING_LABELS[k]} to ${intervals[k]}`);
+    if (cleanReminders) {
+      const prior = reminderLogic.readReminderSettings(stored.reminders);
+      if (prior.enabled !== reminders.enabled) parts.push(`reminders ${reminders.enabled ? "on" : "off"}`);
+      if (prior.leadDays !== reminders.leadDays) parts.push(`reminder lead time to ${reminders.leadDays} days`);
+      if (prior.recipients.join(",") !== reminders.recipients.join(",")) {
+        parts.push(reminders.recipients.length ? `digest recipients to ${reminders.recipients.length} address${reminders.recipients.length === 1 ? "" : "es"}` : "digest recipients to PPE managers");
+      }
+    }
+    tx.set(ref, { id: "config", intervals, reminders, updatedAt: at, updatedBy: caller.uid, updatedByName: caller.name });
     audit(db, tx, caller, {
       action: "ppe.settings.saved", recordType: "ppeSettings", recordId: "config",
-      summary: changed.length ? `Changed ${changed.map((k) => `${logic.SETTING_LABELS[k]} to ${intervals[k]}`).join("; ")}` : "Saved settings (no change)",
+      summary: parts.length ? `Changed ${parts.join("; ")}` : "Saved settings (no change)",
     });
+    return { intervals, reminders };
   });
+  if (!cleanIntervals) return { ...saved, itemsUpdated: 0 };
   // Every item's due dates follow the new intervals.
+  const { intervals } = saved;
   const items = await db.collection(paths.items(d)).limit(MAX_RECOMPUTE).get();
   let batch = db.batch();
   let pending = 0;
@@ -101,7 +127,7 @@ async function saveSettings(db, request) {
     if (pending >= 400) { await batch.commit(); batch = db.batch(); pending = 0; }
   }
   if (pending) await batch.commit();
-  return { intervals, itemsUpdated: updated };
+  return { ...saved, itemsUpdated: updated };
 }
 
 // ---------------------------------------------------------------- register / edit
@@ -145,6 +171,44 @@ async function assertUniqueNumber(db, tx, departmentId, itemNumberKey, itemId) {
   if (!itemNumberKey) return;
   const clash = await tx.get(db.collection(paths.items(departmentId)).where("itemNumberKey", "==", itemNumberKey).limit(2));
   if (clash.docs.some((doc) => doc.id !== itemId)) throw new HttpsError("already-exists", "Another gear item already has that ID number.");
+}
+
+/**
+ * A new item as stored: its details, lookup keys, assignment, status and care dates, with
+ * its due dates worked out. `extra` (status, last care dates, import tag) overrides the defaults.
+ */
+function newItemRecord({ itemId, details, assignee, at, caller, settings, extra = {} }) {
+  const record = {
+    id: itemId,
+    ...details,
+    itemNumberKey: logic.lookupKey(details.itemNumber),
+    serialKey: logic.lookupKey(details.serialNumber),
+    ...assigneeFields(assignee || EMPTY_ASSIGNEE),
+    status: "in_service",
+    statusReason: "",
+    statusSince: at,
+    last: {},
+    contaminatedAt: "",
+    contamination: null,
+    openProblem: null,
+    seat: null,
+    seatKey: "",
+    workOrderId: "",
+    workOrder: null,
+    retiredAt: "",
+    retirementReason: "",
+    photos: [],
+    documents: [],
+    version: 1,
+    createdAt: at,
+    createdBy: caller.uid,
+    createdByName: caller.name,
+    updatedAt: at,
+    updatedBy: caller.uid,
+    ...extra,
+  };
+  Object.assign(record, dueFields(record, settings));
+  return record;
 }
 
 async function saveItem(db, request) {
@@ -191,34 +255,7 @@ async function saveItem(db, request) {
       });
       return { itemId, replayed: false };
     }
-    const record = {
-      id: itemId,
-      ...details,
-      ...keys,
-      ...assigneeFields(assignee),
-      status: "in_service",
-      statusReason: "",
-      statusSince: at,
-      last: {},
-      contaminatedAt: "",
-      contamination: null,
-      openProblem: null,
-      seat: null,
-      seatKey: "",
-      workOrderId: "",
-      workOrder: null,
-      retiredAt: "",
-      retirementReason: "",
-      photos: [],
-      documents: [],
-      version: 1,
-      createdAt: at,
-      createdBy: caller.uid,
-      createdByName: caller.name,
-      updatedAt: at,
-      updatedBy: caller.uid,
-    };
-    Object.assign(record, dueFields(record, settings));
+    const record = newItemRecord({ itemId, details, assignee, at, caller, settings });
     tx.create(ref, record);
     tx.create(eventRef, {
       id: eventRef.id, itemId, itemNumber: details.itemNumber, category: details.category, requestId, type: "registered",
@@ -500,6 +537,9 @@ async function reportMyGear(db, request, bucket) {
 
 module.exports = {
   EMPTY_ASSIGNEE,
+  cleanDetails,
+  assigneeFields,
+  newItemRecord,
   resolvePerson,
   resolveAssignee,
   saveSettings,

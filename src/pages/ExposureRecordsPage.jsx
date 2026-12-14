@@ -4,8 +4,9 @@ import { useTenant } from "../context/TenantContext.jsx";
 import { PLATFORM_SCOPE_ID } from "../lib/tenantPaths.js";
 import { FleetSummary, Panel } from "../components/shell/ui.jsx";
 import {
-  EXPOSURE_STATUSES, EXPOSURE_TYPES, HEALTH_RECORD_TYPES, HEALTH_RESULTS, departmentCompliance, exposureTypeLabel,
-  filterExposures, formatDate, healthRecordLabel, incidentLabel, isOwnRecordForUser, personLabel, todayIso, withDefaults,
+  EXPOSURE_STATUSES, EXPOSURE_TYPES, HEALTH_RECORD_STATUSES, HEALTH_RECORD_TYPES, HEALTH_RESULTS, departmentCompliance,
+  exposureTypeLabel, filterExposures, filterHealthRecords, formatDate, healthRecordLabel, incidentLabel, isOwnRecordForUser,
+  personLabel, todayIso, withDefaults,
 } from "../lib/exposures/exposureLogic.js";
 import {
   describeError, watchExposureAudit, watchExposureSettings, watchExposures, watchHealthRecords,
@@ -16,7 +17,7 @@ import ExposureDetailModal from "../components/exposures/ExposureDetailModal.jsx
 import { HealthRecordDetailModal, HealthRecordFormModal } from "../components/exposures/HealthRecordModals.jsx";
 import MemberHistoryView from "../components/exposures/MemberHistoryView.jsx";
 import ExposureSettingsPanel from "../components/exposures/ExposureSettingsPanel.jsx";
-import { DueBadge, ExposureStatusBadge } from "../components/exposures/exposureUi.jsx";
+import { DueBadge, ExposureStatusBadge, HealthStatusBadge } from "../components/exposures/exposureUi.jsx";
 import "../styles/ems-inventory.css";
 import "../styles/exposures.css";
 
@@ -44,7 +45,7 @@ export default function ExposureRecordsPage({ permissions, isCreator, personnel 
   const [modal, setModal] = useState(null);
   const [incidents, setIncidents] = useState(null);
   const [filters, setFilters] = useState({ query: "", type: "", status: "open", from: "", to: "" });
-  const [healthFilter, setHealthFilter] = useState({ query: "", type: "" });
+  const [healthFilter, setHealthFilter] = useState({ query: "", type: "", status: "" });
   const [memberId, setMemberId] = useState("");
   const today = todayIso();
 
@@ -77,15 +78,10 @@ export default function ExposureRecordsPage({ permissions, isCreator, personnel 
   const compliance = useMemo(() => departmentCompliance({ people, exposures, healthRecords, settings, today }),
     [people, exposures, healthRecords, settings, today]);
   const shownExposures = useMemo(() => filterExposures(exposures, filters), [exposures, filters]);
-  const shownHealth = useMemo(() => {
-    const q = healthFilter.query.trim().toLowerCase();
-    return healthRecords.filter((r) => r.status !== "voided"
-      && (!healthFilter.type || r.type === healthFilter.type)
-      && (!q || `${r.memberName} ${healthRecordLabel(r)} ${r.provider}`.toLowerCase().includes(q)));
-  }, [healthRecords, healthFilter]);
+  const shownHealth = useMemo(() => filterHealthRecords(healthRecords, healthFilter), [healthRecords, healthFilter]);
   const memberHistory = useMemo(() => (memberId ? {
     exposures: exposures.filter((e) => e.personnelId === memberId && e.status !== "voided"),
-    healthRecords: healthRecords.filter((r) => r.personnelId === memberId && r.status !== "voided"),
+    healthRecords: healthRecords.filter((r) => r.personnelId === memberId && !["voided", "withdrawn"].includes(r.status)),
     settings,
   } : null), [memberId, exposures, healthRecords, settings]);
 
@@ -97,12 +93,13 @@ export default function ExposureRecordsPage({ permissions, isCreator, personnel 
   const done = (text) => { setModal(null); setMessage(text); };
 
   const openCount = exposures.filter((e) => e.status === "reported").length;
+  const pendingHealth = healthRecords.filter((r) => r.status === "pending").length;
   const totals = compliance.reduce((t, r) => ({ overdue: t.overdue + r.overdue, dueSoon: t.dueSoon + r.dueSoon, missing: t.missing + r.missing }), { overdue: 0, dueSoon: 0, missing: 0 });
   const openFollowUps = exposures.filter((e) => !["closed", "voided"].includes(e.status)).reduce((n, e) => n + (e.followUps || []).filter((f) => f.status === "open").length, 0);
 
   const tabs = [
     { id: "exposures", label: `Exposures${openCount ? ` (${openCount} to review)` : ""}`, icon: Biohazard },
-    { id: "health", label: "Health records", icon: HeartPulse },
+    { id: "health", label: `Health records${pendingHealth ? ` (${pendingHealth} to verify)` : ""}`, icon: HeartPulse },
     { id: "due", label: `Due${totals.overdue ? ` (${totals.overdue} overdue)` : ""}`, icon: CalendarClock },
     { id: "member", label: "Member history", icon: UserRound },
     { id: "activity", label: "Activity", icon: History },
@@ -127,6 +124,7 @@ export default function ExposureRecordsPage({ permissions, isCreator, personnel 
         <>
           <FleetSummary items={[
             ["Exposures to review", openCount, openCount ? "warning" : "neutral"],
+            ["Health records to verify", pendingHealth, pendingHealth ? "warning" : "neutral"],
             ["Open follow-ups", openFollowUps, openFollowUps ? "info" : "neutral"],
             ["Overdue health records", totals.overdue, totals.overdue ? "critical" : "neutral"],
             ["Due soon", totals.dueSoon, totals.dueSoon ? "warning" : "neutral"],
@@ -198,17 +196,23 @@ export default function ExposureRecordsPage({ permissions, isCreator, personnel 
                   <option value="">All records</option>
                   {Object.entries(HEALTH_RECORD_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                 </select>
+                <select value={healthFilter.status} onChange={(e) => setHealthFilter((p) => ({ ...p, status: e.target.value }))} aria-label="Record status">
+                  <option value="">All but voided and withdrawn</option>
+                  {Object.entries(HEALTH_RECORD_STATUSES).map(([k, v]) => <option key={k} value={k}>{v}{k === "pending" && pendingHealth ? ` (${pendingHealth})` : ""}</option>)}
+                </select>
               </div>
+              <p className="occupancy-muted">Records members add themselves wait for verification. They count toward what's due only once verified.</p>
               <div className="data-table-wrap">
                 <table className="ems-table">
-                  <thead><tr><th>Date</th><th>Member</th><th>Record</th><th>Result</th><th>Next due</th><th><span className="sr-only">Open</span></th></tr></thead>
+                  <thead><tr><th>Date</th><th>Member</th><th>Record</th><th>Result</th><th>Status</th><th>Next due</th><th><span className="sr-only">Open</span></th></tr></thead>
                   <tbody>
                     {shownHealth.map((r) => (
                       <tr key={r.id}>
                         <td>{formatDate(r.date)}</td>
-                        <td><strong>{r.memberName}</strong></td>
+                        <td><strong>{r.memberName}</strong>{r.source === "member" ? <small className="ems-block occupancy-muted">Added by the member</small> : null}</td>
                         <td>{healthRecordLabel(r)}</td>
                         <td>{HEALTH_RESULTS[r.result] || r.result}</td>
+                        <td><HealthStatusBadge status={r.status} /></td>
                         <td>{r.nextDueDate ? formatDate(r.nextDueDate) : "—"}</td>
                         <td><button type="button" className="link-button" onClick={() => setModal({ kind: "health", id: r.id })}>View</button></td>
                       </tr>
@@ -304,7 +308,7 @@ export default function ExposureRecordsPage({ permissions, isCreator, personnel 
               onClose={() => setModal(null)} onDone={done} />
           ) : null}
           {openHealth ? (
-            <HealthRecordDetailModal departmentId={departmentId} record={openHealth} canManage={canManage} uid={user?.uid}
+            <HealthRecordDetailModal departmentId={departmentId} record={openHealth} canManage={canManage} uid={user?.uid} personnelId={me.personnelId}
               onEdit={() => setModal({ kind: "editHealth", id: openHealth.id })}
               onClose={() => setModal(null)} onMessage={setMessage} />
           ) : null}

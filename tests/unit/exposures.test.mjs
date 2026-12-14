@@ -18,7 +18,7 @@ const ruleError = (fn, pattern) => assert.throws(fn, (e) => e instanceof logic.E
 describe("client lists mirror the server", () => {
   it("has the same keys and labels", () => {
     for (const name of ["EXPOSURE_TYPES", "EXPOSURE_ROUTES", "PPE_WORN", "PPE_CONDITIONS", "SCBA_USE", "MEDICAL_EVALUATION",
-      "EXPOSURE_STATUSES", "FOLLOW_UP_STATUSES", "HEALTH_RECORD_TYPES", "HEALTH_SUBTYPES", "HEALTH_RESULTS"]) {
+      "EXPOSURE_STATUSES", "FOLLOW_UP_STATUSES", "HEALTH_RECORD_STATUSES", "HEALTH_RECORD_TYPES", "HEALTH_SUBTYPES", "HEALTH_RESULTS"]) {
       assert.deepEqual(client[name], logic[name], name);
     }
     assert.deepEqual(client.DEFAULT_SETTINGS, { ...logic.DEFAULT_SETTINGS, intervals: { ...logic.DEFAULT_SETTINGS.intervals } });

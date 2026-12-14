@@ -44,8 +44,41 @@ scaffold. This workstream adds no new permissions or menu items.
   - other
 
   Each record holds a result (including "cleared with restrictions" and the
-  restrictions), the provider, notes and documents. Only `manageExposureRecords` adds,
-  edits or voids them.
+  restrictions), the provider, notes and documents. Officers with `manageExposureRecords`
+  add, edit or void them for anyone. Members add their own from the portal (next section).
+- **Members' own health records.** In **My Exposures**, a member with `reportExposure`
+  adds a physical, screening, vaccination or clearance they had elsewhere (**Add my
+  health record**), with the same types and fields as the officers' form, and can then
+  attach the document (a vaccination card or clinic note).
+  - The record is always filed under the caller's own linked personnel record. The server
+    reads it from their membership (`users/{uid}.personnelId`); any `personnelId`,
+    `memberUid` or status the browser sends is ignored. A sign-in with no linked personnel
+    record can't add one.
+  - It is saved with `source: "member"` and `status: "pending"` ("Awaiting
+    verification"). Officers' records are saved with `source: "officer"` and `status:
+    "active"` (records from before this change have no `source` and count as officers').
+  - The member can edit, attach documents to, or withdraw (optional reason) the record
+    only while it is pending. A withdrawn record is kept with `status: "withdrawn"`, never
+    deleted, and is hidden from the member's history.
+  - An officer with `manageExposureRecords` **verifies** it (`status: "active"`) or
+    **rejects** it with a reason the member sees (`status: "rejected"`), from the record on
+    the **Health records** tab. The tab has a status filter ("Awaiting verification" shows
+    the queue) and the summary counts records to verify. Nobody verifies their own record
+    (platform creators aside). An officer can't edit or void a pending record: verify or
+    reject it first. After verification only officers change it (through the usual edit,
+    with an audit event listing the changed fields); a rejected or withdrawn record can't
+    be changed by anyone.
+  - Settings has **Members may add their own health records** (on by default,
+    `exposureSettings/main.memberHealthRecords`). When off, members can't add or edit
+    their records; they can still withdraw a pending one.
+- **Verification rule for due dates.** Only records on file count toward due dates and
+  required records: records an officer entered, and members' records once verified
+  (`status` "active", or no status on older records). A pending record shows as
+  "Awaiting verification" in the member's **Due and coming up** list and on the **Due**
+  tab, but it doesn't satisfy a requirement or replace the due date from the last
+  verified record until an officer verifies it. Rejected, withdrawn and voided records
+  never count. (`countsTowardDue` in `logic.js`, mirrored by `countsTowardDue` and
+  `latestByKind` in `exposureLogic.js`.)
 - **Due dates.** You can set the next due date by hand. If you leave it blank, it is
   worked out from the date:
   - vaccines and named cancer screenings use their own interval (for example, Tdap is 10
@@ -99,8 +132,9 @@ scaffold. This workstream adds no new permissions or menu items.
 - **Storage** (`parity:exposures` block):
   - Reading: the member can read their own folder. Grants of `viewExposureRecords` or
     `manageExposureRecords` can read all. A department-admin role alone can't.
-  - Uploading: a member can upload only to their own exposure while it is `reported`.
-    The rule checks the record's `memberUid` and `status`. Officers with
+  - Uploading: a member can upload only to their own exposure while it is `reported`,
+    or to a health record (`HR-…`) they added themselves while it is `pending`. The rule
+    checks the record's `memberUid`, `status` and (for health records) `source`. Officers with
     `manageExposureRecords` can upload anywhere in the block.
   - Not allowed: replacing or deleting a file from the browser, and any upload in the
     public `forge-demo` department.
@@ -112,8 +146,8 @@ scaffold. This workstream adds no new permissions or menu items.
 | Collection | What |
 |---|---|
 | `exposureRecords/{EXP-<requestId>}` | One exposure of one member (`memberUid`, `personnelId`, `memberName`, fields above, `incident`, `followUps[]`, `documents[]`, `review`, `statusHistory[]`, `gearItemIds[]`) |
-| `healthRecordEntries/{HR-<requestId>}` | One physical, screening, vaccination or clearance (`type`, `subtype`, `date`, `result`, `nextDueDate`, `nextDueComputed`, `documents[]`, `status` active or voided) |
-| `exposureSettings/main` | `intervals`, `dueSoonDays`, `requiredTypes` |
+| `healthRecordEntries/{HR-<requestId>}` | One physical, screening, vaccination or clearance (`type`, `subtype`, `date`, `result`, `nextDueDate`, `nextDueComputed`, `documents[]`, `source` officer or member, `status` active, pending, rejected, withdrawn or voided, `verification` {status, at, byUid, byName, reason}, `withdrawnAt`/`withdrawReason`) |
+| `exposureSettings/main` | `intervals`, `dueSoonDays`, `requiredTypes`, `memberHealthRecords` |
 | `exposureAuditEvents/{id}` | Audit trail, written in the same transaction as each change (exports are written on their own) |
 
 New records take their id from the browser's request id and are created inside a
@@ -127,10 +161,13 @@ transaction, so a retried request replays instead of creating a duplicate. Edits
 | `exposureSaveRecord` | `reportExposure` (own), `manageExposureRecords` (anyone) | Report or edit an exposure |
 | `exposureSetStatus` | manage | Review, close (no open follow-ups), reopen (note), void (reason) |
 | `exposureSaveFollowUp` | manage | Add or update a follow-up |
-| `exposureAttachDocument` | report (own open exposure), manage | List an uploaded file on an exposure or health record |
+| `exposureAttachDocument` | report (own open exposure, own pending health record), manage | List an uploaded file on an exposure or health record |
 | `exposureRemoveDocument` | manage | Remove a document (reason) and delete the file |
 | `exposureSaveHealthRecord` | manage | Add or edit a health record |
-| `exposureVoidHealthRecord` | manage | Void a health record (reason) |
+| `exposureVoidHealthRecord` | manage | Void a health record on file (reason) |
+| `exposureSaveMyHealthRecord` | report or manage, own only | Add (request id) or edit, while pending, the caller's own health record |
+| `exposureWithdrawMyHealthRecord` | report or manage, own only | Withdraw the caller's own pending record (kept, not deleted) |
+| `exposureVerifyHealthRecord` | manage, not own | Verify or reject (reason) a member's pending record |
 | `exposureSaveSettings` | manage | Intervals, warning window, required records |
 | `exposureMemberHistory` | report (own), view or manage (anyone) | One member's exposures, health records and settings; `exportFormat` records an export |
 
@@ -166,7 +203,18 @@ All of them check membership, the permission and the `personnel` plan module thr
   - due items and compliance
   - CSV escaping and formula neutralizing, and printable-page escaping
   - form round-trip and filters
+- `tests/unit/exposuresMemberHealth.test.mjs` (12 tests): the verification rule for due
+  dates, who may change a member-added record, verify/reject transitions, the setting,
+  the officers' status filter and pending marks in the export.
 - `tests/functions/exposures.test.mjs` (16 tests). **Add to `test:functions`.**
+- `tests/functions/exposuresMemberHealth.test.mjs` (14 tests, in `test:functions`):
+  members' own records (own personnel record only, browser ids ignored, retries,
+  setting, edit/withdraw while pending, verify/reject, self-verification refused,
+  documents, audit events).
+- `tests/rules/exposuresMemberHealth.rules.test.mjs` (7 tests, in `test:rules`): members
+  don't read member-added records directly (own or others'), nobody writes them from the
+  browser, the department-admin bypass stays absent, and uploads only to the member's own
+  pending record.
 - `tests/rules/exposures.rules.test.mjs` (11 tests, Firestore and Storage). **Add to
   `test:rules`.** It checks that a member can't read another member's exposure, and can't
   read even their own directly.
@@ -191,8 +239,9 @@ None needed. Every query is a single-field equality or a single-field `orderBy`.
 
 ## Limits and not done
 
-- Members can't add their own health records, for example an outside vaccination card.
-  An officer enters them, and the officer can attach the member's document.
+- Nobody is notified when a member adds a record; officers see the count on the page.
+  A member can't remove a document they attached by mistake (an officer can, with a
+  reason), and can't resubmit a rejected record (they add a new one).
 - The **Member history** tab and **Due** tab match records to people by `personnelId`.
   These don't appear there:
   - exposures of a member with no personnel record (sign-in only)
@@ -203,10 +252,19 @@ None needed. Every query is a single-field equality or a single-field `orderBy`.
   type onto the exposure. This happens even when the caller can't read NERIS reports.
   Members already have the incident number, so this was judged acceptable. Restrict it if
   needed.
-- Retention: records are never deleted (void only), consistent with OSHA 29 CFR
-  1910.1020 (keep for the duration of employment plus 30 years). Department-level data
-  export and deletion (`platformConsole`, `recordDeletion`) were not reviewed for these
-  collections.
+- Retention: records are never deleted (void, reject and withdraw all keep the
+  document), consistent with OSHA 29 CFR 1910.1020 (keep for the duration of employment
+  plus 30 years). Member-added records live in `healthRecordEntries` with the others, so
+  the same rules, export and retention apply to them. Reviewed December 2026:
+  - The Creator Console export (`platformConsole.exportDepartmentData`) walks every
+    collection under `departments/{id}`, so all four collections, including member-added
+    records and their new fields, are exported.
+  - Its `files` list only covers Storage under `departments/{id}/`, so documents at
+    `parity/{id}/exposures/…` (and other parity modules' files) are not listed in the
+    export. File contents are never in the export for any module.
+  - `recordDeletion` handles only inspections and preplans, and there is no
+    department-deletion function, so nothing deletes these records. The only deletes are
+    an officer removing a document (with a reason, audited), which deletes that file.
 - Running emulator tests in parallel sessions: the Storage emulator keeps blobs under
   `$TMPDIR/firebase/storage`. Two emulator suites on one machine can delete each other's
   blobs. Use a separate `TMPDIR` and ports if that happens.

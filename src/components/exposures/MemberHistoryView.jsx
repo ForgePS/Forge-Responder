@@ -7,7 +7,7 @@ import {
 } from "../../lib/exposures/exposureLogic.js";
 import { describeError, memberHistory, openPrintable } from "../../lib/exposures/exposureService.js";
 import { downloadTextFile } from "../../lib/downloadTextFile.js";
-import { DueBadge, ErrorNote, ExposureStatusBadge } from "./exposureUi.jsx";
+import { DueBadge, ErrorNote, ExposureStatusBadge, HealthStatusBadge } from "./exposureUi.jsx";
 
 /**
  * One member's health and exposure history: what's due, exposures, health records,
@@ -17,6 +17,7 @@ import { DueBadge, ErrorNote, ExposureStatusBadge } from "./exposureUi.jsx";
  */
 export default function MemberHistoryView({
   departmentId, history, target = {}, departmentName = "", onOpenExposure, onOpenHealth, onReport, reportLabel = "Report an exposure",
+  onAddHealth = null, addHealthLabel = "Add a health record",
 }) {
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState("");
@@ -72,7 +73,9 @@ export default function MemberHistoryView({
                 <div>
                   <strong>{item.label}</strong>
                   <small className="ems-block occupancy-muted">
-                    {item.kind === "followUp" ? `Follow-up: ${item.context}` : item.lastDate ? `Last ${formatDate(item.lastDate)}` : "Required: none on file"}
+                    {item.kind === "followUp" ? `Follow-up: ${item.context}`
+                      : item.status === "pending" ? `Dated ${formatDate(item.lastDate)}; counts once verified`
+                        : item.lastDate ? `Last ${formatDate(item.lastDate)}` : "Required: none on file"}
                   </small>
                 </div>
                 <DueBadge status={item.status} dueDate={item.dueDate} />
@@ -103,7 +106,8 @@ export default function MemberHistoryView({
         </div>
       </Panel>
 
-      <Panel title={`Health records (${healthRecords.length})`} icon={HeartPulse}>
+      <Panel title={`Health records (${healthRecords.length})`} icon={HeartPulse}
+        action={onAddHealth ? <button type="button" className="secondary-button" onClick={onAddHealth}><Plus size={14} /> {addHealthLabel}</button> : null}>
         <div className="data-table-wrap">
           <table className="ems-table">
             <thead><tr><th>Date</th><th>Record</th><th>Result</th><th>Next due</th><th><span className="sr-only">Open</span></th></tr></thead>
@@ -112,7 +116,7 @@ export default function MemberHistoryView({
                 <tr key={r.id}>
                   <td>{formatDate(r.date)}</td>
                   <td><strong>{healthRecordLabel(r)}</strong>{r.provider ? <small className="ems-block occupancy-muted">{r.provider}</small> : null}</td>
-                  <td>{HEALTH_RESULTS[r.result] || r.result}{r.status === "voided" ? " (voided)" : ""}</td>
+                  <td>{HEALTH_RESULTS[r.result] || r.result}{r.status && r.status !== "active" ? <> <HealthStatusBadge status={r.status} /></> : null}</td>
                   <td>{r.nextDueDate ? formatDate(r.nextDueDate) : "—"}</td>
                   <td><button type="button" className="link-button" onClick={() => onOpenHealth?.(r)}>View</button></td>
                 </tr>

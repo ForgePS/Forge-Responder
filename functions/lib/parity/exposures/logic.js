@@ -83,6 +83,20 @@ const EXPOSURE_STATUSES = {
 
 const FOLLOW_UP_STATUSES = { open: "Open", done: "Done", cancelled: "Cancelled" };
 
+/**
+ * Health record states. Officers' records are "active" when saved. A member's own record
+ * (source "member") starts "pending" and becomes "active" when an officer verifies it, or
+ * "rejected" (with a reason); the member may "withdraw" it while it is pending. Only
+ * active records count toward due dates and required records (countsTowardDue).
+ */
+const HEALTH_RECORD_STATUSES = {
+  active: "On file",
+  pending: "Awaiting verification",
+  rejected: "Not accepted",
+  withdrawn: "Withdrawn",
+  voided: "Voided",
+};
+
 /** Health record types with their default interval in months (0 = no repeat). */
 const HEALTH_RECORD_TYPES = {
   physical: { label: "Annual medical exam (NFPA 1582)", months: 12 },
@@ -133,6 +147,7 @@ const HEALTH_RESULTS = {
 
 const DEFAULT_SETTINGS = Object.freeze({
   dueSoonDays: 30,
+  memberHealthRecords: true,
   requiredTypes: ["physical", "respiratorClearance"],
   intervals: Object.fromEntries(Object.entries(HEALTH_RECORD_TYPES).map(([k, v]) => [k, v.months])),
 });
@@ -382,7 +397,8 @@ function cleanSettings(input = {}) {
     intervals[key] = months;
   }
   const requiredTypes = pickKeys(input.requiredTypes ?? DEFAULT_SETTINGS.requiredTypes, HEALTH_RECORD_TYPES, "Required records");
-  return { dueSoonDays, intervals, requiredTypes };
+  const memberHealthRecords = input.memberHealthRecords === undefined ? DEFAULT_SETTINGS.memberHealthRecords : input.memberHealthRecords === true;
+  return { dueSoonDays, memberHealthRecords, intervals, requiredTypes };
 }
 
 /** The department's settings with defaults for anything not saved. */
@@ -390,6 +406,7 @@ function withDefaults(settings) {
   const s = settings || {};
   return {
     dueSoonDays: Number.isInteger(s.dueSoonDays) ? s.dueSoonDays : DEFAULT_SETTINGS.dueSoonDays,
+    memberHealthRecords: s.memberHealthRecords !== false,
     intervals: { ...DEFAULT_SETTINGS.intervals, ...(s.intervals || {}) },
     requiredTypes: Array.isArray(s.requiredTypes) ? s.requiredTypes : [...DEFAULT_SETTINGS.requiredTypes],
   };
@@ -425,6 +442,33 @@ function nextStatus(record, action) {
   }
 }
 
+// ---------------------------------------------------------------- member health records
+
+/** True when a health record counts toward due dates and required records: officer-entered or verified. */
+function countsTowardDue(record) {
+  return Boolean(record) && (!record.status || record.status === "active");
+}
+
+/**
+ * Why a member may not edit or withdraw this health record, or "" when they may:
+ * "notOwn" (someone else's, or one an officer entered) or "notPending" (already
+ * verified, rejected, withdrawn or voided: only officers change it now).
+ */
+function memberChangeBlock(record, caller) {
+  if (!record || record.source !== "member" || !isOwnRecord(record, caller)) return "notOwn";
+  if (record.status !== "pending") return "notPending";
+  return "";
+}
+
+/** Next status when an officer verifies or rejects a member's record. */
+function nextVerificationStatus(record, action) {
+  if (!record || record.source !== "member") fail("Only records members added themselves need verifying.");
+  if (record.status !== "pending") fail(`This record is ${String(HEALTH_RECORD_STATUSES[record.status] || record.status).toLowerCase()}, not awaiting verification.`);
+  if (action === "verify") return "active";
+  if (action === "reject") return "rejected";
+  return fail("Choose verify or reject.");
+}
+
 /** True when the record belongs to this member (by sign-in or by linked personnel record). */
 function isOwnRecord(record, { uid, personnelId }) {
   if (!record) return false;
@@ -451,6 +495,7 @@ module.exports = {
   MEDICAL_EVALUATION,
   EXPOSURE_STATUSES,
   FOLLOW_UP_STATUSES,
+  HEALTH_RECORD_STATUSES,
   HEALTH_RECORD_TYPES,
   HEALTH_SUBTYPES,
   HEALTH_RESULTS,
@@ -472,5 +517,8 @@ module.exports = {
   withDefaults,
   nextStatus,
   isOwnRecord,
+  countsTowardDue,
+  memberChangeBlock,
+  nextVerificationStatus,
   documentPrefix,
 };

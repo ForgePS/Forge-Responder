@@ -1,6 +1,7 @@
 // PPE & SCBA security rules (docs/parity/PLAN.md workstream "ppe"), against the local
 // Firestore and Storage emulators. Members with a PPE permission read gear, history,
-// providers, work orders, SCBA tests and settings; only managers read the audit trail;
+// providers, work orders, SCBA tests, imports and settings; only managers read the audit
+// trail and the reminder log;
 // nobody writes them (Cloud Functions do). Storage: item files, members' own report
 // photos and work order documents under parity/{d}/ppe/.
 // Run: npx firebase emulators:exec --only firestore,storage --project demo-forge-rms "node --test --test-concurrency=1 tests/rules/ppe.rules.test.mjs"
@@ -23,8 +24,9 @@ let A = "dept-a-0";
 let B = "dept-b-0";
 let env;
 
-const READABLE = ["ppeItems", "ppeEvents", "ppeSettings", "ppeProviders", "ppeWorkOrders", "scbaTests", "scbaFitTests"];
-const ALL = [...READABLE, "ppeAuditEvents"];
+const READABLE = ["ppeItems", "ppeEvents", "ppeSettings", "ppeProviders", "ppeWorkOrders", "scbaTests", "scbaFitTests", "ppeImports"];
+const MANAGERS_ONLY = ["ppeAuditEvents", "ppeReminderLog"];
+const ALL = [...READABLE, ...MANAGERS_ONLY];
 
 const USERS = {
   viewer: { dept: "A", grant: { viewPpe: true } },
@@ -75,9 +77,13 @@ describe("PPE reads", () => {
     await assertSucceeds(getDocs(query(collection(fs("viewer"), `departments/${A}/ppeItems`), where("status", "==", "in_service"))));
   });
 
-  it("only managers read the audit trail", async () => {
-    await assertSucceeds(getDoc(doc(fs("manager"), path("ppeAuditEvents"))));
-    for (const uid of ["viewer", "servicer"]) await assertFails(getDoc(doc(fs(uid), path("ppeAuditEvents"))));
+  it("only managers read the audit trail and the reminder log", async () => {
+    for (const c of MANAGERS_ONLY) {
+      await assertSucceeds(getDoc(doc(fs("manager"), path(c))));
+      for (const uid of ["viewer", "servicer"]) await assertFails(getDoc(doc(fs(uid), path(c))));
+    }
+    await assertFails(getDocs(collection(fs("viewer"), `departments/${A}/ppeReminderLog`)));
+    await assertSucceeds(getDocs(collection(fs("manager"), `departments/${A}/ppeReminderLog`)));
   });
 
   it("members without one (even for their own gear) and other departments read nothing", async () => {
