@@ -8,6 +8,9 @@
  * departments/{id}/deletedRecords/{archiveId} (and its documents/ subcollection),
  * readable only by administrators, and the deletion goes in the audit log.
  * The Firestore rules refuse deletes of these records from the app.
+ *
+ * restoreDeletedRecord puts a deleted record (and its related documents) back
+ * from that copy, marks the copy restored and writes the audit log.
  */
 const { HttpsError } = require("firebase-functions/v2/https");
 const { assertMemberPermission, isPlatformCreator } = require("./access");
@@ -82,6 +85,91 @@ async function commitInChunks(db, ops) {
   }
 }
 
+/** Who may manage deleted records of any kind (each kind is checked again below). */
+const ANY_ADMIN = ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings"];
+
+async function assertDepartmentAllows(db, request, departmentId, config, verb) {
+  if (isDemoDepartment(departmentId) && !(await isPlatformCreator(db, request.auth))) {
+    throw new HttpsError("permission-denied", `${verb} records is turned off in the demo department.`);
+  }
+  const ent = await db.doc(`platformEntitlements/${departmentId}`).get();
+  const modules = ent.data()?.modules;
+  if (Array.isArray(modules) && !modules.includes(config.planModule)) {
+    throw new HttpsError("permission-denied", `${config.module} aren't included in your department's plan.`);
+  }
+}
+
+/**
+ * Put a deleted inspection or preplan back. The record must not exist again
+ * under the same id, and each copy is restored once.
+ */
+async function restoreDeletedRecord(db, request) {
+  const departmentId = cleanId(String(request.data?.departmentId || "").toLowerCase(), "departmentId");
+  const archiveId = cleanId(request.data?.deletedRecordId, "deletedRecordId");
+  const permissions = await assertMemberPermission(db, departmentId, request.auth, ANY_ADMIN,
+    "Only administrators can restore deleted records.");
+
+  const archiveRef = db.doc(`departments/${departmentId}/deletedRecords/${archiveId}`);
+  const archiveSnap = await archiveRef.get();
+  if (!archiveSnap.exists) throw new HttpsError("not-found", "That deleted record wasn't found.");
+  const archive = archiveSnap.data();
+  const config = KINDS[archive.kind];
+  if (!config || !archive.recordId || !archive.snapshot) {
+    throw new HttpsError("failed-precondition", "This copy can't be restored.");
+  }
+  if (!config.permissions.some((key) => permissions[key] === true)) {
+    throw new HttpsError("permission-denied", `Only administrators can restore ${archive.kind === "inspection" ? "inspections" : "preplans"}.`);
+  }
+  await assertDepartmentAllows(db, request, departmentId, config, "Restoring");
+  if (archive.restoredAt) throw new HttpsError("failed-precondition", "This record has already been restored.");
+
+  const recordId = cleanId(archive.recordId, "recordId");
+  const recordRef = db.doc(`departments/${departmentId}/${config.collection}/${recordId}`);
+  if ((await recordRef.get()).exists) {
+    throw new HttpsError("failed-precondition", "A record with the same ID exists again, so this copy can't be restored over it.");
+  }
+  const allowedRelated = new Set(["preplanRevisions", "preplanRestricted"]);
+  const related = (await archiveRef.collection("documents").get()).docs
+    .map((row) => row.data())
+    .filter((row) => allowedRelated.has(row.collection) && /^[A-Za-z0-9_-]{1,160}$/.test(String(row.id || "")));
+
+  const actorUid = request.auth.uid;
+  const actorName = text(request.auth.token?.name || request.auth.token?.email, 200) || "User";
+  const stamp = nowIso();
+  const label = archive.label || recordId;
+  const summary = `Restored ${archive.kind} ${label} (deleted ${archive.deletedAt ? archive.deletedAt.slice(0, 10) : ""} by ${archive.deletedByName || "an administrator"}: ${archive.reason || "no reason"})`;
+
+  await commitInChunks(db, [
+    ...related.map((row) => (b) => b.set(db.doc(`departments/${departmentId}/${row.collection}/${row.id}`), row.data || {})),
+    (b) => b.set(recordRef, archive.snapshot),
+    (b) => b.update(archiveRef, { restoredAt: stamp, restoredByUid: actorUid, restoredByName: actorName }),
+    (b) => b.set(db.collection(`departments/${departmentId}/auditLogs`).doc(), {
+      action: "restore",
+      module: config.module,
+      recordId,
+      summary,
+      deletedRecordId: archiveId,
+      actorUid,
+      actorName,
+      before: null,
+      after: { label, status: archive.snapshot.status || "" },
+      created_at: stamp,
+    }),
+    ...(archive.kind === "inspection" ? [(b) => b.set(db.collection(`departments/${departmentId}/inspectionAuditEvents`).doc(), {
+      action: "restore",
+      recordType: "inspection",
+      recordId,
+      summary,
+      actorUid,
+      actorName,
+      before: { deletedRecordId: archiveId },
+      after: { label, status: archive.snapshot.status || "" },
+      created_at: stamp,
+    })] : []),
+  ]);
+  return { kind: archive.kind, recordId, label, relatedCount: related.length };
+}
+
 async function deleteRecordWithReason(db, request) {
   const kind = text(request.data?.kind, 40);
   const config = KINDS[kind];
@@ -92,14 +180,7 @@ async function deleteRecordWithReason(db, request) {
 
   await assertMemberPermission(db, departmentId, request.auth, config.permissions,
     `Only administrators can delete ${kind === "inspection" ? "inspections" : "preplans"}.`);
-  if (isDemoDepartment(departmentId) && !(await isPlatformCreator(db, request.auth))) {
-    throw new HttpsError("permission-denied", "Deleting records is turned off in the demo department.");
-  }
-  const ent = await db.doc(`platformEntitlements/${departmentId}`).get();
-  const modules = ent.data()?.modules;
-  if (Array.isArray(modules) && !modules.includes(config.planModule)) {
-    throw new HttpsError("permission-denied", `${config.module} aren't included in your department's plan.`);
-  }
+  await assertDepartmentAllows(db, request, departmentId, config, "Deleting");
 
   const recordRef = db.doc(`departments/${departmentId}/${config.collection}/${recordId}`);
   const snap = await recordRef.get();
@@ -167,4 +248,4 @@ async function deleteRecordWithReason(db, request) {
   return { deletedRecordId: archiveRef.id, label, relatedCount: related.length };
 }
 
-module.exports = { DELETE_REASONS, OTHER_REASON, cleanReason, deleteRecordWithReason };
+module.exports = { DELETE_REASONS, OTHER_REASON, cleanReason, deleteRecordWithReason, restoreDeletedRecord };

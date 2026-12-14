@@ -56,6 +56,7 @@ export const NAV_MODULE_MAP = {
   "Import & Hardening": "inspections",
   "Import & Data Quality": "inspections",
   "Configuration Studio": "inspections",
+  "Deleted Records": "inspections",
   "Search Codes": "inspections",
   "Browse Codes": "inspections",
   "Frequently Used": "inspections",
