@@ -23,6 +23,7 @@ const EMPTY_FORM = {
   address: "",
   city: "",
   zip: "",
+  fdid: "",
   trial: false,
   ...defaultSubscriptionDates(),
 };
@@ -147,6 +148,7 @@ export default function CreateDepartmentPanel({
         address: form.address.trim(),
         city: form.city.trim(),
         zip: form.zip.trim(),
+        fdid: form.fdid.trim(),
         branchLabel: "Department Branch",
         subscription: {
           startDate: form.startDate,
@@ -302,6 +304,17 @@ export default function CreateDepartmentPanel({
             placeholder="38671"
             inputMode="numeric"
             required
+          />
+        </label>
+        <label>
+          <span>State FDID (optional)</span>
+          <input
+            value={form.fdid}
+            onChange={(event) => updateField("fdid", event.target.value)}
+            placeholder="63016"
+            inputMode="numeric"
+            maxLength={5}
+            title="The state fire department ID (NFIRS ID). Used to give Heat Zone the department's district boundary from the state fire district map."
           />
         </label>
         <label>

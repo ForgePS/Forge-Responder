@@ -671,3 +671,91 @@ describe("CAD call history", () => {
     assert.equal(audits.size, 1);
   });
 });
+
+describe("statewide fire district map", () => {
+  const profileEvent = (departmentId, profile) => ({ params: { departmentId }, data: { after: { exists: true, data: () => profile } } });
+  const setProfile = (departmentId, profile) => db.doc(`departments/${departmentId}/profile/main`).set({ timezone: "America/Chicago", ...profile });
+  const districtZones = async (departmentId) => (await db.collection(`departments/${departmentId}/heatZoneZones`).where("kind", "==", "district").get()).docs;
+
+  it("a new Arkansas department gets its district by name, once", async () => {
+    const profile = { name: "Alexander Fire Department", shortName: "Alexander Fire", city: "Alexander", stateId: "AR" };
+    await setProfile(B, profile);
+    const res = await heatZone.handleProfileWritten(db, profileEvent(B, profile));
+    assert.deepEqual(res.assigned, ["5419"]);
+    const zones = await districtZones(B);
+    assert.equal(zones.length, 1);
+    assert.equal(zones[0].id, "state-ar-5419");
+    const zone = zones[0].data();
+    assert.equal(zone.name, "Alexander");
+    assert.equal(zone.departmentId, B);
+    assert.equal(zone.stateDistrict.fdid, "63016");
+    assert.equal(zone.geometryType, "MultiPolygon");
+    const meta = (await db.doc(`departments/${B}/heatZoneMeta/state`).get()).data();
+    assert.equal(meta.stateDistrictAuto.method, "name");
+    const audits = await db.collection(`departments/${B}/auditLogs`).where("action", "==", "heat_zone_state_districts_assigned").get();
+    assert.equal(audits.size, 1);
+    assert.equal(audits.docs[0].data().actorUid, "system");
+
+    // A repeat delivery, or a later profile edit after the manager deleted it, never re-adds it.
+    assert.equal((await heatZone.handleProfileWritten(db, profileEvent(B, profile))).skipped, "already-assigned");
+    await zones[0].ref.delete();
+    assert.equal((await heatZone.handleProfileWritten(db, profileEvent(B, { ...profile, city: "Alexander " }))).skipped, "already-assigned");
+    assert.equal((await districtZones(B)).length, 0);
+    // Other departments are untouched (release blocking).
+    assert.equal((await db.collection(`departments/${A}/heatZoneZones`).doc("state-ar-5419").get()).exists, false);
+  });
+
+  it("matches by FDID, and adds every district that shares it", async () => {
+    const profile = { name: "Grant County", stateId: "AR", fdid: "27005" };
+    const res = await heatZone.handleProfileWritten(db, profileEvent(B, profile));
+    assert.deepEqual([...res.assigned].sort(), ["4887", "5825"]);
+    const st = await heatZone.handleProfileWritten(db, profileEvent("dept-c", { name: "Anything", stateId: "ar", fdid: "1002" }));
+    assert.deepEqual(st.assigned, ["4862"], "a 4-digit FDID is read as 01002");
+  });
+
+  it("does nothing when unsure or when districts already exist", async () => {
+    assert.equal((await heatZone.handleProfileWritten(db, profileEvent(B, { name: "Booneville Fire Department", stateId: "AR" }))).skipped, "no-match",
+      "two departments are named Booneville: a person has to choose");
+    assert.equal((await heatZone.handleProfileWritten(db, profileEvent(B, { name: "Nowhere Fire Department", stateId: "AR" }))).skipped, "no-match");
+    assert.equal((await heatZone.handleProfileWritten(db, profileEvent(B, { name: "Alexander Fire Department", stateId: "MS" }))).skipped, "no-state-map");
+    assert.equal((await heatZone.handleProfileWritten(db, profileEvent(A, { name: "Alexander Fire Department", stateId: "AR" }))).skipped, "has-districts");
+    assert.equal((await districtZones(B)).length, 0);
+  });
+
+  it("managers can search the map and add districts; geometry comes from the server", async () => {
+    await setProfile(B, { name: "Camden Fire Department", city: "Camden", stateId: "AR" });
+    const options = await heatZone.stateDistrictOptions(db, req("chief-b", { departmentId: B }));
+    assert.equal(options.available, true);
+    assert.equal(options.state, "AR");
+    assert.ok(options.districts.length > 900);
+    assert.equal(options.districts[0].geometry, undefined, "the list carries no geometry");
+    assert.equal(options.match.method, "name");
+    assert.equal(options.match.fdid, "52300");
+    assert.ok(options.suggested.includes(options.match.ids[0]));
+
+    const res = await heatZone.addStateDistricts(db, req("chief-b", { departmentId: B, districtIds: options.match.ids, geometry: NORTH_POLY }));
+    assert.equal(res.saved.length, 1);
+    const zone = (await db.doc(`departments/${B}/heatZoneZones/${res.saved[0].id}`).get()).data();
+    assert.notEqual(zone.geometryJson, JSON.stringify(NORTH_POLY));
+    assert.equal(zone.stateDistrict.id, options.match.ids[0]);
+    const settings = await heatZone.getSettings(db, req("chief-b", { departmentId: B }));
+    assert.equal(settings.zones.find((z) => z.id === res.saved[0].id).stateDistrict.fdid, "52300");
+    // Adding it again updates the same boundary instead of copying it.
+    await heatZone.addStateDistricts(db, req("chief-b", { departmentId: B, districtIds: options.match.ids }));
+    assert.equal((await districtZones(B)).length, 1);
+  });
+
+  it("checks permissions, tenant and input", async () => {
+    await setProfile(B, { name: "Camden Fire Department", stateId: "AR" });
+    await expectCode(heatZone.stateDistrictOptions(db, req(undefined, { departmentId: B })), "unauthenticated");
+    await expectCode(heatZone.addStateDistricts(db, req("chief-a", { departmentId: B, districtIds: ["5419"] })), "permission-denied");
+    await expectCode(heatZone.addStateDistricts(db, req("analyst-a", { departmentId: A, districtIds: ["5419"] })), "permission-denied");
+    await expectCode(heatZone.addStateDistricts(db, req("chief-b", { departmentId: B, districtIds: ["not-a-district"] })), "invalid-argument");
+    await expectCode(heatZone.addStateDistricts(db, req("chief-b", { departmentId: B, districtIds: [] })), "invalid-argument");
+    await expectCode(heatZone.addStateDistricts(db, req("chief-b", { departmentId: B, districtIds: Array.from({ length: 21 }, (_, i) => String(i)) })), "invalid-argument");
+    // Department A has no state on its profile.
+    assert.equal((await heatZone.stateDistrictOptions(db, req("chief-a", { departmentId: A }))).available, false);
+    await expectCode(heatZone.addStateDistricts(db, req("chief-a", { departmentId: A, districtIds: ["5419"] })), "failed-precondition");
+    assert.equal((await districtZones(B)).length, 0);
+  });
+});

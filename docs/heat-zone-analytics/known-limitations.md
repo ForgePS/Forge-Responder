@@ -24,8 +24,13 @@
    * There is no manual pin placement for addresses Google can't find.
 3. **No incident disposition or call status fields.** Disposition is derived (see database-schema.md);
    "status" is the NERIS report workflow status.
-4. **No districts / beats existed.** Boundaries must be uploaded per department (GeoJSON). Until then,
-   every call is "Outside configured districts" and district-restricted members see nothing.
+4. **District boundaries.** Arkansas departments get their fire district automatically from the bundled
+   statewide map (by FDID, or by an exact, unambiguous name match), or can pick it in Settings → State fire
+   district map. Other states, and response zones or beats, still need a GeoJSON upload. Until a department
+   has districts, every call is "Outside configured districts" and district-restricted members see nothing.
+   * The bundled map is a snapshot (`scripts/heat-zone/build-state-fire-districts.mjs` rebuilds it); boundaries
+     are simplified to about 2 m. A department whose district changes later must re-add it.
+   * Departments that existed before this change are not assigned until their profile is next saved.
    "Patrol zone" is presented as **Response zone** (fire/EMS terminology).
 5. **Response time** is dispatch → first arrival and is shown only when ≥ 5 incidents in the selection
    have both times.

@@ -4,6 +4,7 @@ import { ADMIN_MODULE_OPTIONS } from "../data/adminRegistry.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import DepartmentStateSelect from "./DepartmentStateSelect.jsx";
 import { isValidTimezone } from "../lib/timezone.js";
+import { normalizeFdid } from "../lib/departmentProvisioning.js";
 import { useTenant } from "../context/TenantContext.jsx";
 import { writeAuditLog } from "../lib/auditService.js";
 import { getFirestoreDb } from "../lib/firebaseClient.js";
@@ -45,6 +46,7 @@ const emptyProfileForm = {
   city: "",
   stateId: "",
   zip: "",
+  fdid: "",
   timezone: "America/Chicago",
   shifts: "",
 };
@@ -135,6 +137,7 @@ export default function DepartmentConfigPanel({ onMessage, apparatus = [], secti
       city: profile.city || "",
       stateId: profile.stateId || "",
       zip: profile.zip || "",
+      fdid: profile.fdid || "",
       timezone: profile.timezone || "America/Chicago",
       shifts: toCommaField(profile.shifts),
     });
@@ -227,6 +230,7 @@ export default function DepartmentConfigPanel({ onMessage, apparatus = [], secti
         city: profileForm.city.trim(),
         stateId: profileForm.stateId,
         zip: profileForm.zip.trim(),
+        fdid: normalizeFdid(profileForm.fdid),
         timezone: isValidTimezone(profileForm.timezone.trim()) ? profileForm.timezone.trim() : "America/Chicago",
         stations: stationNamesFromDetails(normalizedStations),
         stationDetails: normalizedStations,
@@ -360,6 +364,7 @@ export default function DepartmentConfigPanel({ onMessage, apparatus = [], secti
             <label><span>City</span><input value={profileForm.city} onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })} /></label>
             <label><span>State</span><DepartmentStateSelect value={profileForm.stateId} onChange={(value) => setProfileForm({ ...profileForm, stateId: value })} /></label>
             <label><span>ZIP</span><input inputMode="numeric" value={profileForm.zip} onChange={(e) => setProfileForm({ ...profileForm, zip: e.target.value })} /></label>
+            <label><span>State FDID</span><input inputMode="numeric" maxLength={5} placeholder="5 digits" title="State fire department ID (NFIRS ID). Heat Zone uses it to find the department's district on the state fire district map." value={profileForm.fdid} onChange={(e) => setProfileForm({ ...profileForm, fdid: e.target.value })} /></label>
             <label><span>Timezone</span>
               <select value={profileForm.timezone || "America/Chicago"} onChange={(e) => setProfileForm({ ...profileForm, timezone: e.target.value })}>
                 {timezoneOptions(profileForm.timezone).map(([value, label]) => (

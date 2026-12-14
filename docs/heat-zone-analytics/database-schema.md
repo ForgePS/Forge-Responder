@@ -43,12 +43,14 @@ server-side in memory after the date-range read (≤ 50 000 rows per query).
 
 ### `heatZoneMeta/state`
 
-`{ version (incremented on every analytics-affecting change), zonesVersion, updatedAt, lastRebuildAt, lastChange: { type, reason, at } }`.
+`{ version (incremented on every analytics-affecting change), zonesVersion, updatedAt, lastRebuildAt, lastChange: { type, reason, at }, lastCadImport?, stateDistrictAuto? }`.
+`stateDistrictAuto` = `{ at, state, method: "fdid" | "name", key, fdid, ids }` once `heatZoneOnProfile` has assigned districts; it is never assigned again after that.
 The only Heat Zone document browsers may read (live-update signal; contains no call data).
 
 ### `heatZoneZones/{zoneId}` — boundaries
 
-`{ name, kind: "district" | "zone", color, priority, active, geometryJson (GeoJSON Polygon/MultiPolygon as a string — Firestore cannot store nested arrays), geometryType, bbox: [s, w, n, e], departmentId, updatedAt, updatedBy, sample? }`.
+`{ name, kind: "district" | "zone", color, priority, active, geometryJson (GeoJSON Polygon/MultiPolygon as a string — Firestore cannot store nested arrays), geometryType, bbox: [s, w, n, e], departmentId, updatedAt, updatedBy, sample?, stateDistrict? }`.
+Boundaries taken from a statewide map have id `state-<st>-<district id>` and `stateDistrict: { state, id, fdid, type, counties, revised }`.
 `geometryJson` is excluded from indexing. Max ~900 KB / 60 000 vertices per boundary.
 
 ### `heatZoneSettings/main`
