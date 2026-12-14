@@ -69,7 +69,7 @@ export default function ReportAgentPanel({ report, editable, online = true, star
     setBusy("send");
     setError("");
     try {
-      await sendToAgent({ reportId, report: agentDraft(report), message, requestId, dispatchAudioId });
+      await sendToAgent(departmentId, { reportId, report: agentDraft(report), message, requestId, dispatchAudioId });
       retryRef.current = null;
       setInput("");
     } catch (e) {
@@ -95,7 +95,7 @@ export default function ReportAgentPanel({ report, editable, online = true, star
     if (decision === "rejected") {
       setBusy("decide");
       try {
-        await decideProposals({ reportId, proposalIds: list.map((p) => p.id), decision });
+        await decideProposals(departmentId, { reportId, proposalIds: list.map((p) => p.id), decision });
       } catch (e) {
         setError(callableErrorMessage(e));
       } finally {
@@ -118,7 +118,7 @@ export default function ReportAgentPanel({ report, editable, online = true, star
     if (!good.length) return;
     setBusy("decide");
     try {
-      await decideProposals({ reportId, proposalIds: good.map((g) => g.proposal.id), decision: "accepted" });
+      await decideProposals(departmentId, { reportId, proposalIds: good.map((g) => g.proposal.id), decision: "accepted" });
       onApply(good.map((g) => ({ change: g.change, model: g.proposal.model })));
     } catch (e) {
       setError(callableErrorMessage(e));
@@ -132,7 +132,7 @@ export default function ReportAgentPanel({ report, editable, online = true, star
     if (busy || !window.confirm("Clear this conversation? Proposals you haven't accepted are dropped.")) return;
     setBusy("reset");
     try {
-      await resetConversation(reportId);
+      await resetConversation(departmentId, reportId);
       setProblems({});
     } catch (e) {
       setError(callableErrorMessage(e));

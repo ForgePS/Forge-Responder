@@ -49,12 +49,12 @@ export default function DispatchAudioPage({ onNavigate }) {
     const tick = () => ids.forEach((id) => {
       if (checking.current.has(id)) return;
       checking.current.add(id);
-      checkTranscription(id).catch(() => undefined).finally(() => checking.current.delete(id));
+      checkTranscription(departmentId, id).catch(() => undefined).finally(() => checking.current.delete(id));
     });
     tick();
     const timer = setInterval(tick, POLL_MS);
     return () => clearInterval(timer);
-  }, [transcribing]);
+  }, [departmentId, transcribing]);
 
   const selected = recordings.find((r) => r.id === selectedId) || null;
 
