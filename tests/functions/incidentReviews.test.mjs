@@ -246,6 +246,15 @@ describe("evidence and chain of custody", () => {
     assert.match(check.problems.join(" "), /fingerprint/);
   });
 
+  it("records a hand-off sent through the fireInvestigations callable (custodyAction, as the page sends it)", async () => {
+    const { caseId } = await openCase();
+    const { id: evidenceId } = await addEvidence(caseId);
+    await call(fi.dispatch, "bc-a", { action: "recordCustody", requestId: rid(), evidenceId, custodyAction: "transfer", to: "State lab", purpose: "Analysis", at: "2026-11-03T12:00" });
+    const log = await custody(evidenceId);
+    assert.deepEqual(log.map((e) => [e.seq, e.action, e.to]), [[1, "collected", "Inv. Baker"], [2, "transfer", "State lab"]]);
+    await expectCode(call(fi.dispatch, "bc-a", { action: "recordCustody", requestId: rid(), evidenceId, to: "Lab", purpose: "x" }), "invalid-argument", /what happened/);
+  });
+
   it("a retried hand-off is recorded once", async () => {
     const { caseId } = await openCase();
     const { id: evidenceId } = await addEvidence(caseId);

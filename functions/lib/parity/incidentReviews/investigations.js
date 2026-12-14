@@ -460,7 +460,9 @@ async function recordCustody(db, request) {
   const data = request.data || {};
   const requestId = cleanRequestId(data.requestId);
   const evidenceId = cleanDocId(data.evidenceId, "Evidence");
-  const action = text(data.action, 30);
+  // Through the fireInvestigations dispatcher `action` is "recordCustody", so the browser sends the
+  // custody action as custodyAction (`action` still works when the handler is called directly).
+  const action = text(data.custodyAction ?? data.action, 30);
   if (!logic.CUSTODY_ACTIONS[action] || action === "collected") throw new HttpsError("invalid-argument", "Choose what happened to the evidence.");
   const purpose = text(data.purpose, 500);
   if (!purpose) throw new HttpsError("invalid-argument", action === "void" ? "Say why the entry is wrong." : "Give the purpose of the hand-off.");
