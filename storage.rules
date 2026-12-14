@@ -295,7 +295,9 @@ service firebase.storage {
     // ("unlinked" when the member has none). Confidential: the member reads their own
     // folder; viewExposureRecords/manageExposureRecords grants read all (department admin
     // roles alone don't). Members upload only to their own exposure while it's still
-    // "reported"; officers with manageExposureRecords upload to any record. Files are
+    // "reported", or to a health record they added themselves (HR-…, source "member")
+    // while it awaits verification; officers with manageExposureRecords upload to any
+    // record. Files are
     // listed on the record by the exposureAttachDocument callable, which checks the folder;
     // nobody replaces or deletes a file from the browser (claims evidence).
     function exposureGrants(departmentId) {
@@ -320,6 +322,16 @@ service firebase.storage {
         && firestore.get(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId)).data.get("memberUid", "") == request.auth.uid
         && firestore.get(/databases/(default)/documents/departments/$(departmentId)/exposureRecords/$(recordId)).data.get("status", "") == "reported";
     }
+    function ownHealthRecordPending(departmentId, ownerUid, recordId) {
+      return ownerUid == request.auth.uid
+        && recordId.matches("HR-.*")
+        && isDepartmentMember(departmentId)
+        && exposureGrants(departmentId).hasAny(["reportExposure", "manageExposureRecords"])
+        && firestore.exists(/databases/(default)/documents/departments/$(departmentId)/healthRecordEntries/$(recordId))
+        && firestore.get(/databases/(default)/documents/departments/$(departmentId)/healthRecordEntries/$(recordId)).data.get("memberUid", "") == request.auth.uid
+        && firestore.get(/databases/(default)/documents/departments/$(departmentId)/healthRecordEntries/$(recordId)).data.get("source", "") == "member"
+        && firestore.get(/databases/(default)/documents/departments/$(departmentId)/healthRecordEntries/$(recordId)).data.get("status", "") == "pending";
+    }
     match /parity/{departmentId}/exposures/{ownerUid}/{recordId}/{fileName} {
       allow read: if isAuthenticated() && exposureModuleOn(departmentId)
         && ((ownerUid == request.auth.uid && isDepartmentMember(departmentId))
@@ -334,7 +346,10 @@ service firebase.storage {
         && fileName.matches("[A-Za-z0-9_-]{8,64}[.](pdf|jpg|png|webp)")
         && request.resource.metadata != null
         && request.resource.metadata.get("uploadedBy", "") == request.auth.uid
-        && (exposureOfficer(departmentId, ["manageExposureRecords"]) || ownExposureOpen(departmentId, ownerUid, recordId));
+        && (exposureOfficer(departmentId, ["manageExposureRecords"])
+          || (recordId.matches("HR-.*")
+            ? ownHealthRecordPending(departmentId, ownerUid, recordId)
+            : ownExposureOpen(departmentId, ownerUid, recordId)));
       allow update, delete: if false;
     }
     // END parity:exposures

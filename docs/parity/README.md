@@ -52,8 +52,11 @@ Built December 2026 to the plan in [PLAN.md](PLAN.md). Each workstream's own rep
 - **PPE**: no bulk import of existing gear or scheduled due-date reminders; service providers
   are vendor records inside the department, not their own tenants; a contamination record's
   exposure id isn't checked against the exposures module yet.
-- **Exposures**: members can't add their own health records (an officer does, with the
-  member's document); confirm retention handling in department export/deletion (OSHA 1910.1020).
+- **Exposures**: members add their own health records from My Exposures; they stay
+  "awaiting verification" and don't count toward due dates until an officer verifies them
+  (no notification is sent; officers see a count). Records are never deleted, and no
+  department-deletion path exists; the Creator Console export includes every record but
+  its file list leaves out parity documents under `parity/{id}/` (OSHA 1910.1020).
 - **Controlled substances**: members with a sign-in code must sign out and in to witness; the
   biennial inventory is rebuilt from the ledger, so check it against a physical count.
 - **Permits**: `editInspections` also lets members process permits and review plans; no

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FileText, Paperclip, Trash2 } from "lucide-react";
 import { Badge } from "../shell/ui.jsx";
-import { DUE_LABELS, EXPOSURE_STATUSES, formatDate } from "../../lib/exposures/exposureLogic.js";
+import { DUE_LABELS, EXPOSURE_STATUSES, HEALTH_RECORD_STATUSES, formatDate } from "../../lib/exposures/exposureLogic.js";
 import { describeError, openDocument } from "../../lib/exposures/exposureService.js";
 
 /** Run a callable action with saving/error state; onDone gets the message. */
@@ -30,7 +30,14 @@ export function ExposureStatusBadge({ status }) {
   return <Badge tone={STATUS_TONES[status] || "neutral"}>{EXPOSURE_STATUSES[status] || status || "Reported"}</Badge>;
 }
 
-const DUE_TONES = { overdue: "critical", dueSoon: "warning", missing: "critical", open: "info", ok: "success" };
+const HEALTH_STATUS_TONES = { active: "success", pending: "warning", rejected: "critical", withdrawn: "neutral", voided: "neutral" };
+/** A health record's state: on file, awaiting verification, not accepted, withdrawn, voided. */
+export function HealthStatusBadge({ status }) {
+  const key = status || "active";
+  return <Badge tone={HEALTH_STATUS_TONES[key] || "neutral"}>{HEALTH_RECORD_STATUSES[key] || key}</Badge>;
+}
+
+const DUE_TONES = { overdue: "critical", dueSoon: "warning", missing: "critical", open: "info", pending: "warning", ok: "success" };
 export function DueBadge({ status, dueDate }) {
   if (!status) return null;
   const label = status === "dueSoon" || status === "overdue" ? `${DUE_LABELS[status]}${dueDate ? ` · ${formatDate(dueDate)}` : ""}` : DUE_LABELS[status];

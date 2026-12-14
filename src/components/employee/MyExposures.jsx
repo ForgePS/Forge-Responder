@@ -7,17 +7,19 @@ import { loadIncidentOptions } from "../../lib/exposures/nerisIncidents.js";
 import MemberHistoryView from "../exposures/MemberHistoryView.jsx";
 import ExposureFormModal from "../exposures/ExposureFormModal.jsx";
 import ExposureDetailModal from "../exposures/ExposureDetailModal.jsx";
-import { HealthRecordDetailModal } from "../exposures/HealthRecordModals.jsx";
+import { HealthRecordDetailModal, HealthRecordFormModal } from "../exposures/HealthRecordModals.jsx";
 import "../../styles/ems-inventory.css";
 import "../../styles/exposures.css";
 
 /**
- * Employee Portal: My Exposures. The member reports their own exposures, sees their own
- * exposure and health records with what's due, and exports their history for a claim.
+ * Employee Portal: My Exposures. The member reports their own exposures, adds their own
+ * health records (pending until an officer verifies them; the department can turn this
+ * off in Health & Exposure settings), sees their own exposure and health records with
+ * what's due, and exports their history for a claim.
  * Records come from the exposureMemberHistory callable (the member can't read the
  * collections directly), so the list is reloaded after each change.
  */
-export default function MyExposures({ user, permissions, isCreator }) {
+export default function MyExposures({ user, permissions, isCreator, membership, person }) {
   const { departmentId, profile, isModuleEnabled } = useTenant();
   const has = (key) => isCreator || permissions?.[key] === true;
   const canReport = has("reportExposure") || has("manageExposureRecords");
@@ -60,6 +62,9 @@ export default function MyExposures({ user, permissions, isCreator }) {
   const changed = (text) => { setMessage(text); reload(); };
   const openExposure = modal?.kind === "exposure" ? history?.exposures?.find((e) => e.id === modal.id) : null;
   const openHealth = modal?.kind === "health" ? history?.healthRecords?.find((r) => r.id === modal.id) : null;
+  const editHealth = modal?.kind === "editHealth" ? history?.healthRecords?.find((r) => r.id === modal.id) : null;
+  const myPersonnelId = history?.member?.personnelId || membership?.personnelId || person?.id || "";
+  const canAddHealth = canReport && Boolean(myPersonnelId) && history?.settings?.memberHealthRecords !== false;
 
   if (!ready) return <p className="occupancy-muted">Choose a department first.</p>;
 
@@ -70,7 +75,7 @@ export default function MyExposures({ user, permissions, isCreator }) {
           <span className="module-icon"><Biohazard size={22} /></span>
           <div>
             <h1>My Exposures</h1>
-            <p>Log smoke, chemical, bloodborne and other exposures, see your physicals and screenings, and export your history for a claim. Only you and health and safety officers can see these records.</p>
+            <p>Log smoke, chemical, bloodborne and other exposures, keep your physicals, screenings and vaccinations up to date, and export your history for a claim. Only you and health and safety officers can see these records.</p>
           </div>
         </div>
       </section>
@@ -80,6 +85,7 @@ export default function MyExposures({ user, permissions, isCreator }) {
       {history ? (
         <MemberHistoryView departmentId={departmentId} history={history} departmentName={profile?.name || ""}
           onReport={canReport ? () => setModal({ kind: "report" }) : null}
+          onAddHealth={canAddHealth ? () => setModal({ kind: "newHealth" }) : null} addHealthLabel="Add my health record"
           onOpenExposure={(e) => setModal({ kind: "exposure", id: e.id })}
           onOpenHealth={(r) => setModal({ kind: "health", id: r.id })} />
       ) : null}
@@ -94,8 +100,14 @@ export default function MyExposures({ user, permissions, isCreator }) {
           onClose={() => setModal(null)} onMessage={changed} />
       ) : null}
       {openHealth ? (
-        <HealthRecordDetailModal departmentId={departmentId} record={openHealth} canManage={false} uid={user?.uid}
+        <HealthRecordDetailModal departmentId={departmentId} record={openHealth} canManage={false} selfService
+          uid={user?.uid} personnelId={myPersonnelId}
+          onEdit={() => setModal({ kind: "editHealth", id: openHealth.id })}
           onClose={() => setModal(null)} onMessage={changed} />
+      ) : null}
+      {modal?.kind === "newHealth" || editHealth ? (
+        <HealthRecordFormModal departmentId={departmentId} record={editHealth} settings={history?.settings} selfService
+          onClose={() => setModal(null)} onDone={done} />
       ) : null}
     </div>
   );

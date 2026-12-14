@@ -8,13 +8,18 @@
  *                               follow-ups, supervisor review, documents, linked gear
  *                               (gearItemIds; the PPE module reads exposureId from its side)
  *   healthRecordEntries/{id}    physicals, fitness evaluations, cancer screenings,
- *                               vaccinations, respirator clearances... with next due dates
+ *                               vaccinations, respirator clearances... with next due dates.
+ *                               source "officer" (status active) or "member" (the member
+ *                               added it from the portal: pending until an officer
+ *                               verifies or rejects it; see logic.countsTowardDue)
  *   exposureSettings/main       intervals, warning window, records every member needs
  *   exposureAuditEvents/{id}    who did what, written in the same transaction as the change
  *
  * Confidential: only viewExposureRecords / manageExposureRecords read these collections
- * (Firestore rules). A member with reportExposure reports their own exposures and reads
- * their own records only through memberHistory below. Audit summaries never carry medical
+ * (Firestore rules). A member with reportExposure reports their own exposures, adds their
+ * own health records (saveMyHealthRecord: always for the caller's own linked personnel
+ * record, never one named by the browser) and reads their own records only through
+ * memberHistory below. Audit summaries never carry medical
  * details, only what kind of record changed.
  *
  * Documents live in Storage at parity/{d}/exposures/{memberUid|unlinked}/{recordId}/{file}
@@ -362,7 +367,7 @@ function recordRef(db, departmentId, kind, recordId) {
 /** List a file the browser uploaded into the record's folder. */
 async function attachDocument(db, bucket, request) {
   const kind = text(request.data?.recordKind, 20);
-  const caller = await resolve(db, request, kind === "health" ? [PERMISSIONS.manage] : [PERMISSIONS.report, PERMISSIONS.manage]);
+  const caller = await resolve(db, request, [PERMISSIONS.report, PERMISSIONS.manage]);
   const recordId = cleanDocId(request.data?.recordId, "Record");
   const path = text(request.data?.path, 500);
   const name = text(request.data?.name, 160) || path.split("/").pop();
@@ -393,6 +398,11 @@ async function attachDocument(db, bucket, request) {
     if (kind === "exposure" && !caller.isManager) {
       if (!logic.isOwnRecord(record, caller)) throw new HttpsError("permission-denied", "You can only add documents to your own exposures.");
       if (record.status !== "reported") throw new HttpsError("failed-precondition", "This exposure has been reviewed. Ask your officer to add the document.");
+    }
+    if (kind === "health" && !caller.isManager) {
+      const block = logic.memberChangeBlock(record, caller);
+      if (block === "notOwn") throw new HttpsError("permission-denied", "You can only add documents to health records you added yourself.");
+      if (block) throw new HttpsError("failed-precondition", "This record isn't awaiting verification any more. Ask your officer to add the document.");
     }
     if (kind === "exposure" && caller.isManager && record.status === "closed") {
       throw new HttpsError("failed-precondition", "Reopen the exposure to add documents.");
@@ -447,6 +457,18 @@ async function readSettings(db, departmentId, tx) {
   return logic.withDefaults(snap.exists ? snap.data() : null);
 }
 
+/**
+ * Officers edit or void records that are on file (theirs or a verified member record).
+ * A member's pending record is verified or rejected first; rejected and withdrawn ones
+ * stay as they are.
+ */
+function assertOfficerMayChange(record) {
+  const status = record.status || "active";
+  if (status === "voided") throw new HttpsError("failed-precondition", "This record was voided and can't be changed.");
+  if (status === "pending") throw new HttpsError("failed-precondition", "The member added this record. Verify or reject it first.");
+  if (status !== "active") throw new HttpsError("failed-precondition", `This record was ${status === "rejected" ? "rejected" : "withdrawn"} and can't be changed.`);
+}
+
 /** Record a physical, screening, vaccination, clearance... or correct one. */
 async function saveHealthRecord(db, request) {
   const caller = await resolve(db, request, [PERMISSIONS.manage]);
@@ -469,7 +491,7 @@ async function saveHealthRecord(db, request) {
         throw new HttpsError("already-exists", "That request was already used. Try again.");
       }
       tx.create(ref, {
-        id: ref.id, ...subject, ...fields, status: "active", documents: [],
+        id: ref.id, ...subject, ...fields, status: "active", source: "officer", documents: [],
         createdAt: at, createdBy: caller.uid, createdByName: caller.name, ...actor,
       });
       auditEvent(db, tx, caller, AUDIT, {
@@ -489,7 +511,7 @@ async function saveHealthRecord(db, request) {
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const record = snap.data();
-    if (record.status === "voided") throw new HttpsError("failed-precondition", "This record was voided and can't be changed.");
+    assertOfficerMayChange(record);
     assertNotStale(record, input.expectedUpdatedAt);
     if (subject && (record.documents || []).length) {
       throw new HttpsError("failed-precondition", "This record has documents in the member's folder. Void it and record it for the right member instead.");
@@ -519,12 +541,154 @@ async function voidHealthRecord(db, request) {
     if (!snap.exists) throw new HttpsError("not-found", "That health record wasn't found.");
     const record = snap.data();
     if (record.status === "voided") throw new HttpsError("failed-precondition", "This record is already voided.");
+    assertOfficerMayChange(record);
     tx.update(ref, { status: "voided", voidedAt: at, voidedByName: caller.name, voidReason: reason, updatedAt: at, updatedBy: caller.uid, updatedByName: caller.name });
     auditEvent(db, tx, caller, AUDIT, {
       action: "healthRecord.voided", recordType: "healthRecord", recordId,
       summary: `Voided a health record of ${record.memberName}: ${reason}`,
     });
     return { recordId };
+  });
+}
+
+// ---------------------------------------------------------------- members' own health records
+
+const MEMBER_HEALTH_OFF = "Your department doesn't take health records from members. Give the document to your health and safety officer.";
+
+/**
+ * A member adds (no id) or corrects (with id, while pending) their own physical,
+ * screening, vaccination or clearance from the portal. The record is always for the
+ * caller's own linked personnel record, resolved here from their membership; a
+ * personnelId or memberUid from the browser is ignored. It is "pending" until an
+ * officer with manageExposureRecords verifies it, and doesn't count toward due dates
+ * until then.
+ */
+async function saveMyHealthRecord(db, request) {
+  const caller = await resolve(db, request, [PERMISSIONS.report, PERMISSIONS.manage]);
+  const d = caller.departmentId;
+  if (!caller.personnelId) {
+    throw new HttpsError("failed-precondition", "Your sign-in isn't linked to a personnel record. Ask an administrator to link it.");
+  }
+  const input = request.data?.record || {};
+  const settings = await readSettings(db, d);
+  if (!settings.memberHealthRecords) throw new HttpsError("failed-precondition", MEMBER_HEALTH_OFF);
+  const fields = rule(() => logic.cleanHealthRecordFields(input, latestAllowedDate(), settings));
+  const at = nowIso();
+  const actor = { updatedAt: at, updatedBy: caller.uid, updatedByName: caller.name };
+  const label = logic.HEALTH_RECORD_TYPES[fields.type].label;
+
+  if (!input.id) {
+    const requestId = cleanRequestId(request.data?.requestId);
+    const person = await findPerson(db, d, caller.personnelId);
+    const subject = { memberUid: caller.uid, personnelId: caller.personnelId, memberName: personName(person) || caller.name };
+    const ref = db.collection(paths.health(d)).doc(`HR-${requestId}`);
+    return db.runTransaction(async (tx) => {
+      const existing = await tx.get(ref);
+      if (existing.exists) {
+        if (existing.data().createdBy === caller.uid) return { recordId: ref.id, replayed: true, status: existing.data().status };
+        throw new HttpsError("already-exists", "That request was already used. Try again.");
+      }
+      tx.create(ref, {
+        id: ref.id, ...subject, ...fields, status: "pending", source: "member", verification: null, documents: [],
+        createdAt: at, createdBy: caller.uid, createdByName: caller.name, ...actor,
+      });
+      auditEvent(db, tx, caller, AUDIT, {
+        action: "healthRecord.member.submitted", recordType: "healthRecord", recordId: ref.id,
+        summary: `Added own ${label.toLowerCase()} (${fields.date}) for verification`,
+      });
+      return { recordId: ref.id, status: "pending", nextDueDate: fields.nextDueDate };
+    });
+  }
+
+  const recordId = cleanDocId(input.id, "Health record");
+  const ref = db.collection(paths.health(d)).doc(recordId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "That health record wasn't found.");
+    const record = snap.data();
+    assertMemberMayChange(record, caller);
+    assertNotStale(record, input.expectedUpdatedAt);
+    const changed = changedKeys(record, fields);
+    if (!changed.length) return { recordId, unchanged: true, status: record.status, nextDueDate: record.nextDueDate };
+    tx.update(ref, { ...fields, ...actor });
+    auditEvent(db, tx, caller, AUDIT, {
+      action: "healthRecord.member.updated", recordType: "healthRecord", recordId,
+      summary: `Updated own ${label.toLowerCase()} (${fields.date}) awaiting verification`,
+      details: { fields: changed },
+    });
+    return { recordId, status: record.status, nextDueDate: fields.nextDueDate };
+  });
+}
+
+function assertMemberMayChange(record, caller) {
+  const block = logic.memberChangeBlock(record, caller);
+  if (block === "notOwn") throw new HttpsError("permission-denied", "You can only change health records you added yourself.");
+  if (block) {
+    throw new HttpsError("failed-precondition", record.status === "active"
+      ? "This record has been verified. Ask your health and safety officer to change it."
+      : "This record isn't awaiting verification any more.");
+  }
+}
+
+/** A member withdraws their own record while it is pending. It is kept (status withdrawn), never deleted. */
+async function withdrawMyHealthRecord(db, request) {
+  const caller = await resolve(db, request, [PERMISSIONS.report, PERMISSIONS.manage]);
+  const recordId = cleanDocId(request.data?.recordId, "Health record");
+  const reason = text(request.data?.reason, 500);
+  const ref = db.collection(paths.health(caller.departmentId)).doc(recordId);
+  const at = nowIso();
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "That health record wasn't found.");
+    const record = snap.data();
+    if (record.status === "withdrawn" && record.withdrawnBy === caller.uid) return { recordId, replayed: true };
+    assertMemberMayChange(record, caller);
+    tx.update(ref, {
+      status: "withdrawn", withdrawnAt: at, withdrawnBy: caller.uid, withdrawnByName: caller.name, withdrawReason: reason,
+      updatedAt: at, updatedBy: caller.uid, updatedByName: caller.name,
+    });
+    auditEvent(db, tx, caller, AUDIT, {
+      action: "healthRecord.member.withdrawn", recordType: "healthRecord", recordId,
+      summary: `Withdrew own ${String(logic.HEALTH_RECORD_TYPES[record.type]?.label || "health record").toLowerCase()} (${record.date}) before verification`,
+    });
+    return { recordId, status: "withdrawn" };
+  });
+}
+
+/**
+ * An officer with manageExposureRecords verifies a member's pending record (it then
+ * counts toward due dates) or rejects it with a reason the member sees. Nobody verifies
+ * their own record (platform creators aside).
+ */
+async function verifyHealthRecord(db, request) {
+  const caller = await resolve(db, request, [PERMISSIONS.manage]);
+  const recordId = cleanDocId(request.data?.recordId, "Health record");
+  const action = text(request.data?.action, 20);
+  const reason = text(request.data?.reason, 500);
+  if (action === "reject" && !reason) throw new HttpsError("invalid-argument", "Say why the record isn't accepted. The member sees this.");
+  const ref = db.collection(paths.health(caller.departmentId)).doc(recordId);
+  const at = nowIso();
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "That health record wasn't found.");
+    const record = snap.data();
+    const target = action === "verify" ? "active" : action === "reject" ? "rejected" : "";
+    if (target && record.status === target && record.verification?.byUid === caller.uid) return { recordId, status: target, replayed: true };
+    const status = statusRule(() => logic.nextVerificationStatus(record, action));
+    if (logic.isOwnRecord(record, caller) && !caller.isCreator) {
+      throw new HttpsError("permission-denied", "Another officer needs to verify your own health record.");
+    }
+    assertNotStale(record, request.data?.expectedUpdatedAt);
+    const verification = { status: action === "verify" ? "verified" : "rejected", at, byUid: caller.uid, byName: caller.name, reason: action === "reject" ? reason : "" };
+    tx.update(ref, { status, verification, updatedAt: at, updatedBy: caller.uid, updatedByName: caller.name });
+    const label = String(logic.HEALTH_RECORD_TYPES[record.type]?.label || "health record").toLowerCase();
+    auditEvent(db, tx, caller, AUDIT, {
+      action: action === "verify" ? "healthRecord.verified" : "healthRecord.rejected", recordType: "healthRecord", recordId,
+      summary: action === "verify"
+        ? `Verified ${label} (${record.date}) added by ${record.memberName}`
+        : `Rejected ${label} (${record.date}) added by ${record.memberName}: ${reason}`,
+    });
+    return { recordId, status };
   });
 }
 
@@ -537,7 +701,7 @@ async function saveSettings(db, request) {
     tx.set(ref, { ...settings, updatedAt: at, updatedBy: caller.uid, updatedByName: caller.name });
     auditEvent(db, tx, caller, AUDIT, {
       action: "exposure.settings.saved", recordType: "settings", recordId: "main",
-      summary: `Saved health record settings: warn ${settings.dueSoonDays} days ahead; required ${settings.requiredTypes.map((t) => logic.HEALTH_RECORD_TYPES[t].label).join(", ") || "none"}`,
+      summary: `Saved health record settings: warn ${settings.dueSoonDays} days ahead; members ${settings.memberHealthRecords ? "may" : "may not"} add their own records; required ${settings.requiredTypes.map((t) => logic.HEALTH_RECORD_TYPES[t].label).join(", ") || "none"}`,
     });
   });
   return { settings };
@@ -585,7 +749,7 @@ async function memberHistory(db, request) {
     findPerson(db, d, subject.personnelId),
   ]);
   const includeVoided = caller.isViewer && request.data?.includeVoided === true;
-  const keep = (r) => includeVoided || r.status !== "voided";
+  const keep = (r) => includeVoided || !["voided", "withdrawn"].includes(r.status);
   const byDateDesc = (field) => (a, b) => String(b[field] || "").localeCompare(String(a[field] || ""))
     || String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
   const name = personName(person) || exposures[0]?.memberName || healthRecords[0]?.memberName || (self ? caller.name : "");
@@ -618,6 +782,9 @@ module.exports = {
   removeDocument,
   saveHealthRecord,
   voidHealthRecord,
+  saveMyHealthRecord,
+  withdrawMyHealthRecord,
+  verifyHealthRecord,
   saveSettings,
   memberHistory,
   findNerisReport,
