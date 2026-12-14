@@ -35,7 +35,6 @@ export const watchComments = (departmentId, submittalId, onData, onError) =>
 /** Occupancies, inspection types and fee schedules (Inspections module collections). */
 export const watchOccupancies = (departmentId, onData, onError) => watchTenantCollection(departmentId, "occupancies", [], onData, onError);
 export const watchInspectionTypes = (departmentId, onData, onError) => watchTenantCollection(departmentId, "inspectionTypes", [], onData, onError);
-export const watchPersonnel = (departmentId, onData, onError) => watchTenantCollection(departmentId, "personnel", [], onData, onError);
 export const watchFeeSchedules = (departmentId, onData, onError) => watchTenantCollection(departmentId, "inspectionFeeSchedules", [], onData, onError);
 
 // ---------------------------------------------------------------- files
