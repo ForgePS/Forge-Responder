@@ -17,6 +17,15 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 // ---------------------------------------------------------------- gear
 export const saveSettings = (departmentId, intervals) => callParity("ppeSaveSettings", { departmentId, intervals }, 300000);
+/** Reminder settings only ({ enabled, leadDays, recipients }); intervals and due dates are left alone. */
+export const saveReminderSettings = (departmentId, reminders) => callParity("ppeSaveSettings", { departmentId, reminders });
+export const sendRemindersNow = (departmentId) => callParity("ppeSendRemindersNow", { departmentId }, 300000);
+
+// ---------------------------------------------------------------- spreadsheet import
+/** sheet is { headers, rows, headerRow } from readImportFile (src/lib/ppe/ppeImport.js). */
+export const previewImport = (departmentId, fileName, sheet) => callParity("ppeImportPreview", { departmentId, fileName, ...sheet }, 120000);
+export const applyImport = (departmentId, requestId, fileName, sheet) => callParity("ppeImportApply", { departmentId, requestId, fileName, ...sheet }, 540000);
+export const rollbackImport = (departmentId, importId) => callParity("ppeImportRollback", { departmentId, importId }, 540000);
 export const saveItem = (departmentId, requestId, item) => callParity("ppeSaveItem", { departmentId, requestId, item });
 export const assignItem = (departmentId, itemId, requestId, to, note) => callParity("ppeAssignItem", { departmentId, itemId, requestId, to, note });
 export const recordService = (departmentId, itemId, requestId, data) => callParity("ppeRecordService", { departmentId, itemId, requestId, ...data });
@@ -101,6 +110,14 @@ export const watchScbaTests = (departmentId, onData, onError) =>
   watchTenantCollection(departmentId, "scbaTests", [orderBy("testedOn", "desc"), limit(500)], onData, onError);
 export const watchSettings = (departmentId, onData, onError) =>
   watchTenantDoc(departmentId, "ppeSettings", "config", (doc) => onData(doc?.intervals || {}), onError);
+/** Reminder settings ({ enabled, leadDays, recipients }) from the settings document. */
+export const watchReminderSettings = (departmentId, onData, onError) =>
+  watchTenantDoc(departmentId, "ppeSettings", "config", (doc) => onData(doc?.reminders || null), onError);
+/** The reminders' last run (written by the scheduled job and Send now). */
+export const watchReminderStatus = (departmentId, onData, onError) =>
+  watchTenantDoc(departmentId, "ppeSettings", "reminders", (doc) => onData(doc || null), onError);
+export const watchImports = (departmentId, onData, onError) =>
+  watchTenantCollection(departmentId, "ppeImports", [orderBy("createdAt", "desc"), limit(20)], onData, onError);
 
 /** Newest history events, for one item or the whole department. */
 export function watchEvents(departmentId, { itemId = "", max = 200 } = {}, onData, onError) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Armchair, Building2, ClipboardList, Gauge, History, ScanFace, Settings, ShieldCheck, Shirt, Wind,
+  Armchair, Building2, ClipboardList, FileSpreadsheet, Gauge, History, ScanFace, Settings, ShieldCheck, Shirt, Wind,
 } from "lucide-react";
 import { useTenant } from "../../context/TenantContext.jsx";
 import { PLATFORM_SCOPE_ID } from "../../lib/tenantPaths.js";
@@ -22,6 +22,8 @@ import ProvidersTab from "./ProvidersTab.jsx";
 import WorkOrdersTab from "./WorkOrdersTab.jsx";
 import PpeHistoryTab from "./PpeHistoryTab.jsx";
 import PpeSettingsTab from "./PpeSettingsTab.jsx";
+import PpeRemindersPanel from "./PpeRemindersPanel.jsx";
+import GearImportTab from "./GearImportTab.jsx";
 import FitTestsTab from "./FitTestsTab.jsx";
 import ScbaTestsTab from "./ScbaTestsTab.jsx";
 import SeatsTab from "./SeatsTab.jsx";
@@ -145,7 +147,7 @@ export default function PpeWorkspace({ variant, permissions, isCreator, personne
       { id: "workOrders", label: "Work orders and billing", icon: ClipboardList },
       { id: "providers", label: "Service providers", icon: Building2 },
       { id: "history", label: "History", icon: History },
-      ...(can.manage ? [{ id: "settings", label: "Settings", icon: Settings }] : []),
+      ...(can.manage ? [{ id: "import", label: "Import", icon: FileSpreadsheet }, { id: "settings", label: "Settings", icon: Settings }] : []),
     ];
 
   return (
@@ -196,7 +198,13 @@ export default function PpeWorkspace({ variant, permissions, isCreator, personne
           ) : null}
           {tab === "providers" ? <ProvidersTab departmentId={departmentId} providers={providers} canManage={can.manage} onMessage={setMessage} /> : null}
           {tab === "history" ? <PpeHistoryTab departmentId={departmentId} categories={categories} onOpen={open} /> : null}
-          {tab === "settings" && can.manage ? <PpeSettingsTab key={JSON.stringify(settingsDoc)} departmentId={departmentId} settings={settings} onMessage={setMessage} /> : null}
+          {tab === "settings" && can.manage ? (
+            <>
+              <PpeSettingsTab key={JSON.stringify(settingsDoc)} departmentId={departmentId} settings={settings} onMessage={setMessage} />
+              <PpeRemindersPanel departmentId={departmentId} onMessage={setMessage} />
+            </>
+          ) : null}
+          {tab === "import" && can.manage ? <GearImportTab departmentId={departmentId} onMessage={setMessage} /> : null}
           {tab === "fit" ? (
             <FitTestsTab departmentId={departmentId} fitTests={fitTests} personnel={personnel} items={items} settings={settings} canRecord={can.service} onMessage={setMessage} />
           ) : null}
