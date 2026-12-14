@@ -43,38 +43,39 @@ export function watchRecordings(departmentId, onData, onError) {
 
 // ---------------------------------------------------------------- report assistant
 
-export const sendToAgent = ({ reportId, report, message, requestId, dispatchAudioId }) =>
-  callParity("reportAgentSend", { reportId, report, message, requestId, ...(dispatchAudioId ? { dispatchAudioId } : {}) }, 300000);
-export const decideProposals = ({ reportId, proposalIds, decision }) => callParity("reportAgentDecide", { reportId, proposalIds, decision });
-export const resetConversation = (reportId) => callParity("reportAgentReset", { reportId });
+// Every callable checks membership in the department named by departmentId.
+export const sendToAgent = (departmentId, { reportId, report, message, requestId, dispatchAudioId }) =>
+  callParity("reportAgentSend", { departmentId, reportId, report, message, requestId, ...(dispatchAudioId ? { dispatchAudioId } : {}) }, 300000);
+export const decideProposals = (departmentId, { reportId, proposalIds, decision }) => callParity("reportAgentDecide", { departmentId, reportId, proposalIds, decision });
+export const resetConversation = (departmentId, reportId) => callParity("reportAgentReset", { departmentId, reportId });
 
 // ---------------------------------------------------------------- dispatch audio
 
-export const recentAlerts = () => callParity("dispatchAudioRecentAlerts");
-export const updateRecording = (payload) => callParity("dispatchAudioUpdate", payload);
-export const startTranscription = (recordingId) => callParity("dispatchAudioTranscribe", { recordingId }, 120000);
-export const checkTranscription = (recordingId) => callParity("dispatchAudioCheck", { recordingId }, 300000);
-export const extractRecording = (recordingId) => callParity("dispatchAudioExtract", { recordingId }, 300000);
-export const deleteRecording = (recordingId) => callParity("dispatchAudioDelete", { recordingId });
+export const recentAlerts = (departmentId) => callParity("dispatchAudioRecentAlerts", { departmentId });
+export const updateRecording = (departmentId, payload) => callParity("dispatchAudioUpdate", { ...payload, departmentId });
+export const startTranscription = (departmentId, recordingId) => callParity("dispatchAudioTranscribe", { departmentId, recordingId }, 120000);
+export const checkTranscription = (departmentId, recordingId) => callParity("dispatchAudioCheck", { departmentId, recordingId }, 300000);
+export const extractRecording = (departmentId, recordingId) => callParity("dispatchAudioExtract", { departmentId, recordingId }, 300000);
+export const deleteRecording = (departmentId, recordingId) => callParity("dispatchAudioDelete", { departmentId, recordingId });
 
 /**
  * Reserve a recording, upload the audio to the path the server gave, then start the
  * transcription. Returns the recording id. `onStage` is told "reserving", "uploading", "starting".
  */
-export async function uploadRecording({ file, title, recordedAt, active911AlertId, uid }, onStage = () => {}) {
+export async function uploadRecording({ departmentId, file, title, recordedAt, active911AlertId, uid }, onStage = () => {}) {
   const contentType = audioType(file);
   if (!contentType) throw new Error("Upload an MP3, WAV, M4A, OGG, WebM or FLAC audio file.");
   if (file.size > MAX_AUDIO_BYTES) throw new Error("The recording is larger than 50 MB.");
   onStage("reserving");
   const { recordingId, uploadPath } = await callParity("dispatchAudioCreateUpload", {
-    fileName: file.name, contentType, size: file.size, title, recordedAt, active911AlertId,
+    departmentId, fileName: file.name, contentType, size: file.size, title, recordedAt, active911AlertId,
   });
   const storage = getFirebaseStorage();
   if (!storage) throw new Error("File storage isn't configured.");
   onStage("uploading");
   await uploadBytes(ref(storage, uploadPath), file, { contentType, customMetadata: { uploadedBy: uid } });
   onStage("starting");
-  await startTranscription(recordingId);
+  await startTranscription(departmentId, recordingId);
   return recordingId;
 }
 

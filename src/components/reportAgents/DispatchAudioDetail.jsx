@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FilePlus2, Loader2, Play, RefreshCw, Save, Trash2, TriangleAlert } from "lucide-react";
+import { useTenant } from "../../context/TenantContext.jsx";
 import { callableErrorMessage } from "../../lib/parity/callable.js";
 import {
   audioUrl, clock, deleteRecording, extractRecording, startTranscription, updateRecording,
@@ -26,6 +27,7 @@ const KIND_LABELS = { fire: "Fire", ems: "Medical", rescue: "Rescue", hazmat: "H
  */
 export default function DispatchAudioDetail({ recording, uid, isCreator, canDraft, onStartDraft, onDeleted }) {
   const r = recording;
+  const { departmentId } = useTenant();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [title, setTitle] = useState(r.title || "");
@@ -75,7 +77,7 @@ export default function DispatchAudioDetail({ recording, uid, isCreator, canDraf
         </div>
         {mine ? (
           <button type="button" className="secondary-button" disabled={Boolean(busy)} onClick={() => {
-            if (window.confirm("Delete this recording and its transcript? This can't be undone.")) run("delete", async () => { await deleteRecording(r.id); onDeleted(); });
+            if (window.confirm("Delete this recording and its transcript? This can't be undone.")) run("delete", async () => { await deleteRecording(departmentId, r.id); onDeleted(); });
           }}><Trash2 size={15} /> Delete</button>
         ) : null}
       </div>
@@ -92,12 +94,12 @@ export default function DispatchAudioDetail({ recording, uid, isCreator, canDraf
           <button type="button" className="primary-button" onClick={() => onStartDraft(r)}><FilePlus2 size={15} /> Start a NERIS draft from this</button>
         ) : null}
         {["transcribed", "ready"].includes(r.status) ? (
-          <button type="button" className="secondary-button" disabled={Boolean(busy)} onClick={() => run("extract", () => extractRecording(r.id))}>
+          <button type="button" className="secondary-button" disabled={Boolean(busy)} onClick={() => run("extract", () => extractRecording(departmentId, r.id))}>
             {busy === "extract" ? <Loader2 size={15} className="ra-spin" /> : <RefreshCw size={15} />} Read the transcript again
           </button>
         ) : null}
         {r.status === "failed" ? (
-          <button type="button" className="secondary-button" disabled={Boolean(busy)} onClick={() => run("retry", () => startTranscription(r.id))}>
+          <button type="button" className="secondary-button" disabled={Boolean(busy)} onClick={() => run("retry", () => startTranscription(departmentId, r.id))}>
             {busy === "retry" ? <Loader2 size={15} className="ra-spin" /> : <RefreshCw size={15} />} Try the transcription again
           </button>
         ) : null}
@@ -109,7 +111,7 @@ export default function DispatchAudioDetail({ recording, uid, isCreator, canDraf
       </div>
       {src ? <audio ref={audioRef} className="da-audio" src={src} controls /> : null}
 
-      <form className="da-meta" onSubmit={(e) => { e.preventDefault(); run("save", () => updateRecording({ recordingId: r.id, title: title.trim(), recordedAt })); }}>
+      <form className="da-meta" onSubmit={(e) => { e.preventDefault(); run("save", () => updateRecording(departmentId, { recordingId: r.id, title: title.trim(), recordedAt })); }}>
         <label className="da-field">
           <span>Name</span>
           <input className="da-input" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />

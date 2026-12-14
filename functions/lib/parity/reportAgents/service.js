@@ -13,6 +13,7 @@
  */
 const { HttpsError } = require("firebase-functions/v2/https");
 const common = require("../common");
+const { isDemoDepartment } = require("../../demoGuard");
 const catalog = require("./generated/fieldCatalog.cjs");
 const agent = require("./agent");
 const { parseBatchResult, clockAt, timestampedText } = require("./transcript");
@@ -414,6 +415,11 @@ function cleanRecordedAt(value) {
 /** Reserve a recording and its upload path; the browser then uploads the audio there. */
 async function dispatchAudioCreateUpload(db, request) {
   const caller = await audioCaller(db, request);
+  // storage.rules refuse the upload in the shared demo department (its sign-in is public), so
+  // say so here instead of leaving a recording stuck at "Waiting for the upload".
+  if (isDemoDepartment(caller.departmentId)) {
+    throw new HttpsError("failed-precondition", "Dispatch audio uploads are turned off in the demo department.");
+  }
   const contentType = text(request.data?.contentType, 60).toLowerCase();
   const ext = AUDIO_TYPES[contentType];
   if (!ext) throw new HttpsError("invalid-argument", "Upload an MP3, WAV, M4A, OGG, WebM or FLAC audio file.");

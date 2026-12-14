@@ -54,8 +54,10 @@ function CustodyModal({ departmentId, evidence, voidEntry, onClose, onDone }) {
     <Modal title={isVoid ? `Void custody entry ${voidEntry.seq} on ${evidence.itemNumber}` : `Record a hand-off: ${evidence.itemNumber}`} onClose={onClose}>
       <form className="ir-form" onSubmit={(e) => {
         e.preventDefault();
+        // `action` routes the callable (recordCustody); the custody action goes as custodyAction.
+        const { action: custodyAction, ...fields } = form;
         run(() => investigationCall(departmentId, "recordCustody", {
-          requestId, evidenceId: evidence.id, ...form, at: isVoid ? "" : fromLocalInput(form.at), voidsEntryId: voidEntry?.id || "",
+          requestId, evidenceId: evidence.id, ...fields, custodyAction, at: isVoid ? "" : fromLocalInput(form.at), voidsEntryId: voidEntry?.id || "",
           sealIntact: form.sealIntact === "" ? "" : form.sealIntact === "yes",
         }), isVoid ? "Entry voided. It stays on the log, struck through." : "Hand-off recorded.");
       }}>

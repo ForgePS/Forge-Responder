@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loader2, Upload, X } from "lucide-react";
+import { useTenant } from "../../context/TenantContext.jsx";
 import { callableErrorMessage } from "../../lib/parity/callable.js";
 import { AUDIO_ACCEPT, MAX_AUDIO_BYTES, audioType, recentAlerts, uploadRecording } from "../../lib/reportAgents/client.js";
 
@@ -14,12 +15,13 @@ export default function DispatchAudioUpload({ uid, onDone, onCancel }) {
   const [alerts, setAlerts] = useState([]);
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
+  const { departmentId } = useTenant();
 
   useEffect(() => {
     let live = true;
-    recentAlerts().then((r) => { if (live) setAlerts(r.alerts || []); }).catch(() => undefined);
+    recentAlerts(departmentId).then((r) => { if (live) setAlerts(r.alerts || []); }).catch(() => undefined);
     return () => { live = false; };
-  }, []);
+  }, [departmentId]);
 
   function pick(next) {
     setError("");
@@ -48,7 +50,7 @@ export default function DispatchAudioUpload({ uid, onDone, onCancel }) {
     if (!file || stage) return;
     setError("");
     try {
-      const id = await uploadRecording({ file, title: title.trim(), recordedAt, active911AlertId: alertId, uid }, setStage);
+      const id = await uploadRecording({ departmentId, file, title: title.trim(), recordedAt, active911AlertId: alertId, uid }, setStage);
       onDone(id);
     } catch (e) {
       setError(callableErrorMessage(e, "The upload didn't finish. Try again."));
