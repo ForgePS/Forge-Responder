@@ -337,6 +337,12 @@ describe("dispatch audio", () => {
     assert.equal((await audits("dispatchAudioAuditEvents")).length, 1);
   });
 
+  it("refuses an upload in the demo department (storage.rules would refuse the file)", async () => {
+    await member("forge-demo", "chief-demo", ["fireChief"]);
+    await expectCode(svc.dispatchAudioCreateUpload(db, req("chief-demo", { departmentId: "forge-demo", fileName: "tone.mp3", contentType: "audio/mpeg", size: 1000 })), "failed-precondition", /demo department/);
+    assert.equal((await db.collection("departments/forge-demo/dispatchAudioRecordings").get()).size, 0);
+  });
+
   it("checks the uploaded file before starting Speech-to-Text", async () => {
     const speech = fakeSpeech();
     const missing = await svc.dispatchAudioCreateUpload(db, req("officer-a", { departmentId: A, fileName: "t.mp3", contentType: "audio/mpeg", size: 100 }));
