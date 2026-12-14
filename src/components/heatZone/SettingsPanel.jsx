@@ -7,6 +7,7 @@ import { describeError, rebuildSummary } from "../../lib/heatZone/heatZoneUi.js"
 import AccessSettings from "./AccessSettings.jsx";
 import BoundarySettings from "./BoundarySettings.jsx";
 import CadHistorySettings from "./CadHistorySettings.jsx";
+import StateDistrictSettings from "./StateDistrictSettings.jsx";
 import SectionStatus from "./SectionStatus.jsx";
 
 function validWeight(text) {
@@ -185,6 +186,13 @@ export default function SettingsPanel({ departmentId, timeZone, priorityOptions,
         zones={zones}
         status={status.boundaries}
         run={(fn) => (anyBusy ? Promise.resolve() : run("boundaries", fn, "Saving and recalculating incidents…"))}
+        onChanged={afterZonesChanged}
+      />
+      <StateDistrictSettings
+        departmentId={departmentId}
+        zones={zones}
+        status={status.stateDistricts}
+        run={(fn) => (anyBusy ? Promise.resolve() : run("stateDistricts", fn, "Adding districts and recalculating incidents…"))}
         onChanged={afterZonesChanged}
       />
       <PriorityWeights

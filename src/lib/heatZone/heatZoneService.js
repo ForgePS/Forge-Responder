@@ -68,3 +68,10 @@ export function watchHeatZoneVersion(departmentId, onChange, onError) {
     (error) => onError?.(error),
   );
 }
+
+/** The statewide fire district map for the department's state, with suggestions. */
+export const loadHeatZoneStateDistricts = (departmentId) => call("heatZoneStateDistricts", { departmentId });
+
+/** Add districts from the statewide map as Heat Zone district boundaries. */
+export const addHeatZoneStateDistricts = (departmentId, districtIds) =>
+  call("heatZoneAddStateDistricts", { departmentId, districtIds });

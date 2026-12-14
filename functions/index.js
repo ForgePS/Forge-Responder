@@ -1796,6 +1796,14 @@ exports.heatZoneRebuild = heatZoneCall(heatZone.rebuild, { timeoutSeconds: 540 }
 exports.heatZoneSaveGeocoding = heatZoneCall(heatZone.saveGeocoding, { timeoutSeconds: 540 });
 exports.heatZoneImportCadCalls = heatZoneCall(heatZone.importCadCalls, { timeoutSeconds: 540 });
 exports.heatZoneClearCadCalls = heatZoneCall(heatZone.clearCadCalls, { timeoutSeconds: 540 });
+exports.heatZoneStateDistricts = heatZoneCall(heatZone.stateDistrictOptions, { timeoutSeconds: 60 });
+exports.heatZoneAddStateDistricts = heatZoneCall(heatZone.addStateDistricts, { timeoutSeconds: 300 });
+
+// Gives a new department its district boundary from the bundled statewide map
+// (functions/data/fire-districts) once its profile names a matching state and
+// department. Idempotent: claims the assignment in heatZoneMeta before writing.
+exports.heatZoneOnProfile = onDocumentWritten({ document: "departments/{departmentId}/profile/main", memory: "512MiB", timeoutSeconds: 300, retry: true }, (event) =>
+  heatZone.handleProfileWritten(admin.firestore(), event));
 
 // Forge AI Operations Copilot (functions/lib/forgeAi). Read-only over department
 // records; every callable re-verifies membership, permissions and the

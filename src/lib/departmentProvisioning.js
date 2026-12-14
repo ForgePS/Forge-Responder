@@ -43,6 +43,12 @@ export function validateDepartmentId(departmentId, existingIds = []) {
   return { valid: true, id: normalized };
 }
 
+/** State fire department ID (FDID / NFIRS ID): 5 digits, or "" when not given. */
+export function normalizeFdid(value = "") {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length >= 4 && digits.length <= 5 ? digits.padStart(5, "0") : "";
+}
+
 export function buildNewDepartmentProfile(departmentId, input = {}, platformConfig = {}) {
   const name = input.name?.trim() || departmentId;
   const shortName = input.shortName?.trim() || name;
@@ -68,6 +74,7 @@ export function buildNewDepartmentProfile(departmentId, input = {}, platformConf
     city,
     zip,
     stateId: stateId || inferStateIdFromAddress(addressLine),
+    fdid: normalizeFdid(input.fdid),
     contactEmail: input.contactEmail?.trim() || "",
     contactPhone: input.contactPhone?.trim() || "",
     timezone: input.timezone?.trim() || "America/Chicago",

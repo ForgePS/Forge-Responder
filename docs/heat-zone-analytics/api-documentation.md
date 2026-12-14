@@ -54,6 +54,8 @@ Ranges are limited to 3 years. The server returns the normalised filters it actu
 | `heatZoneSaveGeocoding` | + `manageHeatZoneSettings` | Turn address geocoding on or off; recalculates |
 | `heatZoneImportCadCalls` | + `manageHeatZoneSettings` | Store up to 500 CAD history calls; recalculates on the last chunk |
 | `heatZoneClearCadCalls` | + `manageHeatZoneSettings` | Remove all imported CAD history; recalculates |
+| `heatZoneStateDistricts` | + `manageHeatZoneSettings` | The statewide fire district map for the department's state, with its match and suggestions |
+| `heatZoneAddStateDistricts` | + `manageHeatZoneSettings` | Add districts from the statewide map as boundaries; recalculates |
 
 ### heatZoneDashboard
 
@@ -158,6 +160,11 @@ Each call writes `departments/{d}/auditLogs` (`action: "heat_zone_report_exporte
   recalculates the analytics; `rebuild` is then the `heatZoneRebuild` result. Each chunk is audited as
   `heat_zone_cad_imported`. At most 100,000 calls per department (`resource-exhausted`).
 * `heatZoneClearCadCalls { departmentId }` → `{ removed, rebuild }`. Audited as `heat_zone_cad_cleared`.
+* `heatZoneStateDistricts { departmentId }` → `{ state, fdid, available, availableStates, source, districts: [{ id, name, fdid, type, counties, squareMiles, revised }], suggested: [id], match: { method, fdid, ids } | null }`.
+  The state comes from the department profile (`stateId`), never from the caller. No geometry is returned.
+* `heatZoneAddStateDistricts { departmentId, districtIds: [≤20] }` → `{ saved: [{ id, name }], rebuild }`. Geometry is read from the
+  bundled map (`functions/data/fire-districts/<ST>.json.gz`); anything else in the request is ignored. Adding a district again
+  updates the same boundary. Audited as `heat_zone_state_districts_added`.
 * `heatZoneRebuild` results include `cadCalls: { stored, covered, projected }` (`covered`: imported calls
   replaced by a NERIS report with the same CAD call number).
 
@@ -171,3 +178,8 @@ members of that department with `viewHeatZoneAnalytics`. When `version` changes 
 
 * `heatZoneOnReportItem` — `departments/{d}/lists/hlfd-rms-neris-fire-reports/items/{itemId}` (`retry: true`)
 * `heatZoneOnReportList` — `departments/{d}/lists/hlfd-rms-neris-fire-reports` (legacy array storage)
+* `heatZoneOnProfile` — `departments/{d}/profile/main` (`retry: true`). When the profile's state has a bundled map, the
+  department has no district boundaries and none were assigned before, it adds the districts that match:
+  every district with the profile's `fdid`, or, without an FDID, the districts whose name equals the department's name or
+  short name (ignoring "Fire Department", "VFD", "City", "Rural" …) when they all share one FDID. Ambiguous or missing
+  matches add nothing. Audited as `heat_zone_state_districts_assigned` (actor `system`).

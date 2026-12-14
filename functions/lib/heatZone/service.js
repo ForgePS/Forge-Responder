@@ -27,6 +27,7 @@ const { addDays, localDayStartMs, localParts, safeTimeZone } = require("./time")
 const { createCache } = require("./cache");
 const geocode = require("./geocode");
 const cadHistory = require("./cadHistory");
+const stateDistricts = require("./stateDistricts");
 const { loadIntegration: loadGoogleApisIntegration } = require("../googleApisStore");
 
 const PERMISSIONS = Object.freeze({
@@ -179,6 +180,7 @@ function zoneFromDoc(doc) {
     priority: Number(data.priority) || 0,
     active: data.active !== false,
     bbox: Array.isArray(data.bbox) ? data.bbox : null,
+    stateDistrict: data.stateDistrict && typeof data.stateDistrict === "object" ? data.stateDistrict : null,
     geometry,
   };
 }
@@ -778,7 +780,7 @@ async function getSettings(db, request) {
     geocoding: { enabled: ctx.geocoding.enabled, googleConfigured, geocodedAddresses: geocodedCount },
     cadHistory: { calls: cadCount, lastImport: ctx.meta.lastCadImport || null },
     timeZone: ctx.timeZone,
-    zones: ctx.zones.map(({ id, name, kind, color, priority, active, bbox }) => ({ id, name, kind, color, priority, active, bbox })),
+    zones: ctx.zones.map(({ id, name, kind, color, priority, active, bbox, stateDistrict }) => ({ id, name, kind, color, priority, active, bbox, stateDistrict: stateDistrict || null })),
     members: users.docs
       .filter((d) => d.data()?.status === "active")
       .map((d) => ({ uid: d.id, email: text(d.data()?.email), name: text(d.data()?.displayName || d.data()?.name), role: text(d.data()?.role), districtIds: byUid.get(d.id) || [] }))
@@ -858,6 +860,117 @@ async function deleteZone(db, request) {
   const rebuild = await rebuildDepartment(db, caller.departmentId, { reason: "zones-changed" });
   await audit(db, caller.departmentId, caller, "heat_zone_boundary_deleted", `Deleted Heat Zone boundary ${snap.data()?.name || id}`, { recordId: id });
   return { deleted: id, rebuild };
+}
+
+// ------------------------------------------------- statewide district maps
+
+/** Department profile fields the statewide matching uses. */
+async function loadProfile(db, departmentId) {
+  const p = (await db.doc(`departments/${departmentId}/profile/main`).get()).data() || {};
+  return { name: text(p.name), shortName: text(p.shortName), city: text(p.city), stateId: stateDistricts.normalizeState(p.stateId), fdid: text(p.fdid) };
+}
+
+/**
+ * Save districts from the bundled statewide map as Heat Zone district boundaries.
+ * Ids are fixed per district, so saving one twice updates it instead of adding a copy.
+ */
+async function writeStateDistricts(db, departmentId, state, districts, actor) {
+  const batch = db.batch();
+  const now = Date.now();
+  for (const district of districts) {
+    const check = validateGeometry(district.geometry);
+    if (!check.ok) throw new HttpsError("internal", `${district.name}: ${check.error}`);
+    batch.set(db.doc(`${paths.zones(departmentId)}/${stateDistricts.zoneIdFor(state, district)}`), {
+      name: district.name.slice(0, 80),
+      kind: "district",
+      color: "#25a194",
+      priority: 0,
+      active: true,
+      geometryJson: JSON.stringify(check.geometry),
+      geometryType: check.geometry.type,
+      bbox: check.bbox,
+      stateDistrict: { state, id: district.id, fdid: district.fdid, type: district.type, counties: district.counties, revised: district.revised },
+      departmentId,
+      updatedAt: now,
+      updatedBy: actor?.uid || "system",
+    }, { merge: true });
+  }
+  await batch.commit();
+  await bumpZones(db, departmentId);
+}
+
+/** heatZoneStateDistricts: the statewide map for the department's state, with suggestions. */
+async function stateDistrictOptions(db, request) {
+  const caller = await resolveCaller(db, request, [PERMISSIONS.view, PERMISSIONS.manage]);
+  const profile = await loadProfile(db, caller.departmentId);
+  const data = stateDistricts.loadState(profile.stateId);
+  const base = { state: profile.stateId, fdid: stateDistricts.normalizeFdid(profile.fdid), availableStates: stateDistricts.availableStates() };
+  if (!data) return { ...base, available: false, districts: [], suggested: [], match: null };
+  const match = stateDistricts.matchDepartment(profile, data);
+  return {
+    ...base,
+    available: true,
+    source: data.source,
+    districts: data.districts.map(stateDistricts.summary),
+    suggested: stateDistricts.suggestDistricts(profile, data),
+    match: match ? { method: match.method, fdid: match.fdid, ids: match.districts.map((d) => d.id) } : null,
+  };
+}
+
+/** heatZoneAddStateDistricts: add chosen districts from the statewide map (geometry is never taken from the caller). */
+async function addStateDistricts(db, request) {
+  const caller = await resolveCaller(db, request, [PERMISSIONS.view, PERMISSIONS.manage]);
+  const ids = request.data?.districtIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 20 || ids.some((id) => typeof id !== "string")) {
+    throw new HttpsError("invalid-argument", "Choose between 1 and 20 districts.");
+  }
+  const profile = await loadProfile(db, caller.departmentId);
+  const data = stateDistricts.loadState(profile.stateId);
+  if (!data) throw new HttpsError("failed-precondition", "There is no statewide fire district map for this department's state yet.");
+  const districts = [...new Set(ids)].map((id) => data.byId.get(id));
+  if (districts.some((d) => !d)) throw new HttpsError("invalid-argument", "One of those districts is not on the statewide map.");
+  await writeStateDistricts(db, caller.departmentId, profile.stateId, districts, caller);
+  const rebuild = await rebuildDepartment(db, caller.departmentId, { reason: "zones-changed" });
+  await audit(db, caller.departmentId, caller, "heat_zone_state_districts_added",
+    `Added ${districts.length} district boundar${districts.length === 1 ? "y" : "ies"} from the ${profile.stateId} fire district map: ${districts.map((d) => `${d.name} (FDID ${d.fdid || "none"})`).join(", ").slice(0, 300)}`,
+    { recordId: "zones", districtIds: districts.map((d) => d.id) });
+  return { saved: districts.map((d) => ({ id: stateDistricts.zoneIdFor(profile.stateId, d), name: d.name })), rebuild };
+}
+
+/**
+ * Profile trigger: give a department its district boundary from the statewide map
+ * the first time a confident match exists (FDID, or an exact name match with a
+ * single FDID). Never runs again once it has assigned districts, never touches a
+ * department that already has district boundaries, and does nothing without a match.
+ */
+async function handleProfileWritten(db, event) {
+  const departmentId = event.params?.departmentId;
+  const after = event.data?.after?.exists ? event.data.after.data() : null;
+  if (!departmentId || !after) return { skipped: "no-profile" };
+  const state = stateDistricts.normalizeState(after.stateId);
+  if (!stateDistricts.availableStates().includes(state)) return { skipped: "no-state-map" };
+  const metaRef = db.doc(paths.meta(departmentId));
+  const meta = (await metaRef.get()).data() || {};
+  if (meta.stateDistrictAuto) return { skipped: "already-assigned" };
+  const existing = await db.collection(paths.zones(departmentId)).where("kind", "==", "district").limit(1).get();
+  if (!existing.empty) return { skipped: "has-districts" };
+  const data = stateDistricts.loadState(state);
+  const match = stateDistricts.matchDepartment({ ...after, stateId: state }, data);
+  if (!match) return { skipped: "no-match" };
+  // Claim the assignment first so a second delivery of the event cannot repeat it.
+  const claimed = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(metaRef)).data() || {};
+    if (current.stateDistrictAuto) return false;
+    tx.set(metaRef, { stateDistrictAuto: { at: Date.now(), state, method: match.method, key: match.key, fdid: match.fdid, ids: match.districts.map((d) => d.id) } }, { merge: true });
+    return true;
+  });
+  if (!claimed) return { skipped: "already-assigned" };
+  await writeStateDistricts(db, departmentId, state, match.districts, null);
+  const rebuild = await rebuildDepartment(db, departmentId, { reason: "zones-changed" });
+  await audit(db, departmentId, null, "heat_zone_state_districts_assigned",
+    `Assigned ${match.districts.map((d) => d.name).join(", ").slice(0, 200)} (FDID ${match.fdid || "none"}) from the ${state} fire district map, matched by ${match.method === "fdid" ? "FDID" : "department name"}`,
+    { recordId: "zones", method: match.method, districtIds: match.districts.map((d) => d.id) });
+  return { assigned: match.districts.map((d) => d.id), rebuild };
 }
 
 async function saveSettings(db, request) {
@@ -987,8 +1100,10 @@ module.exports = {
   dashboard,
   deleteZone,
   getSettings,
+  addStateDistricts,
   handleItemWritten,
   handleListWritten,
+  handleProfileWritten,
   importCadCalls,
   incident,
   markers,
@@ -1000,5 +1115,6 @@ module.exports = {
   saveSettings,
   saveZones,
   setDistrictAccess,
+  stateDistrictOptions,
   syncReport,
 };
