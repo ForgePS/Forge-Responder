@@ -50,6 +50,13 @@ beforeEach(async () => {
     db.doc(`departments/${A}/preplanRevisions/RV-OTHER`).set({ id: "RV-OTHER", preplanId: "PP-2" }),
     db.doc(`departments/${A}/preplanRestricted/RV-1`).set({ preplanId: "PP-1", answers: { gatesCodes: "1234" } }),
     db.doc(`departments/${DEMO}/inspections/INS-D`).set({ id: "INS-D", status: "completed" }),
+    db.doc(`departments/${A}/occupancies/OCC-1`).set({ id: "OCC-1", name: "Main Street Diner", address: "1 Main" }),
+    db.doc(`departments/${A}/occupancies/OCC-2`).set({ id: "OCC-2", name: "Empty Lot", address: "9 Main" }),
+    db.doc(`departments/${A}/violations/VIO-1`).set({ id: "VIO-1", occupancyId: "OCC-1", name: "Blocked exit", status: "open" }),
+    db.doc(`departments/${A}/fireProtectionSystems/FPS-1`).set({ id: "FPS-1", occupancyId: "OCC-1", systemNumber: "FPS-0001", name: "Wet sprinkler" }),
+    db.doc(`departments/${A}/fpsTestReports/T-1`).set({ id: "T-1", systemId: "FPS-1", result: "pass" }),
+    db.doc(`departments/${A}/fpsDeficiencies/D-1`).set({ id: "D-1", systemId: "FPS-1" }),
+    db.doc(`departments/${A}/fpsTestReports/T-OTHER`).set({ id: "T-OTHER", systemId: "FPS-2" }),
   ]);
 });
 
@@ -89,7 +96,7 @@ describe("deleteRecordWithReason", () => {
   it("needs a reason from the list, and notes for Other", async () => {
     await expectCode(deleteRecordWithReason(db, req("chief-a", { departmentId: A, kind: "inspection", recordId: "INS-1", reason: "" })), "invalid-argument");
     await expectCode(deleteRecordWithReason(db, req("chief-a", { departmentId: A, kind: "inspection", recordId: "INS-1", reason: "Other (explain in notes)" })), "invalid-argument");
-    await expectCode(deleteRecordWithReason(db, req("chief-a", { departmentId: A, kind: "occupancy", recordId: "INS-1", reason: "Duplicate record" })), "invalid-argument");
+    await expectCode(deleteRecordWithReason(db, req("chief-a", { departmentId: A, kind: "permit", recordId: "INS-1", reason: "Duplicate record" })), "invalid-argument");
     assert.equal((await db.doc(`departments/${A}/inspections/INS-1`).get()).exists, true);
   });
 
@@ -153,5 +160,52 @@ describe("restoreDeletedRecord", () => {
     await expectCode(restoreDeletedRecord(db, req("chief-b", { departmentId: A, deletedRecordId })), "permission-denied");
     await expectCode(restoreDeletedRecord(db, req("chief-b", { departmentId: B, deletedRecordId })), "not-found");
     assert.equal((await db.doc(`departments/${A}/inspections/INS-1`).get()).exists, false);
+  });
+});
+
+describe("occupancies, violations and fire protection systems", () => {
+  const del = (kind, recordId) => deleteRecordWithReason(db, req("chief-a", { departmentId: A, kind, recordId, reason: "Duplicate record" }));
+
+  it("won't delete an occupancy that still has records pointing at it", async () => {
+    await db.doc(`departments/${A}/inspections/INS-1`).update({ occupancyId: "OCC-1" });
+    const err = await del("occupancy", "OCC-1").then(() => null, (e) => e);
+    assert.equal(err?.code, "failed-precondition");
+    assert.match(err.message, /1 inspection, 1 fire protection system, 1 violation/);
+    assert.equal((await db.doc(`departments/${A}/occupancies/OCC-1`).get()).exists, true);
+  });
+
+  it("deletes and restores an occupancy nothing points at", async () => {
+    const { deletedRecordId, label } = await del("occupancy", "OCC-2");
+    assert.equal(label, "Empty Lot · 9 Main");
+    assert.equal((await db.doc(`departments/${A}/occupancies/OCC-2`).get()).exists, false);
+    await restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId }));
+    assert.equal((await db.doc(`departments/${A}/occupancies/OCC-2`).get()).data().name, "Empty Lot");
+    const events = (await db.collection(`departments/${A}/inspectionAuditEvents`).get()).docs.map((d) => d.data());
+    assert.deepEqual(events.map((e) => `${e.action}:${e.recordType}`).sort(), ["delete:occupancy", "restore:occupancy"]);
+  });
+
+  it("deletes a violation and puts it back", async () => {
+    const { deletedRecordId } = await del("violation", "VIO-1");
+    assert.equal((await db.doc(`departments/${A}/violations/VIO-1`).get()).exists, false);
+    await restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId }));
+    assert.equal((await db.doc(`departments/${A}/violations/VIO-1`).get()).data().name, "Blocked exit");
+  });
+
+  it("deletes a system with its tests and deficiencies, and restores them together", async () => {
+    const { deletedRecordId, relatedCount } = await del("fireProtectionSystem", "FPS-1");
+    assert.equal(relatedCount, 2);
+    for (const path of ["fireProtectionSystems/FPS-1", "fpsTestReports/T-1", "fpsDeficiencies/D-1"]) {
+      assert.equal((await db.doc(`departments/${A}/${path}`).get()).exists, false, path);
+    }
+    assert.equal((await db.doc(`departments/${A}/fpsTestReports/T-OTHER`).get()).exists, true);
+    await restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId }));
+    for (const path of ["fireProtectionSystems/FPS-1", "fpsTestReports/T-1", "fpsDeficiencies/D-1"]) {
+      assert.equal((await db.doc(`departments/${A}/${path}`).get()).exists, true, path);
+    }
+  });
+
+  it("only administrators delete them", async () => {
+    await expectCode(deleteRecordWithReason(db, req("ff-a", { departmentId: A, kind: "violation", recordId: "VIO-1", reason: "Duplicate record" })), "permission-denied");
+    await expectCode(deleteRecordWithReason(db, req("chief-b", { departmentId: A, kind: "fireProtectionSystem", recordId: "FPS-1", reason: "Duplicate record" })), "permission-denied");
   });
 });

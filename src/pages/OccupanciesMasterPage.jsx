@@ -20,11 +20,11 @@ import {
   canCreatePreplans,
   canEditInspectionsModule,
   canEditPreplans,
+  canManageInspectionConfig,
   canViewPreplans,
   canViewFireProtectionSystems,
   canViewInspectionFees,
   canViewInspectionsModule,
-  deleteOccupancyRecord,
   ensureOccupancyRecords,
   filterOccupancyRecords,
   normalizeOccupancyRecord,
@@ -32,6 +32,7 @@ import {
 } from "../lib/inspections/index.js";
 import { friendlyError } from "../lib/friendlyError.js";
 import PreplanEntryPoints from "../components/preplans/PreplanEntryPoints.jsx";
+import DeleteRecordDialog from "../components/DeleteRecordDialog.jsx";
 
 const EMPTY_DRAFT = {
   name: "",
@@ -74,6 +75,8 @@ export default function OccupanciesMasterPage({
   const { permissions, isCreator, user, membership } = useAuth();
   const canView = canViewInspectionsModule(permissions, isCreator);
   const canEdit = canEditInspectionsModule(permissions, isCreator);
+  const canDelete = canManageInspectionConfig(permissions, isCreator);
+  const [deleting, setDeleting] = useState(false);
   const canCreatePreplan = canCreatePreplans(permissions, isCreator);
   const canViewFps = canViewFireProtectionSystems(permissions, isCreator);
   const canViewFees = canViewInspectionFees(permissions, isCreator);
@@ -255,24 +258,15 @@ export default function OccupanciesMasterPage({
     }
   }
 
-  async function handleDelete() {
-    if (!canEdit || !departmentId || !draft?.id) return;
-    if (!window.confirm(`Delete occupancy "${draft.name}"? This cannot be undone.`)) return;
-    setSaving(true);
+  function handleDeleted({ label, reason }) {
+    const id = draft?.id;
+    setDeleting(false);
+    const next = records.filter((row) => row.id !== id);
+    setRecords(next);
+    onRecordsChange?.(next);
+    setSelectedId(next[0]?.id || "");
     setError("");
-    setMessage("");
-    try {
-      await deleteOccupancyRecord(departmentId, draft.id, actor);
-      const next = records.filter((row) => row.id !== draft.id);
-      setRecords(next);
-      onRecordsChange?.(next);
-      setSelectedId(next[0]?.id || "");
-      setMessage("Occupancy deleted.");
-    } catch (deleteError) {
-      setError(friendlyError(deleteError, "Couldn't delete occupancy."));
-    } finally {
-      setSaving(false);
-    }
+    setMessage(`Deleted ${label || "the occupancy"} (${reason}). It's recorded in the audit log.`);
   }
 
   return (
@@ -412,15 +406,15 @@ export default function OccupanciesMasterPage({
                         <DollarSign size={14} /> Fees & payments
                       </button>
                     ) : null}
+                    {canDelete && draft?.id ? (
+                      <button className="secondary-button danger-button" type="button" onClick={() => setDeleting(true)} disabled={saving}>
+                        <Trash2 size={14} /> Delete
+                      </button>
+                    ) : null}
                     {canEdit ? (
-                      <>
-                        <button className="secondary-button" type="button" onClick={handleDelete} disabled={saving}>
-                          <Trash2 size={14} /> Delete
-                        </button>
-                        <button className="primary-button" type="button" onClick={handleSave} disabled={saving}>
-                          <Save size={14} /> {saving ? "Saving..." : "Save"}
-                        </button>
-                      </>
+                      <button className="primary-button" type="button" onClick={handleSave} disabled={saving}>
+                        <Save size={14} /> {saving ? "Saving..." : "Save"}
+                      </button>
                     ) : null}
                   </div>
                 </header>
@@ -594,6 +588,15 @@ export default function OccupanciesMasterPage({
           </section>
         ) : null}
       </div>
+      <DeleteRecordDialog
+        open={deleting}
+        kind="occupancy"
+        departmentId={departmentId}
+        recordId={draft?.id}
+        label={[draft?.name, draft?.address].filter(Boolean).join(" · ")}
+        onCancel={() => setDeleting(false)}
+        onDeleted={handleDeleted}
+      />
     </InspectionPermissionGate>
   );
 }

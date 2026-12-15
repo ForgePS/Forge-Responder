@@ -13,8 +13,10 @@ import InspectionEmptyState from "../components/inspections/InspectionEmptyState
 import InspectionPermissionGate from "../components/inspections/InspectionPermissionGate.jsx";
 import InspectionStatusBadge from "../components/inspections/InspectionStatusBadge.jsx";
 import InspectionsModuleLayout from "../components/inspections/InspectionsModuleLayout.jsx";
+import DeleteRecordDialog from "../components/DeleteRecordDialog.jsx";
 import {
   canEditFireProtectionSystems,
+  canManageInspectionConfig,
   canViewFireProtectionSystems,
   convertFpsDeficiencyToViolation,
   createFpsDeficiency,
@@ -81,6 +83,8 @@ export default function FireProtectionSystemsPage({
   const { permissions, isCreator, user, membership } = useAuth();
   const allowed = canViewFireProtectionSystems(permissions, isCreator);
   const canEdit = canEditFireProtectionSystems(permissions, isCreator);
+  const canDelete = canManageInspectionConfig(permissions, isCreator);
+  const [deleting, setDeleting] = useState(false);
 
   const [occupancyFilter, setOccupancyFilter] = useState(() => readOccupancyFilter(initialOccupancyId));
   const [loading, setLoading] = useState(true);
@@ -566,6 +570,13 @@ export default function FireProtectionSystemsPage({
                       }}>Add deficiency</button>
                     </div>
                   ) : null}
+                  {canDelete ? (
+                    <div className="occupancy-detail-actions">
+                      <button className="secondary-button danger-button" type="button" onClick={() => setDeleting(true)}>
+                        Delete system
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               </section>
             ) : null}
@@ -752,6 +763,20 @@ export default function FireProtectionSystemsPage({
           </section>
         ) : null}
       </InspectionsModuleLayout>
+      <DeleteRecordDialog
+        open={deleting && Boolean(selectedSystem)}
+        kind="fireProtectionSystem"
+        departmentId={departmentId}
+        recordId={selectedSystem?.id}
+        label={[selectedSystem?.systemNumber, selectedSystem?.name, selectedSystem?.occupancyName].filter(Boolean).join(" · ")}
+        onCancel={() => setDeleting(false)}
+        onDeleted={async ({ label, reason }) => {
+          setDeleting(false);
+          setSelectedSystemId("");
+          await reload();
+          setMessage(`Deleted ${label || "the system"} (${reason}). It's recorded in the audit log.`);
+        }}
+      />
     </InspectionPermissionGate>
   );
 }

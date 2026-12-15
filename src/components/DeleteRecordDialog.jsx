@@ -9,10 +9,20 @@ import {
 import { deleteRecordWithReason } from "../lib/recordDeletionService.js";
 import { friendlyError } from "../lib/friendlyError.js";
 
-const NOUN = { inspection: "inspection", preplan: "preplan" };
+export const DELETE_KIND_NOUN = {
+  inspection: "inspection",
+  preplan: "preplan",
+  occupancy: "occupancy",
+  violation: "violation",
+  fireProtectionSystem: "fire protection system",
+};
+const GOES_WITH = {
+  preplan: ", with all of its revisions",
+  fireProtectionSystem: ", with its test reports, impairments and deficiencies",
+};
 
 /**
- * Administrators delete an inspection or preplan. The reason comes from a fixed
+ * Administrators delete a record (see DELETE_KIND_NOUN). The reason comes from a fixed
  * list; who, when and why go in the audit log with a copy of the record.
  */
 export default function DeleteRecordDialog({ open, kind, departmentId, recordId, label, onCancel, onDeleted }) {
@@ -22,7 +32,7 @@ export default function DeleteRecordDialog({ open, kind, departmentId, recordId,
   const [error, setError] = useState("");
   if (!open) return null;
 
-  const noun = NOUN[kind] || "record";
+  const noun = DELETE_KIND_NOUN[kind] || "record";
   const problem = deleteReasonProblem(reason, notes);
 
   function close() {
@@ -62,8 +72,8 @@ export default function DeleteRecordDialog({ open, kind, departmentId, recordId,
         <div className="modal-content">
           <p>
             <strong>{label || recordId}</strong> will be removed from the RMS
-            {kind === "preplan" ? ", with all of its revisions" : ""}. A copy, who deleted it, when and why are
-            kept in the audit log.
+            {GOES_WITH[kind] || ""}. A copy, who deleted it, when and why are kept in the audit log, and an
+            administrator can restore it from Deleted Records.
           </p>
           <label className="config-field">
             <span>Reason for deleting</span>

@@ -10,6 +10,7 @@ import {
   DELETED_RECORD_KINDS,
   canRestoreKind,
   canViewDeletedRecords,
+  deletedKindLabel,
   filterDeletedRecords,
   snapshotFacts,
 } from "../lib/deletedRecordsView.js";
@@ -24,7 +25,7 @@ function formatWhen(value) {
 }
 
 /**
- * Deleted inspections and preplans: who deleted each, when and why, and a
+ * Deleted records (inspections, preplans, occupancies, violations, systems): who deleted each, when and why, and a
  * Restore button that puts it back (functions/lib/recordDeletion.js).
  */
 export default function DeletedRecordsPage({ onNavigate }) {
@@ -62,10 +63,10 @@ export default function DeletedRecordsPage({ onNavigate }) {
   const visible = useMemo(() => filterDeletedRecords(rows, { kind, showRestored, search }), [rows, kind, showRestored, search]);
 
   async function restore(row) {
-    const noun = row.kind === "inspection" ? "inspection" : "preplan";
+    const noun = deletedKindLabel(row.kind).toLowerCase();
     const ok = window.confirm(
       `Restore ${noun} ${row.label || row.recordId}?\n\n`
-      + `It goes back exactly as it was when it was deleted${row.kind === "preplan" ? ", with its revisions" : ""}. `
+      + `It goes back exactly as it was when it was deleted${row.relatedCount ? `, with the ${row.relatedCount} records deleted with it` : ""}. `
       + "The restore is recorded in the audit log.",
     );
     if (!ok) return;
@@ -86,7 +87,7 @@ export default function DeletedRecordsPage({ onNavigate }) {
   return (
     <InspectionsModuleLayout
       title="Deleted Records"
-      description="Inspections and preplans administrators deleted: who, when and why. Restore one to put it back."
+      description="Records administrators deleted: who, when and why. Restore one to put it back."
       activeNavName="Deleted Records"
       onNavigate={onNavigate}
       tabs={[]}
@@ -96,7 +97,7 @@ export default function DeletedRecordsPage({ onNavigate }) {
         description="Only administrators of inspections or preplans can see deleted records."
       >
         <Panel
-          title="Deleted inspections and preplans"
+          title="Deleted records"
           icon={Trash2}
           action={(
             <button type="button" className="secondary-button" onClick={load} disabled={loading}>
@@ -164,7 +165,7 @@ export default function DeletedRecordsPage({ onNavigate }) {
                     )) : null}
                   </div>
                   <div className="df-card-actions">
-                    <Badge tone="neutral">{row.kind === "inspection" ? "Inspection" : "Preplan"}</Badge>
+                    <Badge tone="neutral">{deletedKindLabel(row.kind)}</Badge>
                     {row.restoredAt ? <Badge tone="good">Restored</Badge> : null}
                     {facts.length ? (
                       <button type="button" className="secondary-button" onClick={() => setOpenId(open ? "" : row.id)}>
