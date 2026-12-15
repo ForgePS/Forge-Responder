@@ -115,7 +115,7 @@ import {
   navNodeKey,
   navNodeLabel,
 } from "./data/preventionNav.js";
-import { groupContainsRoute, groupHasNavTree, groupNavLeavesAsItems } from "./lib/navTree.js";
+import { filterGroupLeaves, groupContainsRoute, groupHasLeaves, groupHasNavTree, groupNavLeavesAsItems } from "./lib/navTree.js";
 import { buildPageIndex, depthFromHistoryState, pageFromLocation, pageHistoryState, pageSlug, slugFromHistoryState, urlWithPage } from "./lib/pageUrl.js";
 import { employeePortalNavGroups, filterEmployeePortalNav } from "./data/employeePortalNav.js";
 import { quickLinkOptions } from "./lib/dashboardQuickLinks.js";
@@ -231,6 +231,7 @@ import {
   fleetUpdatesForClassicEdits,
 } from "./lib/fleet/fleetStatusOverlay.js";
 import { isFleetPageVisible } from "./lib/fleet/fleetNavVisibility.js";
+import { organizeSidebar, searchSidebar, SIDEBAR_HOME_LABEL } from "./data/sidebarLayout.js";
 
 // Optional second line under a nav label (shown when the sidebar is expanded).
 const NAV_SUBTITLES = { "Forge AI": "Public Safety Operations Intelligence" };
@@ -322,8 +323,9 @@ const baseNavGroups = [
   },
 ];
 
-// The parity modules (docs/parity/PLAN.md) add their pages from src/data/parityModules.js.
-const navGroups = withParityNav(baseNavGroups);
+// The parity modules (docs/parity/PLAN.md) add their pages from src/data/parityModules.js;
+// src/data/sidebarLayout.js then arranges every page into the menu's sections.
+const navGroups = organizeSidebar(withParityNav(baseNavGroups));
 
 // Department pages (need Admin RMS access) and personal pages (Responder Hub).
 const DEPARTMENT_PAGE_NAMES = new Set(
@@ -404,10 +406,78 @@ function onlySectionOpen(groups, openKey) {
   return next;
 }
 
+// lucide icons are forwardRef components (objects), not plain functions.
+function navIconOf(icon) {
+  return typeof icon === "function" || (icon && typeof icon === "object" && icon.$$typeof) ? icon : ShieldCheck;
+}
+
 function SideNav({ current, collapsed, setCollapsed, onNavigate, groups = navGroups }) {
   const [collapsedSections, setCollapsedSections] = useState(readCollapsedNavSections);
   const [collapsedNested, setCollapsedNested] = useState(readCollapsedNestedNav);
   const lastRouteRef = useRef("");
+  // "Find a page": typing filters every page in this menu (Ctrl+K or / jumps here).
+  const [pageQuery, setPageQuery] = useState("");
+  const [highlighted, setHighlighted] = useState(0);
+  const searchInputRef = useRef(null);
+  const focusSearchRef = useRef(false);
+  const searchResults = useMemo(() => searchSidebar(groups, pageQuery), [groups, pageQuery]);
+
+  useEffect(() => setHighlighted(0), [pageQuery]);
+
+  useEffect(() => {
+    if (!collapsed && focusSearchRef.current) {
+      focusSearchRef.current = false;
+      searchInputRef.current?.focus();
+    }
+  }, [collapsed]);
+
+  useEffect(() => {
+    function handleShortcut(event) {
+      const target = event.target;
+      const typing = target instanceof HTMLElement
+        && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      const isCtrlK = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k";
+      const isSlash = event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (!isCtrlK && !isSlash) return;
+      event.preventDefault();
+      openPageSearch();
+    }
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [collapsed]); // eslint-disable-line react-hooks/exhaustive-deps -- openPageSearch reads only `collapsed`
+
+  function openPageSearch() {
+    if (collapsed) {
+      focusSearchRef.current = true;
+      setCollapsed(false);
+      return;
+    }
+    searchInputRef.current?.focus();
+    searchInputRef.current?.select();
+  }
+
+  function openSearchResult(result) {
+    if (!result) return;
+    setPageQuery("");
+    searchInputRef.current?.blur();
+    handleNavClick(result.name, result.externalUrl);
+  }
+
+  function handleSearchKeyDown(event) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setHighlighted((index) => Math.min(index + 1, Math.max(searchResults.length - 1, 0)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlighted((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      openSearchResult(searchResults[highlighted] || searchResults[0]);
+    } else if (event.key === "Escape") {
+      setPageQuery("");
+      event.currentTarget.blur();
+    }
+  }
 
   useEffect(() => {
     const activeIndex = groups.findIndex((group) => groupContainsRoute(group, current));
@@ -490,7 +560,7 @@ function SideNav({ current, collapsed, setCollapsed, onNavigate, groups = navGro
           ? true
           : Boolean(collapsedNested[branchId]);
         const hasActive = branchContainsRoute(node, current);
-        const BranchIcon = typeof node.icon === "function" ? node.icon : ShieldCheck;
+        const BranchIcon = navIconOf(node.icon);
         return (
           <div
             key={navNodeKey(node)}
@@ -524,7 +594,7 @@ function SideNav({ current, collapsed, setCollapsed, onNavigate, groups = navGro
         );
       }
 
-      const NavIcon = typeof node.icon === "function" ? node.icon : ShieldCheck;
+      const NavIcon = navIconOf(node.icon);
       const isExternal =
         (typeof node.externalUrl === "string" && /^https?:\/\//i.test(node.externalUrl))
         || node.name === "Academy Class Schedule";
@@ -558,7 +628,61 @@ function SideNav({ current, collapsed, setCollapsed, onNavigate, groups = navGro
   return (
     <aside className={`side-nav ${collapsed ? "collapsed" : ""}`}>
       <nav aria-label="Primary">
-        {groups.map((group, index) => {
+        {collapsed ? (
+          <button
+            type="button"
+            className="nav-item nav-search-collapsed"
+            onClick={openPageSearch}
+            title="Find a page (Ctrl+K)"
+            aria-label="Find a page"
+          >
+            <Search size={15} aria-hidden />
+          </button>
+        ) : (
+          <div className="nav-search" role="search">
+            <Search size={14} aria-hidden />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={pageQuery}
+              onChange={(event) => setPageQuery(event.target.value)}
+              onKeyDown={handleSearchKeyDown}
+              placeholder="Find a page"
+              aria-label="Find a page"
+              aria-controls="nav-search-results"
+              aria-activedescendant={pageQuery && searchResults[highlighted] ? `nav-search-result-${highlighted}` : undefined}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            {!pageQuery ? <kbd className="nav-search-hint" aria-hidden>Ctrl K</kbd> : null}
+          </div>
+        )}
+        {!collapsed && pageQuery.trim() ? (
+          <div id="nav-search-results" className="nav-search-results" role="listbox" aria-label="Matching pages">
+            {searchResults.length ? searchResults.map((result, index) => {
+              const ResultIcon = navIconOf(result.icon);
+              return (
+                <button
+                  key={result.name}
+                  id={`nav-search-result-${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={index === highlighted}
+                  className={`nav-item nav-search-result${index === highlighted ? " is-highlighted" : ""}${current === result.name ? " active" : ""}`}
+                  onMouseEnter={() => setHighlighted(index)}
+                  onClick={() => openSearchResult(result)}
+                >
+                  <ResultIcon size={15} aria-hidden />
+                  <span className="nav-item-text">
+                    <span>{result.label}</span>
+                    {result.section ? <small className="nav-item-subtitle">{result.section}</small> : null}
+                  </span>
+                </button>
+              );
+            }) : <p className="nav-search-empty">No pages match “{pageQuery.trim()}”.</p>}
+          </div>
+        ) : null}
+        {!collapsed && pageQuery.trim() ? null : groups.map((group, index) => {
           const key = navSectionKey(group, index);
           const title = navSectionTitle(group, index);
           const isSectionCollapsed = Boolean(collapsedSections[key]);
@@ -590,7 +714,7 @@ function SideNav({ current, collapsed, setCollapsed, onNavigate, groups = navGro
                 {groupHasNavTree(group)
                   ? renderNavTree(group.tree, 0)
                   : group.items.map(([name, Icon, externalUrl]) => {
-                      const NavIcon = typeof Icon === "function" ? Icon : ShieldCheck;
+                      const NavIcon = navIconOf(Icon);
                       const isExternal =
                         (typeof externalUrl === "string" && /^https?:\/\//i.test(externalUrl))
                         || name === "Academy Class Schedule";
@@ -898,7 +1022,8 @@ function AppShell() {
   const academyConnected = Boolean(settings?.academy?.connected);
   const visibleNavGroups = useMemo(() => {
     const permissionFiltered = filterNavGroups(navGroups, permissions, { isCreator, membership })
-      .map((group) => (isCreator ? group : { ...group, items: (group.items || []).filter(([name]) => isFleetPageVisible(name, false)) }));
+      .map((group) => (isCreator ? group : filterGroupLeaves(group, (name) => isFleetPageVisible(name, false))))
+      .filter(groupHasLeaves);
     const moduleFiltered = filterNavByEnabledModules(permissionFiltered, isModuleEnabled, {
       isCreator,
       isPlatformScope: inPlatformScope,
@@ -951,7 +1076,7 @@ function AppShell() {
     const mine = visibleEmployeeNavGroups.flatMap((group) => group.items).filter(([name]) => !departmentNames.has(name));
     if (!mine.length) return visibleNavGroups;
     const myWork = { label: "Responder Hub", description: "Your schedule, time, training and requests.", items: mine };
-    const at = visibleNavGroups.findIndex((group) => group.label === "Dashboard");
+    const at = visibleNavGroups.findIndex((group) => group.label === SIDEBAR_HOME_LABEL);
     return at < 0 ? [myWork, ...visibleNavGroups] : [...visibleNavGroups.slice(0, at + 1), myWork, ...visibleNavGroups.slice(at + 1)];
   }, [showAdminToggle, showEmployeeToggle, visibleNavGroups, visibleEmployeeNavGroups]);
   // Dashboard quick links may point at any page this person's menu offers.
