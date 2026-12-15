@@ -929,10 +929,13 @@ describe("role-aware rules", () => {
     await assertFails(setDoc(doc(ffA().firestore(), `departments/${A}/inspections/I2`), { status: "draft" }));
   });
 
-  it("inspections and preplans are only deleted by the server (reason + audit), never from the app", async () => {
+  it("inspections, preplans, occupancies, violations and systems are only deleted by the server (reason + audit), never from the app", async () => {
     await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/inspections/I1`)));
     await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/preplans/PP1`)));
     await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/preplanRevisions/RV1`)));
+    await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/occupancies/O1`)));
+    await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/violations/V1`)));
+    await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/fireProtectionSystems/S1`)));
     // The copies of deleted records: administrators read them, nobody writes them.
     await assertSucceeds(getDoc(doc(adminA().firestore(), `departments/${A}/deletedRecords/DR1`)));
     await assertFails(getDoc(doc(ffA().firestore(), `departments/${A}/deletedRecords/DR1`)));

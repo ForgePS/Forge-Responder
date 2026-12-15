@@ -1,5 +1,6 @@
 /**
- * Why an administrator deleted an inspection or preplan. The server
+ * Why an administrator deleted a record (inspection, preplan, occupancy, violation,
+ * fire protection system). The server
  * (functions/lib/recordDeletion.js) keeps the same list and refuses anything else;
  * tests/unit/recordDeletion.test.mjs checks the two match.
  */
@@ -11,6 +12,7 @@ export const DELETE_REASONS = Object.freeze([
   "Entered for the wrong occupancy or address",
   "Test or training record",
   "Business closed or building demolished",
+  "Equipment removed or replaced",
   "Replaced by a newer record",
   OTHER_DELETE_REASON,
 ]);

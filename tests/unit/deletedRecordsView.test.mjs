@@ -41,3 +41,16 @@ describe("Deleted Records page", () => {
     assert.deepEqual(snapshotFacts(rows[1]), [["Status", "published"], ["Address", "1 Main"], ["Revisions kept", "2"]]);
   });
 });
+
+describe("Deleted Records: occupancies, violations and systems", () => {
+  it("restores them for inspection administrators only", async () => {
+    const { deletedKindLabel } = await import("../../src/lib/deletedRecordsView.js");
+    for (const kind of ["occupancy", "violation", "fireProtectionSystem"]) {
+      assert.equal(canRestoreKind(kind, { manageInspectionConfig: true }), true, kind);
+      assert.equal(canRestoreKind(kind, { managePreplanConfig: true }), false, kind);
+    }
+    assert.equal(deletedKindLabel("fireProtectionSystem"), "Fire protection system");
+    assert.deepEqual(snapshotFacts({ kind: "violation", snapshot: { status: "open", codeCitation: "IFC 1031.2" } }),
+      [["Status", "open"], ["Citation", "IFC 1031.2"]]);
+  });
+});

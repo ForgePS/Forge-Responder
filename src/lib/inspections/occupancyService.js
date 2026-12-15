@@ -267,6 +267,8 @@ export async function saveOccupancyRecord(departmentId, record = {}, audit = {})
 }
 
 /**
+ * Only for the demo reset: other departments delete occupancies through
+ * deleteRecordWithReason (src/lib/recordDeletionService.js), and the rules refuse this.
  * @param {string} departmentId
  * @param {string} occupancyId
  * @param {{ actorUid?: string, actorName?: string }} [audit]
