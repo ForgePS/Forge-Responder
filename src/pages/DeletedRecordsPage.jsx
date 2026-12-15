@@ -11,6 +11,7 @@ import {
   canRestoreKind,
   canViewDeletedRecords,
   deletedKindLabel,
+  deletedRecordsScope,
   filterDeletedRecords,
   snapshotFacts,
 } from "../lib/deletedRecordsView.js";
@@ -50,13 +51,13 @@ export default function DeletedRecordsPage({ onNavigate }) {
     setLoading(true);
     setError("");
     try {
-      setRows(await listDeletedRecords(departmentId));
+      setRows(await listDeletedRecords(departmentId, { kind: deletedRecordsScope(permissions, isCreator) }));
     } catch (loadError) {
       setError(friendlyError(loadError, "Couldn't load deleted records."));
     } finally {
       setLoading(false);
     }
-  }, [allowed, departmentId]);
+  }, [allowed, departmentId, permissions, isCreator]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -94,7 +95,7 @@ export default function DeletedRecordsPage({ onNavigate }) {
     >
       <InspectionPermissionGate
         allowed={allowed}
-        description="Only administrators of inspections or preplans can see deleted records."
+        description="Only administrators of inspections, preplans or hydrants can see deleted records."
       >
         <Panel
           title="Deleted records"

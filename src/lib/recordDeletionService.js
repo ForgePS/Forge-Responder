@@ -4,7 +4,7 @@
  * keeps a copy of what was deleted and writes the audit log before deleting.
  */
 import { httpsCallable } from "firebase/functions";
-import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
+import { collection, getDocs, limit, orderBy, query, where } from "firebase/firestore";
 import { getFirebaseFunctions, getFirestoreDb } from "./firebaseClient.js";
 
 export { DELETE_REASONS, OTHER_DELETE_REASON, deleteReasonProblem } from "./recordDeletionReasons.js";
@@ -23,14 +23,14 @@ export async function deleteRecordWithReason(departmentId, { kind, recordId, rea
  * The department's deleted inspections and preplans, newest first
  * (deletedRecords; administrators only, per the Firestore rules).
  */
-export async function listDeletedRecords(departmentId, { max = 300 } = {}) {
+export async function listDeletedRecords(departmentId, { max = 300, kind = "" } = {}) {
   const db = getFirestoreDb();
   if (!db || !departmentId) return [];
-  const snap = await getDocs(query(
-    collection(db, "departments", departmentId, "deletedRecords"),
-    orderBy("deletedAt", "desc"),
-    limit(max),
-  ));
+  // Hydrant administrators may read only deleted hydrants, so they ask for just those.
+  const base = collection(db, "departments", departmentId, "deletedRecords");
+  const snap = await getDocs(kind
+    ? query(base, where("kind", "==", kind), orderBy("deletedAt", "desc"), limit(max))
+    : query(base, orderBy("deletedAt", "desc"), limit(max)));
   return snap.docs.map((row) => ({ id: row.id, ...row.data() }));
 }
 

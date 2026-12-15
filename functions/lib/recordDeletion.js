@@ -1,7 +1,7 @@
 "use strict";
 /**
- * Administrators delete an inspection, preplan, occupancy, violation or fire
- * protection system, with a reason picked from a
+ * Administrators delete an inspection, preplan, occupancy, violation, fire
+ * protection system or hydrant, with a reason picked from a
  * fixed list (src/lib/recordDeletionReasons.js keeps the same list for the RMS).
  *
  * Deleting only happens here, so it can't skip the record of it: before
@@ -100,7 +100,31 @@ const KINDS = Object.freeze({
       { collection: "fpsDeficiencies", field: "systemId" },
     ],
   },
+  // A hydrant can also come from a file shipped with the app
+  // (public/departments/{id}/hydrants.json), so removing its document would
+  // bring it back. Deleting leaves a marker (deleted: true) that every hydrant
+  // list hides (src/lib/hydrantDeletion.js); restoring replaces the marker.
+  // Its inspections, flow tests and damage reports stay as history.
+  hydrant: {
+    collection: "hydrants",
+    noun: "hydrant",
+    plural: "hydrants",
+    module: "Hydrants",
+    planModule: "hydrants",
+    permissions: ["manageWaterCompanies", "manageWaterDistricts", "editHydrants", "manageSystemSettings"],
+    label: (r) => [r.hydrant_id || r.official_hydrant_id || r.location_id, r.address || r.street || r.location].filter(Boolean).join(" · "),
+    marker: true,
+  },
 });
+
+/** What stays in a hydrant's document after it is deleted. */
+function deletedMarker(record, departmentId, archiveId, stamp) {
+  const keep = {};
+  for (const key of ["location_id", "hydrant_id", "official_hydrant_id"]) {
+    if (record[key] !== undefined && record[key] !== null && record[key] !== "") keep[key] = record[key];
+  }
+  return { ...keep, departmentId, deleted: true, deletedAt: stamp, deletedRecordId: archiveId };
+}
 
 /** Collections a restore may write back for this kind. */
 function restoreCollectionsFor(config) {
@@ -166,7 +190,8 @@ async function commitInChunks(db, ops) {
 }
 
 /** Who may manage deleted records of any kind (each kind is checked again below). */
-const ANY_ADMIN = ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings"];
+const ANY_ADMIN = ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings",
+  "manageWaterCompanies", "manageWaterDistricts", "editHydrants"];
 
 async function assertDepartmentAllows(db, request, departmentId, config, verb) {
   if (isDemoDepartment(departmentId) && !(await isPlatformCreator(db, request.auth))) {
@@ -205,7 +230,9 @@ async function restoreDeletedRecord(db, request) {
 
   const recordId = cleanId(archive.recordId, "recordId");
   const recordRef = db.doc(`departments/${departmentId}/${config.collection}/${recordId}`);
-  if ((await recordRef.get()).exists) {
+  const current = await recordRef.get();
+  // A hydrant's deleted marker is the one thing a restore may replace.
+  if (current.exists && !(config.marker && current.data()?.deleted === true)) {
     throw new HttpsError("failed-precondition", "A record with the same ID exists again, so this copy can't be restored over it.");
   }
   const allowedRelated = restoreCollectionsFor(config);
@@ -264,7 +291,9 @@ async function deleteRecordWithReason(db, request) {
 
   const recordRef = db.doc(`departments/${departmentId}/${config.collection}/${recordId}`);
   const snap = await recordRef.get();
-  if (!snap.exists) throw new HttpsError("not-found", "That record wasn't found. It may already have been deleted.");
+  if (!snap.exists || snap.data()?.deleted === true) {
+    throw new HttpsError("not-found", "That record wasn't found. It may already have been deleted.");
+  }
   const record = snap.data();
   await assertNothingDependsOn(db, departmentId, config, recordId);
   const related = await relatedDocs(db, departmentId, kind, recordId);
@@ -323,7 +352,9 @@ async function deleteRecordWithReason(db, request) {
   ]);
   await commitInChunks(db, [
     ...related.map((row) => (b) => b.delete(row.ref)),
-    (b) => b.delete(recordRef),
+    config.marker
+      ? (b) => b.set(recordRef, deletedMarker(record, departmentId, archiveRef.id, stamp))
+      : (b) => b.delete(recordRef),
   ]);
 
   return { deletedRecordId: archiveRef.id, label, relatedCount: related.length };

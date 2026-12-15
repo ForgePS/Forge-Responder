@@ -1,3 +1,4 @@
+import { withoutDeletedHydrants } from "../lib/hydrantDeletion.js";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CirclePlus, Search } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -150,7 +151,7 @@ export default function HydrantDamageReportsPage({
         const key = row.location_id || row.id;
         if (!seen.has(key)) merged.push(row);
       }
-      setHydrants(merged);
+      setHydrants(withoutDeletedHydrants(merged, tenantHydrants));
       setSelectedId((current) => current || filterDamageReportsByQueue(nextReports, queueId)[0]?.id || "");
     } catch (loadError) {
       console.error(loadError);

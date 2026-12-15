@@ -1,3 +1,4 @@
+import { withoutDeletedHydrants } from "../lib/hydrantDeletion.js";
 import { useEffect, useMemo, useState } from "react";
 import { CirclePlus, Save } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -95,7 +96,7 @@ export default function WaterDistrictsPage({ onNavigate }) {
         const key = row.location_id || row.id;
         if (!seen.has(key)) merged.push(row);
       }
-      setHydrants(merged);
+      setHydrants(withoutDeletedHydrants(merged, tenantHydrants));
       setSelectedId((current) => current || nextDistricts[0]?.id || "");
     } catch (loadError) {
       console.error(loadError);
