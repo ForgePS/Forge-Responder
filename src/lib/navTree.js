@@ -87,4 +87,22 @@ export function groupContainsRoute(group, routeName) {
   return (group.items || []).some(([name]) => name === routeName);
 }
 
+/**
+ * The group with only the pages `keep(name)` allows, sub-groups included.
+ * @param {object} group
+ * @param {(name: string) => boolean} keep
+ */
+export function filterGroupLeaves(group, keep) {
+  if (groupHasNavTree(group)) {
+    const tree = filterNavTree(group.tree, (leaf) => keep(leaf.name));
+    return { ...group, tree, items: flattenNavLeaves(tree).map((leaf) => [leaf.name, leaf.icon, leaf.externalUrl]) };
+  }
+  return { ...group, items: (group.items || []).filter(([name]) => keep(name)) };
+}
+
+/** True when the group still has a page to show. */
+export function groupHasLeaves(group) {
+  return groupNavLeavesAsItems(group).length > 0;
+}
+
 export { isNavBranch, flattenNavLeaves, filterNavTree };
