@@ -92,6 +92,8 @@ export const PARITY_PORTAL_ITEMS = [
     load: () => import("../components/employee/MyExposures.jsx") },
   { name: "My Incident Responses", icon: Radio, section: "Schedule & records",
     load: () => import("../components/employee/MyIncidentResponses.jsx") },
+  { name: "My After Action Reviews", icon: ClipboardList, section: "Requests",
+    load: () => import("../components/employee/MyAfterActionReviews.jsx") },
   { name: "My Check-in", icon: HeartHandshake, section: "Requests",
     load: () => import("../components/employee/MyCheckIn.jsx") },
 ];
