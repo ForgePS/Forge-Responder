@@ -34,6 +34,7 @@ export const PARITY_NAV_MODULES = {
   "My PPE": "ppe",
   "My Exposures": "personnel",
   "My Incident Responses": "nerisFireReports",
+  "My After Action Reviews": "nerisFireReports",
   "My Check-in": "aiAgents",
 };
 
@@ -59,6 +60,9 @@ export const PARITY_PAGE_ANY_OF = {
   "My PPE": [],
   "My Exposures": ["reportExposure"],
   "My Incident Responses": [],
+  // Participants and action item owners act on their own reviews without an AAR permission
+  // (the afterActionReviews callable's mine / submitInput / updateItem only need membership).
+  "My After Action Reviews": [],
   "My Check-in": [],
 };
 

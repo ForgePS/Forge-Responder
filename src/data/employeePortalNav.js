@@ -65,7 +65,8 @@ const baseEmployeePortalNavGroups = [
   },
 ];
 
-// The parity modules (docs/parity/PLAN.md) add My PPE, My Exposures, My Incident Responses and My Check-in.
+// The parity modules (docs/parity/PLAN.md) add My PPE, My Exposures, My Incident Responses,
+// My After Action Reviews and My Check-in.
 export const employeePortalNavGroups = withParityPortalNav(baseEmployeePortalNavGroups);
 
 /** Employee Portal menu item -> the module it belongs to (hidden when that module is off). */

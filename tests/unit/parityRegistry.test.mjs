@@ -12,7 +12,7 @@ import {
   PARITY_PERMISSION_KEYS,
   PARITY_ROLE_DEFAULTS,
 } from "../../src/data/parityPermissions.js";
-import { PARITY_PAGES, PARITY_PORTAL_ITEMS, withParityNav } from "../../src/data/parityModules.js";
+import { PARITY_PAGES, PARITY_PORTAL_BY_NAME, PARITY_PORTAL_ITEMS, withParityNav, withParityPortalNav } from "../../src/data/parityModules.js";
 import { CREATOR_PERMISSIONS } from "../../src/data/creatorPermissions.js";
 import { defaultRoles } from "../../src/data/defaultRoles.js";
 import { canAccessNavItem } from "../../src/lib/permissions.js";
@@ -74,6 +74,20 @@ describe("parity registry", () => {
     const placed = new Set(groups.flatMap((g) => g.items.map(([n]) => n)));
     for (const page of PARITY_PAGES.filter((p) => !p.prevention)) assert.ok(placed.has(page.name), page.name);
     assert.ok(groups.findIndex((g) => g.label === "PPE & SCBA") === groups.findIndex((g) => g.label === "Apparatus & Equipment") + 1);
+  });
+
+  it("puts every portal page in a portal section, with My After Action Reviews for any member", () => {
+    const groups = withParityPortalNav([
+      { label: "Schedule & records", items: [] }, { label: "Requests", items: [] },
+    ]);
+    const placed = new Set(groups.flatMap((g) => g.items.map(([n]) => n)));
+    for (const item of PARITY_PORTAL_ITEMS) assert.ok(placed.has(item.name), item.name);
+    const aar = PARITY_PORTAL_BY_NAME["My After Action Reviews"];
+    assert.equal(aar.module, "nerisFireReports");
+    // Participants act on their own reviews without an AAR permission (afterActionReviews mine/submitInput/updateItem).
+    assert.deepEqual(aar.anyOf, []);
+    assert.ok(groups.find((g) => g.label === "Requests").items.some(([n]) => n === "My After Action Reviews"));
+    assert.equal(canAccessNavItem("My After Action Reviews", {}), true);
   });
 
   it("opens pages with any one of their permissions", () => {
