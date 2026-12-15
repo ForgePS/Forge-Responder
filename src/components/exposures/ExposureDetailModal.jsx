@@ -50,9 +50,10 @@ const ACTIONS = {
 /**
  * One exposure: everything recorded, follow-ups, review, documents. Officers who
  * manage records review, close, reopen, void, add follow-ups and remove documents; the
- * member edits and adds documents until it's reviewed.
+ * member edits and adds documents until it's reviewed (not with `readOnly`: a member
+ * without reportExposure only sees their record).
  */
-export default function ExposureDetailModal({ departmentId, record, canManage, isOwn, uid, settings, onEdit, onClose, onMessage }) {
+export default function ExposureDetailModal({ departmentId, record, canManage, isOwn, readOnly = false, uid, settings, onEdit, onClose, onMessage }) {
   const [followUp, setFollowUp] = useState(null);
   const [statusAction, setStatusAction] = useState("");
   const [note, setNote] = useState("");
@@ -61,7 +62,7 @@ export default function ExposureDetailModal({ departmentId, record, canManage, i
   const { error, saving, run } = useAction((message) => { onMessage?.(message); });
   const today = todayIso();
   const open = !["closed", "voided"].includes(record.status);
-  const memberCanEdit = isOwn && record.status === "reported";
+  const memberCanEdit = isOwn && !readOnly && record.status === "reported";
   const med = record.medicalEvaluation || {};
 
   async function doStatus() {

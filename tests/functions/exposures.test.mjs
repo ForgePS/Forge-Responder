@@ -64,6 +64,7 @@ beforeEach(async () => {
       { id: "P-2", firstName: "Bo", lastName: "Diaz" },
       { id: "P-3", name: "Cy Unlinked" },
       { id: "P-HO", name: "Hal Officer" },
+      { id: "P-RO", name: "Rae Readonly" },
     ],
   });
   await db.doc(`departments/${A}/lists/hlfd-rms-neris-fire-reports`).set({
@@ -77,6 +78,8 @@ beforeEach(async () => {
     member(A, "bc-a", ["battalionChief"]),
     member(A, "ho-a", ["healthOfficer"], { personnelId: "P-HO" }),
     member(A, "none-a", ["nothing"]),
+    member(A, "ro-a", ["readOnly"], { personnelId: "P-RO" }),
+    member(A, "gone-a", ["readOnly"], { status: "inactive" }),
     member(B, "chief-b", ["fireChief"]),
   ]);
 });
@@ -221,11 +224,41 @@ describe("a member's history", () => {
     await report("ff-b");
     await expectCode(svc.memberHistory(db, req("ff-a", { personnelId: "P-2" })), "permission-denied", /own/);
     await expectCode(svc.memberHistory(db, req("ff-a", { memberUid: "ff-b" })), "permission-denied");
-    await expectCode(svc.memberHistory(db, req("none-a", {})), "permission-denied");
     await expectCode(svc.memberHistory(db, req("chief-b", { personnelId: "P-2" })), "permission-denied");
     const theirs = await svc.memberHistory(db, req("bc-a", { personnelId: "P-2" }));
     assert.equal(theirs.exposures.length, 1);
     assert.equal(theirs.member.memberUid, "ff-b");
+  });
+
+  it("any active member reads their own history, even without reportExposure (read-only role); writes stay gated", async () => {
+    const enteredForMe = await report("ho-a", { personnelId: "P-RO", type: "noise" });
+    await report("ff-a");
+    const hr = await svc.saveHealthRecord(db, req("ho-a", { requestId: rid(), record: { personnelId: "P-RO", type: "physical", date: "2026-03-01", result: "cleared" } }));
+    const mine = await svc.memberHistory(db, req("ro-a", {}));
+    assert.deepEqual(mine.exposures.map((e) => e.id), [enteredForMe.exposureId]);
+    assert.deepEqual(mine.healthRecords.map((r) => r.id), [hr.recordId]);
+    assert.equal(mine.member.name, "Rae Readonly");
+    // Export of their own history works too (and is audited).
+    await svc.memberHistory(db, req("ro-a", { exportFormat: "csv" }));
+    assert.ok((await audit()).some((a) => a.action === "exposure.history.exported" && /their own/.test(a.summary)));
+    // A member with no exposure permission at all gets their own (empty) history.
+    const none = await svc.memberHistory(db, req("none-a", {}));
+    assert.deepEqual([none.exposures.length, none.healthRecords.length], [0, 0]);
+    // Only their own: not anyone else's, and no voided/withdrawn records.
+    await expectCode(svc.memberHistory(db, req("ro-a", { personnelId: "P-1" })), "permission-denied", /own/);
+    await expectCode(svc.memberHistory(db, req("ro-a", { memberUid: "ff-a" })), "permission-denied", /own/);
+    const noVoided = await svc.memberHistory(db, req("ro-a", { includeVoided: true }));
+    assert.equal(noVoided.exposures.length, 1);
+    // Writes still need reportExposure / manageExposureRecords.
+    await expectCode(report("ro-a"), "permission-denied");
+    await expectCode(svc.saveMyHealthRecord(db, req("ro-a", { requestId: rid(), record: { type: "physical", date: "2026-03-01" } })), "permission-denied");
+    await expectCode(svc.withdrawMyHealthRecord(db, req("ro-a", { recordId: hr.recordId })), "permission-denied");
+    // Inactive members, other departments, signed-out callers and a plan without Personnel are refused.
+    await expectCode(svc.memberHistory(db, req("gone-a", {})), "permission-denied");
+    await expectCode(svc.memberHistory(db, { data: { departmentId: B } , auth: auth("ro-a") }), "permission-denied");
+    await expectCode(svc.memberHistory(db, { data: { departmentId: A } }), "unauthenticated");
+    await db.doc(`platformEntitlements/${A}`).set({ modules: ["schedule"] });
+    await expectCode(svc.memberHistory(db, req("ro-a", {})), "permission-denied", /plan/);
   });
 
   it("records each export in the audit log and leaves voided records out", async () => {

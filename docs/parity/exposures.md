@@ -6,8 +6,10 @@ scaffold. This workstream adds no new permissions or menu items.
 
 ## What was built
 
-- **Exposure records.** Members report their own exposures from the Employee Portal
-  (**My Exposures**). Officers with `manageExposureRecords` record exposures for any
+- **Exposure records.** Every active member sees their own exposure and health records
+  in the Employee Portal (**My Exposures**), whatever their exposure permissions: it is
+  their own record. Members with `reportExposure` also report their own exposures there;
+  without it the page is read-only. Officers with `manageExposureRecords` record exposures for any
   member from **Health & Exposure**. Each record has:
   - the type: fire smoke, hazmat, bloodborne, airborne, carcinogen, noise, heat, PFAS from
     gear, or other
@@ -169,9 +171,9 @@ transaction, so a retried request replays instead of creating a duplicate. Edits
 | `exposureWithdrawMyHealthRecord` | report or manage, own only | Withdraw the caller's own pending record (kept, not deleted) |
 | `exposureVerifyHealthRecord` | manage, not own | Verify or reject (reason) a member's pending record |
 | `exposureSaveSettings` | manage | Intervals, warning window, required records |
-| `exposureMemberHistory` | report (own), view or manage (anyone) | One member's exposures, health records and settings; `exportFormat` records an export |
+| `exposureMemberHistory` | any active member (own), view or manage (anyone) | One member's exposures, health records and settings; `exportFormat` records an export |
 
-All of them check membership, the permission and the `personnel` plan module through
+All of them check membership, the permission (none for a member's own history) and the `personnel` plan module through
 `common.resolveCaller`. No AI is used in this workstream.
 
 ## Files

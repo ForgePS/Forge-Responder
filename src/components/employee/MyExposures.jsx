@@ -18,6 +18,9 @@ import "../../styles/exposures.css";
  * what's due, and exports their history for a claim.
  * Records come from the exposureMemberHistory callable (the member can't read the
  * collections directly), so the list is reloaded after each change.
+ * Every member opens the page and sees their own records; reporting, adding, editing,
+ * withdrawing and attaching need reportExposure (or manageExposureRecords), the same
+ * check the server makes, so without it the page is read-only.
  */
 export default function MyExposures({ user, permissions, isCreator, membership, person }) {
   const { departmentId, profile, isModuleEnabled } = useTenant();
@@ -82,6 +85,9 @@ export default function MyExposures({ user, permissions, isCreator, membership, 
       {error ? <div className="checklist-missing-alert" role="alert">{error}</div> : null}
       {message ? <div className="df-success" role="status">{message}</div> : null}
       {loading && !history ? <div className="page-loading" role="status">Loading your records…</div> : null}
+      {history && !canReport ? (
+        <p className="occupancy-muted">You can see your own records here. To report an exposure or add a health record, ask your health and safety officer, or ask an administrator for permission to report exposures.</p>
+      ) : null}
       {history ? (
         <MemberHistoryView departmentId={departmentId} history={history} departmentName={profile?.name || ""}
           onReport={canReport ? () => setModal({ kind: "report" }) : null}
@@ -95,12 +101,12 @@ export default function MyExposures({ user, permissions, isCreator, membership, 
           onClose={() => setModal(null)} onDone={done} />
       ) : null}
       {openExposure ? (
-        <ExposureDetailModal departmentId={departmentId} record={openExposure} canManage={false} isOwn uid={user?.uid}
+        <ExposureDetailModal departmentId={departmentId} record={openExposure} canManage={false} isOwn readOnly={!canReport} uid={user?.uid}
           settings={history?.settings} onEdit={() => setModal({ kind: "edit", id: openExposure.id })}
           onClose={() => setModal(null)} onMessage={changed} />
       ) : null}
       {openHealth ? (
-        <HealthRecordDetailModal departmentId={departmentId} record={openHealth} canManage={false} selfService
+        <HealthRecordDetailModal departmentId={departmentId} record={openHealth} canManage={false} selfService readOnly={!canReport}
           uid={user?.uid} personnelId={myPersonnelId}
           onEdit={() => setModal({ kind: "editHealth", id: openHealth.id })}
           onClose={() => setModal(null)} onMessage={changed} />
