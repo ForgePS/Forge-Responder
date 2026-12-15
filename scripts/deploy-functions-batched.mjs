@@ -21,6 +21,13 @@
  * deployed when functions/ is the same as at that commit (the last successful
  * deploy). Without --since, every function is deployed.
  *
+ * --force answers the CLI's confirmations, which --non-interactive would
+ * otherwise turn into errors: a new function with retry turned on ("Pass the
+ * --force option to deploy functions with a failure policy"), an event type
+ * change, min instances. It cannot delete anything outside the batch: with
+ * --only, the CLI deletes only functions named in it, and every name in a
+ * batch comes from functions/index.js.
+ *
  * Batches that fail are retried once at the end; the script exits non-zero if
  * any still fail. To finish a run that stopped partway, pass --start-at with the
  * first batch number that did not deploy.
@@ -123,7 +130,7 @@ function functionNames(projectId) {
 function deployBatch(project, batch) {
   const result = spawnSync(
     "npx",
-    ["firebase", "deploy", "--only", onlyArgument(batch), "--project", project, "--non-interactive"],
+    ["firebase", "deploy", "--only", onlyArgument(batch), "--project", project, "--non-interactive", "--force"],
     { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"], shell: process.platform === "win32" },
   );
   return result.status === 0;
