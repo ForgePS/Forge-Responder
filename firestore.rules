@@ -1031,8 +1031,9 @@ service cloud.firestore {
       // Culture Check answers (cultureInterviews) and round keys (cultureRoundKeys) are never
       // readable by anyone in the browser, the department admin and platform staff included;
       // members reach their own answers through callables while the round is open.
-      // Community feedback: survey tokens, contacts and opt-outs are server-only; staff
-      // read surveys (contact masked), settings and summaries.
+      // Community feedback: survey tokens, contacts, opt-outs and the per-contact frequency
+      // ledger (communityFeedbackContactLedger, automatic post-incident surveys) are
+      // server-only; staff read surveys (contact masked), settings and summaries.
       return (collection.matches("culture(Rounds|Summaries|Settings)")
           && parityModuleOn(departmentId, "aiAgents")
           && memberCanAny(departmentId, ["viewCultureInsights", "manageCultureCheck"]))

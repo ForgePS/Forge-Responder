@@ -17,10 +17,15 @@
  *   summaries, and can reply (AI drafts; a person edits and sends).
  * - The contact is kept apart (communityFeedbackContacts, unreadable from the browser);
  *   staff see it masked.
+ * - Automatic post-incident surveys (./autoSurvey.js) queue surveys marked `automatic`
+ *   when a NERIS report is completed; they go out through sendDue like any queued survey,
+ *   under the automation's own switch and quiet hours. Every survey to a contact is noted
+ *   in communityFeedbackContactLedger (server-only) for the automation's frequency cap.
  */
 const { HttpsError } = require("firebase-functions/v2/https");
 const common = require("../common");
 const logic = require("./logic");
+const autoLogic = require("./autoSurveyLogic");
 const ai = require("./ai");
 const { isDemoDepartment, logDemoOutbound, DEMO_OUTBOUND_MESSAGE } = require("../../demoGuard");
 const { safeAppOrigin, loadDepartmentName } = require("../../invites");
@@ -46,11 +51,20 @@ const DEFAULT_SETTINGS = {
   expiryDays: DEFAULT_EXPIRY_DAYS,
   followUpEnabled: true,
   senderName: "",
+  autoSurvey: autoLogic.DEFAULT_AUTO_SURVEY,
 };
 
 async function loadSettings(db, departmentId) {
   const snap = await db.doc(`${col(departmentId, "communityFeedbackSettings")}/main`).get();
-  return { ...DEFAULT_SETTINGS, ...(snap.data() || {}) };
+  const data = snap.data() || {};
+  return { ...DEFAULT_SETTINGS, ...data, autoSurvey: autoLogic.normalizeAutoSurvey(data.autoSurvey) };
+}
+
+/** Note a survey to a contact in the frequency ledger (inside the caller's transaction). */
+function noteContactInLedger(db, tx, departmentId, channel, contact, surveyId, at) {
+  if (!contact || channel === "link") return;
+  tx.set(db.doc(`${col(departmentId, "communityFeedbackContactLedger")}/${autoLogic.contactKey(channel, contact)}`),
+    { channel, lastSurveyId: surveyId, lastSurveyAt: at }, { merge: true });
 }
 
 async function departmentInfo(db, departmentId, settings) {
@@ -78,8 +92,9 @@ async function recordOptOut(db, departmentId, channel, contact, source) {
     .set({ channel, source, at: common.nowIso() }, { merge: true });
 }
 
-function invitationText({ channel, departmentName, incidentDate, url, expiryDays = DEFAULT_EXPIRY_DAYS }) {
+function invitationText({ channel, departmentName, incidentDate, url, expiryDays = DEFAULT_EXPIRY_DAYS, template = "standard" }) {
   const when = dateLabel(incidentDate);
+  if (template === "brief") return autoLogic.briefInvitation({ channel, departmentName, when, url });
   if (channel === "sms") {
     return { body: `${departmentName}: thank you for letting us help on ${when}. Would you tell us how we did? It takes a minute: ${url} Reply STOP to opt out.` };
   }
@@ -109,7 +124,7 @@ async function issueAndSend(db, departmentId, surveyId, ctx, { actor = null, set
   const [surveySnap, contactSnap] = await Promise.all([surveyRef.get(), contactRef.get()]);
   const survey = surveySnap.data();
   if (!survey) throw new HttpsError("not-found", "Survey not found.");
-  if (["completed", "cancelled", "opted_out"].includes(survey.status)) {
+  if (["completed", "cancelled", "opted_out", "skipped"].includes(survey.status)) {
     throw new HttpsError("failed-precondition", "This survey is closed and can't be sent again.");
   }
   const contact = contactSnap.data()?.contact || "";
@@ -138,7 +153,7 @@ async function issueAndSend(db, departmentId, surveyId, ctx, { actor = null, set
       sendResult = "demo";
       message = `${DEMO_OUTBOUND_MESSAGE} Use the link to try the survey.`;
     } else {
-      const content = invitationText({ channel, departmentName: info.name, incidentDate: survey.incidentDate, url, expiryDays: Number(settings.expiryDays || DEFAULT_EXPIRY_DAYS) });
+      const content = invitationText({ channel, departmentName: info.name, incidentDate: survey.incidentDate, url, expiryDays: Number(settings.expiryDays || DEFAULT_EXPIRY_DAYS), template: survey.template });
       if (channel === "sms") {
         const r = await ctx.sendSms(contact, content.body);
         sendResult = r.status;
@@ -178,7 +193,7 @@ async function issueAndSend(db, departmentId, surveyId, ctx, { actor = null, set
       origin: base,
       updatedAt: at,
     });
-    const caller = actor || { departmentId, uid: "system", name: "Automatic sending" };
+    const caller = actor || { departmentId, uid: "system", name: survey.automatic ? "Automatic post-incident survey" : "Automatic sending" };
     common.auditEvent(db, tx, caller, AUDIT, { action: "survey.send", recordType: "communityFeedbackSurvey", recordId: surveyId, summary: `${channel}: ${sendResult}` });
   });
   return { status, message, ...(returnUrl ? { url: returnUrl } : {}) };
@@ -197,13 +212,18 @@ async function saveSettings(db, request) {
     expiryDays: Number.isFinite(expiry) ? Math.min(30, Math.max(1, expiry)) : DEFAULT_EXPIRY_DAYS,
     followUpEnabled: s.followUpEnabled !== false,
     senderName: common.text(s.senderName, 80),
+    // Automatic post-incident surveys: only changed when the request carries them.
+    ...(s.autoSurvey && typeof s.autoSurvey === "object" ? { autoSurvey: autoLogic.normalizeAutoSurvey(s.autoSurvey) } : {}),
     updatedAt: common.nowIso(),
     updatedBy: caller.uid,
     updatedByName: caller.name,
   };
+  const autoSummary = data.autoSurvey
+    ? `; post-incident surveys ${data.autoSurvey.enabled ? `on (${data.autoSurvey.delayHours} h, ${data.autoSurvey.channel}, cap ${data.autoSurvey.capDays} d)` : "off"}`
+    : "";
   await db.runTransaction(async (tx) => {
     tx.set(db.doc(`${col(caller.departmentId, "communityFeedbackSettings")}/main`), data, { merge: true });
-    common.auditEvent(db, tx, caller, AUDIT, { action: "settings.save", recordType: "communityFeedbackSettings", recordId: "main", summary: `Automatic sending ${data.autoSendEnabled ? "on" : "off"}` });
+    common.auditEvent(db, tx, caller, AUDIT, { action: "settings.save", recordType: "communityFeedbackSettings", recordId: "main", summary: `Automatic sending ${data.autoSendEnabled ? "on" : "off"}${autoSummary}` });
   });
   return { settings: data };
 }
@@ -271,6 +291,7 @@ async function createSurvey(db, request, ctx = {}) {
     });
     if (channel !== "link") {
       tx.create(db.doc(`${col(caller.departmentId, "communityFeedbackContacts")}/${surveyId}`), { channel, contact, createdAt: at });
+      noteContactInLedger(db, tx, caller.departmentId, channel, contact, surveyId, at);
     }
     common.auditEvent(db, tx, caller, AUDIT, { action: "survey.create", recordType: "communityFeedbackSurvey", recordId: surveyId, summary: `${type.label} on ${incidentDate} by ${channel}${send === "queue" ? " (queued)" : ""}` });
   });
@@ -304,7 +325,12 @@ async function cancelSurvey(db, request) {
   return { ok: true };
 }
 
-/** Hourly: send queued surveys whose time has come, for departments with automatic sending on, in local daytime. */
+/**
+ * Hourly: send queued surveys whose time has come. The one send path for queued surveys:
+ * - queued by staff: only while automatic sending is on, between 9:00 and 20:00 local time;
+ * - queued by the post-incident automation (`automatic: true`): only while the automation is
+ *   on, outside its quiet hours.
+ */
 async function sendDue(db, ctx = {}) {
   const now = clock(ctx);
   const snap = await db.collectionGroup("communityFeedbackSurveys").where("status", "==", "queued").get();
@@ -314,19 +340,23 @@ async function sendDue(db, ctx = {}) {
     if (!departmentId) continue;
     if (String(doc.data().sendAfter || "") > new Date(now).toISOString()) continue;
     if (!byDept.has(departmentId)) byDept.set(departmentId, []);
-    byDept.get(departmentId).push(doc.id);
+    byDept.get(departmentId).push({ id: doc.id, automatic: doc.data().automatic === true });
   }
   let sent = 0;
-  for (const [departmentId, ids] of byDept) {
+  for (const [departmentId, queued] of byDept) {
     const settings = await loadSettings(db, departmentId);
-    if (!settings.autoSendEnabled) continue;
+    if (!settings.autoSendEnabled && !settings.autoSurvey.enabled) continue;
     try {
       await common.assertModuleOn(db, departmentId, MODULE);
     } catch {
       continue;
     }
     const info = await departmentInfo(db, departmentId, settings);
-    if (!logic.withinSendingHours(new Date(now), info.timeZone)) continue;
+    const at = new Date(now);
+    const manualOk = settings.autoSendEnabled && logic.withinSendingHours(at, info.timeZone);
+    const autoOk = settings.autoSurvey.enabled
+      && !autoLogic.inQuietHours(at, info.timeZone, settings.autoSurvey.quietStartHour, settings.autoSurvey.quietEndHour);
+    const ids = queued.filter((q) => (q.automatic ? autoOk : manualOk)).map((q) => q.id);
     for (const id of ids.slice(0, 100)) {
       try {
         const r = await issueAndSend(db, departmentId, id, ctx, { settings });
@@ -679,9 +709,13 @@ async function handleInboundSms(db, { from, body }) {
 }
 
 module.exports = {
+  MODULE,
+  AUDIT,
   VIEW,
   MANAGE,
   DEFAULT_SETTINGS,
+  loadSettings,
+  departmentInfo,
   saveSettings,
   createSurvey,
   sendSurvey,
