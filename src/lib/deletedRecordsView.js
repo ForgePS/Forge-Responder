@@ -3,12 +3,14 @@
  * Who may restore each kind matches functions/lib/recordDeletion.js.
  */
 const INSPECTION_ADMIN = ["manageInspectionConfig", "manageSystemSettings"];
+const HYDRANT_ADMIN = ["manageWaterCompanies", "manageWaterDistricts", "editHydrants", "manageSystemSettings"];
 const RESTORE_KEYS = {
   inspection: INSPECTION_ADMIN,
   preplan: ["managePreplanConfig", ...INSPECTION_ADMIN],
   occupancy: INSPECTION_ADMIN,
   violation: INSPECTION_ADMIN,
   fireProtectionSystem: INSPECTION_ADMIN,
+  hydrant: HYDRANT_ADMIN,
 };
 
 export const DELETED_RECORD_KINDS = [
@@ -18,6 +20,7 @@ export const DELETED_RECORD_KINDS = [
   { id: "occupancy", label: "Occupancies" },
   { id: "violation", label: "Violations" },
   { id: "fireProtectionSystem", label: "Fire protection systems" },
+  { id: "hydrant", label: "Hydrants" },
 ];
 
 /** "Inspection", "Fire protection system"… for a badge. */
@@ -28,13 +31,25 @@ export function deletedKindLabel(kind) {
     occupancy: "Occupancy",
     violation: "Violation",
     fireProtectionSystem: "Fire protection system",
+    hydrant: "Hydrant",
   }[kind] || "Record";
 }
 
-/** Who opens the page: any administrator of inspections or preplans. */
+/** Who opens the page: any administrator of inspections, preplans or hydrants. */
 export function canViewDeletedRecords(permissions = {}, isCreator = false) {
   return Boolean(isCreator)
-    || ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings"].some((key) => permissions?.[key] === true);
+    || ["manageInspectionConfig", "managePreplanConfig", ...HYDRANT_ADMIN].some((key) => permissions?.[key] === true);
+}
+
+/**
+ * What this person may list: every deleted record ("") or only hydrants
+ * ("hydrant"), matching the Firestore rules on deletedRecords.
+ */
+export function deletedRecordsScope(permissions = {}, isCreator = false) {
+  if (isCreator) return "";
+  return ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings"].some((key) => permissions?.[key] === true)
+    ? ""
+    : "hydrant";
 }
 
 /** Whether this person may restore a deleted record of this kind. */
@@ -94,6 +109,12 @@ export function snapshotFacts(row = {}) {
       ["Occupancy", s.occupancyName],
       ["Last test", s.lastTestAt],
       ["Tests, impairments and deficiencies kept", kept],
+    ],
+    hydrant: [
+      ["Status", s.status],
+      ["Address", s.address || s.street || s.location],
+      ["District", s.district],
+      ["Provider", s.provider || s.water_assoc],
     ],
   }[row.kind] || [["Status", s.status]];
   return facts.filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== "")

@@ -24,6 +24,7 @@ import {
 } from "../../lib/alertDashboardService.js";
 import { ensureDepartmentGoogleMaps, loadGoogleMapsScript } from "../../lib/googleApisService.js";
 import { loadStaticHydrants, loadTenantHydrantRecords } from "../../lib/hydrantTenantService.js";
+import { withoutDeletedHydrants } from "../../lib/hydrantDeletion.js";
 import { syncActive911Alerts } from "../../lib/active911Service.js";
 
 function decodePolyline(encoded = "", googleMaps) {
@@ -147,7 +148,7 @@ export default function AlertDashboardView({
         loadStaticHydrants(departmentId),
         publicMode ? Promise.resolve([]) : loadTenantHydrantRecords(departmentId),
       ]);
-      if (!cancelled) setHydrants([...staticHydrants, ...tenantHydrants]);
+      if (!cancelled) setHydrants(withoutDeletedHydrants([...staticHydrants, ...tenantHydrants], tenantHydrants));
     }
     loadHydrants();
     return () => { cancelled = true; };

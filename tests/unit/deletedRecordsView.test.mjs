@@ -54,3 +54,22 @@ describe("Deleted Records: occupancies, violations and systems", () => {
       [["Status", "open"], ["Citation", "IFC 1031.2"]]);
   });
 });
+
+describe("deleted hydrants", () => {
+  it("hydrant administrators see only deleted hydrants", async () => {
+    const { deletedRecordsScope } = await import("../../src/lib/deletedRecordsView.js");
+    assert.equal(canViewDeletedRecords({ editHydrants: true }), true);
+    assert.equal(deletedRecordsScope({ editHydrants: true }), "hydrant");
+    assert.equal(deletedRecordsScope({ manageInspectionConfig: true, editHydrants: true }), "");
+    assert.equal(deletedRecordsScope({}, true), "");
+    assert.equal(canRestoreKind("hydrant", { manageWaterDistricts: true }), true);
+    assert.equal(canRestoreKind("hydrant", { manageInspectionConfig: true }), false);
+  });
+
+  it("hydrant lists drop deleted markers and the shipped hydrants they match", async () => {
+    const { withoutDeletedHydrants } = await import("../../src/lib/hydrantDeletion.js");
+    const tenant = [{ location_id: "L1", hydrant_id: "H1", deleted: true }, { location_id: "L2", hydrant_id: "H2" }];
+    const shipped = [{ location_id: "L1", hydrant_id: "H1" }, { location_id: "L3", hydrant_id: "H3" }];
+    assert.deepEqual(withoutDeletedHydrants([...shipped, ...tenant], tenant).map((h) => h.hydrant_id), ["H3", "H2"]);
+  });
+});

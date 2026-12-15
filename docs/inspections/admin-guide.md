@@ -36,11 +36,15 @@ Administrators can delete these records, picking a reason from the list (and add
 | Occupancy | The occupancy's detail panel on Occupancies | Manage inspection settings or System settings |
 | Violation | The violation's detail panel on Open Violations | Manage inspection settings or System settings |
 | Fire protection system | **Delete system** in the system's detail panel | Manage inspection settings or System settings |
+| Hydrant | **Delete** in the hydrant's info on Hydrant Overview | Edit hydrants, Manage water companies, Manage water districts or System settings |
 
 - Deleting a preplan also deletes its revisions and restricted answers. Deleting a fire protection system also deletes
   its test reports, impairments and deficiencies.
 - An occupancy can't be deleted while inspections, preplans, fire protection systems or violations still point at
   it. The message says how many of each are left.
+- A hydrant can also come from the hydrant file shipped with the app, so deleting one leaves a marker in its record
+  that hides it from every hydrant list and map. Its inspections, flow tests and damage reports are kept. Hydrant
+  administrators who don't also manage inspections see only deleted hydrants on Deleted Records.
 - Before anything is removed, the server keeps a copy of everything deleted, with who deleted it, when and why, in
   `deletedRecords` (administrators only), and writes the deletion to the audit log. These records can't be deleted
   any other way. Deleting is turned off in the public demo.

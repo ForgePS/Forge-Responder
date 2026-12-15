@@ -57,6 +57,8 @@ beforeEach(async () => {
     db.doc(`departments/${A}/fpsTestReports/T-1`).set({ id: "T-1", systemId: "FPS-1", result: "pass" }),
     db.doc(`departments/${A}/fpsDeficiencies/D-1`).set({ id: "D-1", systemId: "FPS-1" }),
     db.doc(`departments/${A}/fpsTestReports/T-OTHER`).set({ id: "T-OTHER", systemId: "FPS-2" }),
+    db.doc(`departments/${A}/hydrants/LOC-1-H-1`).set({ location_id: "LOC-1", hydrant_id: "H-1", address: "1 Main", status: "In Service", district: "2" }),
+    db.doc(`departments/${A}/hydrantInspections/HI-1`).set({ id: "HI-1", hydrant_id: "H-1" }),
   ]);
 });
 
@@ -207,5 +209,42 @@ describe("occupancies, violations and fire protection systems", () => {
   it("only administrators delete them", async () => {
     await expectCode(deleteRecordWithReason(db, req("ff-a", { departmentId: A, kind: "violation", recordId: "VIO-1", reason: "Duplicate record" })), "permission-denied");
     await expectCode(deleteRecordWithReason(db, req("chief-b", { departmentId: A, kind: "fireProtectionSystem", recordId: "FPS-1", reason: "Duplicate record" })), "permission-denied");
+  });
+});
+
+describe("hydrants", () => {
+  const ref = () => db.doc(`departments/${A}/hydrants/LOC-1-H-1`);
+  const del = (uid = "chief-a") => deleteRecordWithReason(db, req(uid, { departmentId: A, kind: "hydrant", recordId: "LOC-1-H-1", reason: "Equipment removed or replaced" }));
+
+  it("leaves a deleted marker (so the shipped hydrant file can't bring it back) and keeps its history", async () => {
+    const { deletedRecordId, label } = await del();
+    assert.equal(label, "H-1 · 1 Main");
+    const marker = (await ref().get()).data();
+    assert.deepEqual(
+      { ...marker, deletedAt: "x" },
+      { location_id: "LOC-1", hydrant_id: "H-1", departmentId: A, deleted: true, deletedAt: "x", deletedRecordId },
+    );
+    assert.equal((await db.doc(`departments/${A}/hydrantInspections/HI-1`).get()).exists, true);
+    // Already deleted.
+    await expectCode(del(), "not-found");
+  });
+
+  it("restores over its marker", async () => {
+    const { deletedRecordId } = await del();
+    await restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId }));
+    const back = (await ref().get()).data();
+    assert.equal(back.deleted, undefined);
+    assert.equal(back.district, "2");
+  });
+
+  it("won't restore over a hydrant saved again under the same id", async () => {
+    const { deletedRecordId } = await del();
+    await ref().set({ location_id: "LOC-1", hydrant_id: "H-1", status: "In Service" });
+    await expectCode(restoreDeletedRecord(db, req("chief-a", { departmentId: A, deletedRecordId })), "failed-precondition");
+  });
+
+  it("only hydrant administrators delete one", async () => {
+    await expectCode(del("ff-a"), "permission-denied");
+    assert.equal((await ref().get()).data().deleted, undefined);
   });
 });

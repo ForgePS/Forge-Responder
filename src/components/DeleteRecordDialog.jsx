@@ -15,17 +15,20 @@ export const DELETE_KIND_NOUN = {
   occupancy: "occupancy",
   violation: "violation",
   fireProtectionSystem: "fire protection system",
+  hydrant: "hydrant",
 };
 const GOES_WITH = {
   preplan: ", with all of its revisions",
   fireProtectionSystem: ", with its test reports, impairments and deficiencies",
+  hydrant: " from every hydrant list and map (its inspections, flow tests and damage reports are kept)",
 };
 
 /**
  * Administrators delete a record (see DELETE_KIND_NOUN). The reason comes from a fixed
  * list; who, when and why go in the audit log with a copy of the record.
  */
-export default function DeleteRecordDialog({ open, kind, departmentId, recordId, label, onCancel, onDeleted }) {
+/** prepare: optional async step before deleting (a hydrant from the shipped file is saved first). */
+export default function DeleteRecordDialog({ open, kind, departmentId, recordId, label, prepare, onCancel, onDeleted }) {
   const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,6 +54,7 @@ export default function DeleteRecordDialog({ open, kind, departmentId, recordId,
     setBusy(true);
     setError("");
     try {
+      if (prepare) await prepare();
       const result = await deleteRecordWithReason(departmentId, { kind, recordId, reason, notes: notes.trim() });
       setReason("");
       setNotes("");

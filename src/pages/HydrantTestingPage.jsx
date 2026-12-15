@@ -43,11 +43,15 @@ import {
   persistHydrantUpdateWithDevMirror,
   saveLocalHydrantOverride,
   saveTenantHydrantCollectionRecord,
+  saveTenantHydrantRecord,
+  removeLocalHydrantOverride,
   deleteTenantHydrantCollectionRecord,
   updateHydrantList,
   writeHydrantLocalJson,
 } from "../lib/hydrantTenantService.js";
 import HydrantImportSection from "../components/hydrants/HydrantImportSection.jsx";
+import DeleteRecordDialog from "../components/DeleteRecordDialog.jsx";
+import { deletedHydrantKeys, matchesDeletedHydrant } from "../lib/hydrantDeletion.js";
 import HydrantActivityImportSection from "../components/hydrants/HydrantActivityImportSection.jsx";
 import {
   buildHydrantDetailExportFilename,
@@ -1388,7 +1392,7 @@ function QuickDamageReportModal({ hydrant, departmentId, actor, onClose, onDone 
   );
 }
 
-function HydrantInfoModal({ hydrant, sessionReady, onClose, onEdit, onFlowTest, onInspection, onReportDamage }) {
+function HydrantInfoModal({ hydrant, sessionReady, onClose, onEdit, onDelete, onFlowTest, onInspection, onReportDamage }) {
   if (!hydrant) return null;
   const details = [
     ["Hydrant ID", hydrant.hydrant_id],
@@ -1431,6 +1435,7 @@ function HydrantInfoModal({ hydrant, sessionReady, onClose, onEdit, onFlowTest, 
           <button className="secondary" disabled={!sessionReady} onClick={onInspection}><ClipboardCheck size={16} /> Inspection</button>
           <button className="secondary" disabled={!sessionReady} onClick={onFlowTest}><Gauge size={16} /> Flow Test</button>
           {onEdit ? <button className="primary" disabled={!sessionReady} onClick={onEdit}><Edit3 size={16} /> Edit</button> : null}
+          {onDelete ? <button className="secondary danger-button" onClick={onDelete}>Delete</button> : null}
         </div>
       </section>
     </div>
@@ -4005,6 +4010,8 @@ export default function HydrantTestingPage({
   actor = null,
   // Edit hydrant details and import hydrant data (editHydrants).
   canEditHydrants = true,
+  // Delete a hydrant with a reason (hydrant administrators; the server checks again).
+  canDeleteHydrants = false,
 } = {}) {
   syncHydrantTenant(departmentId, profile, personnel);
 
@@ -4040,6 +4047,7 @@ export default function HydrantTestingPage({
   const [detailHydrant, setDetailHydrant] = useState(null);
   const [editorHydrant, setEditorHydrant] = useState(null);
   const [damageHydrant, setDamageHydrant] = useState(null);
+  const [deletingHydrant, setDeletingHydrant] = useState(null);
   const fieldAppMode = mode === "fieldApp";
   const [tab, setTab] = useState(() => (fieldAppMode ? "app" : initialTab || resolveInitialHydrantTab({ embedded, preferDashboard: !embedded })));
   const [fireFormsView, setFireFormsView] = useState(() => window.location.pathname.toLowerCase().startsWith("/pre-fire-plans") ? "plans" : "forms");
@@ -4131,6 +4139,28 @@ export default function HydrantTestingPage({
     setToast("Shift session reset");
   }
 
+  const hydrantDeleteDialog = (
+    <DeleteRecordDialog
+      open={Boolean(deletingHydrant)}
+      kind="hydrant"
+      departmentId={hydrantDepartmentId}
+      recordId={deletingHydrant ? hydrantFirebaseDocId(deletingHydrant.location_id, deletingHydrant.hydrant_id) : ""}
+      label={deletingHydrant ? [deletingHydrant.hydrant_id || deletingHydrant.location_id, deletingHydrant.address].filter(Boolean).join(" · ") : ""}
+      // A hydrant from the shipped file has no database record yet; save one so the server can mark it deleted.
+      prepare={async () => { await saveTenantHydrantRecord(hydrantDepartmentId, deletingHydrant); }}
+      onCancel={() => setDeletingHydrant(null)}
+      onDeleted={({ label, reason }) => {
+        const gone = deletingHydrant;
+        setDeletingHydrant(null);
+        removeLocalHydrantOverride(hydrantDepartmentId, gone);
+        const keys = deletedHydrantKeys([{ ...gone, deleted: true }]);
+        setHydrants((list) => list.filter((row) => !matchesDeletedHydrant(row, keys)));
+        setSelected((current) => (current && matchesDeletedHydrant(current, keys) ? null : current));
+        setToast(`Deleted hydrant ${label || ""} (${reason}). Restore it from Deleted Records.`);
+      }}
+    />
+  );
+
   function saved(hydrant, msg, tone = "ok") {
     saveLocalHydrant(hydrant);
     setHydrants((list) => updateList(list, hydrant));
@@ -4190,7 +4220,7 @@ export default function HydrantTestingPage({
           ))}
         </nav>
         <section className="page-body">{hydrantPageBody}</section>
-        {detailHydrant && <HydrantInfoModal hydrant={detailHydrant} sessionReady={sessionReady} onClose={() => setDetailHydrant(null)} onReportDamage={canReportDamage ? handleReportDamage : undefined} onInspection={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("inspection"); }} onFlowTest={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("flow"); }} onEdit={canEditHydrants ? () => { if (!sessionReady) return; setEditorHydrant(detailHydrant); setDetailHydrant(null); } : undefined} />}
+        {detailHydrant && <HydrantInfoModal hydrant={detailHydrant} sessionReady={sessionReady} onClose={() => setDetailHydrant(null)} onReportDamage={canReportDamage ? handleReportDamage : undefined} onInspection={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("inspection"); }} onFlowTest={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("flow"); }} onEdit={canEditHydrants ? () => { if (!sessionReady) return; setEditorHydrant(detailHydrant); setDetailHydrant(null); } : undefined} onDelete={canDeleteHydrants ? () => { setDeletingHydrant(detailHydrant); setDetailHydrant(null); } : undefined} />}{hydrantDeleteDialog}
         {editorHydrant && <HydrantEditorModal hydrant={editorHydrant} crew={crew} onClose={() => setEditorHydrant(null)} onSaved={saved} />}
         {damageHydrant && <QuickDamageReportModal hydrant={damageHydrant} departmentId={effectiveDepartmentId} actor={actor || {}} onClose={() => setDamageHydrant(null)} onDone={(msg) => { setDamageHydrant(null); setToast(msg); }} />}
       </div>
@@ -4241,7 +4271,7 @@ export default function HydrantTestingPage({
             {tab === "fireCodes" && <FireCodesPage />}
           </section>
         )}
-        {detailHydrant && <HydrantInfoModal hydrant={detailHydrant} sessionReady={sessionReady} onClose={() => setDetailHydrant(null)} onReportDamage={canReportDamage ? handleReportDamage : undefined} onInspection={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("inspection"); }} onFlowTest={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("flow"); }} onEdit={canEditHydrants ? () => { if (!sessionReady) return; setEditorHydrant(detailHydrant); setDetailHydrant(null); } : undefined} />}
+        {detailHydrant && <HydrantInfoModal hydrant={detailHydrant} sessionReady={sessionReady} onClose={() => setDetailHydrant(null)} onReportDamage={canReportDamage ? handleReportDamage : undefined} onInspection={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("inspection"); }} onFlowTest={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("flow"); }} onEdit={canEditHydrants ? () => { if (!sessionReady) return; setEditorHydrant(detailHydrant); setDetailHydrant(null); } : undefined} onDelete={canDeleteHydrants ? () => { setDeletingHydrant(detailHydrant); setDetailHydrant(null); } : undefined} />}{hydrantDeleteDialog}
         {editorHydrant && <HydrantEditorModal hydrant={editorHydrant} crew={crew} onClose={() => setEditorHydrant(null)} onSaved={saved} />}
         {damageHydrant && <QuickDamageReportModal hydrant={damageHydrant} departmentId={effectiveDepartmentId} actor={actor || {}} onClose={() => setDamageHydrant(null)} onDone={(msg) => { setDamageHydrant(null); setToast(msg); }} />}
       </div>
@@ -4299,7 +4329,7 @@ export default function HydrantTestingPage({
         )}
         <section className="page-body">{hydrantPageBody}{tab === "ems" && <EmsProtocolsPage />}{tab === "fireForms" && <FireFormsPage requestedView={fireFormsView} setTab={setTab} setFireFormsView={setFireFormsView} />}{tab === "inspectionDivision" && <InspectionDivisionPage setTab={setTab} />}{tab === "investigations" && <InvestigationsPage />}{tab === "importantNumbers" && <ImportantNumbersPage />}{tab === "fireCodes" && <FireCodesPage />}{tab === "settings" && <SettingsPage />}</section>
       </section>
-      {detailHydrant && <HydrantInfoModal hydrant={detailHydrant} sessionReady={sessionReady} onClose={() => setDetailHydrant(null)} onReportDamage={canReportDamage ? handleReportDamage : undefined} onInspection={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("inspection"); }} onFlowTest={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("flow"); }} onEdit={canEditHydrants ? () => { if (!sessionReady) return; setEditorHydrant(detailHydrant); setDetailHydrant(null); } : undefined} />}
+      {detailHydrant && <HydrantInfoModal hydrant={detailHydrant} sessionReady={sessionReady} onClose={() => setDetailHydrant(null)} onReportDamage={canReportDamage ? handleReportDamage : undefined} onInspection={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("inspection"); }} onFlowTest={() => { if (!sessionReady) return; setSelected(detailHydrant); setDetailHydrant(null); selectHydrantTab("flow"); }} onEdit={canEditHydrants ? () => { if (!sessionReady) return; setEditorHydrant(detailHydrant); setDetailHydrant(null); } : undefined} onDelete={canDeleteHydrants ? () => { setDeletingHydrant(detailHydrant); setDetailHydrant(null); } : undefined} />}{hydrantDeleteDialog}
       {editorHydrant && <HydrantEditorModal hydrant={editorHydrant} crew={crew} onClose={() => setEditorHydrant(null)} onSaved={saved} />}
         {damageHydrant && <QuickDamageReportModal hydrant={damageHydrant} departmentId={effectiveDepartmentId} actor={actor || {}} onClose={() => setDamageHydrant(null)} onDone={(msg) => { setDamageHydrant(null); setToast(msg); }} />}
     </main>

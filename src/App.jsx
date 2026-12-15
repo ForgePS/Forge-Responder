@@ -921,6 +921,9 @@ function AppShell() {
   const canViewFieldApp = hasPermission(permissions, "viewHydrants") || isCreator;
   const canEditHydrants = hasPermission(permissions, "editHydrants") || isCreator;
   const canCreateHydrantDamage = hasPermission(permissions, "createHydrantDamageReports") || isCreator;
+  // Same people the server lets delete a hydrant (functions/lib/recordDeletion.js).
+  const canDeleteHydrants = isCreator
+    || ["manageWaterCompanies", "manageWaterDistricts", "editHydrants", "manageSystemSettings"].some((key) => hasPermission(permissions, key));
   const hydrantActor = useMemo(
     () => ({ actorUid: user?.uid || "", actorName: membership?.displayName || user?.email || "" }),
     [user?.uid, user?.email, membership?.displayName]
@@ -2094,7 +2097,7 @@ function AppShell() {
       />
     ) : <AccessDeniedModule name={current} />
   ) : current === "Hydrants" || current === "Hydrant Overview" ? (
-    <HydrantTestingPage embedded initialTab={resolveInitialHydrantTab({ embedded: true })} canEditHydrants={canEditHydrants} departmentId={departmentId} profile={profile} personnel={personnel} onNavigate={setCurrent} />
+    <HydrantTestingPage embedded initialTab={resolveInitialHydrantTab({ embedded: true })} canEditHydrants={canEditHydrants} canDeleteHydrants={canDeleteHydrants} departmentId={departmentId} profile={profile} personnel={personnel} onNavigate={setCurrent} />
   ) : current === "Field App" ? (
     hasPermission(permissions, "viewHydrants") || isCreator
       ? <HydrantTestingPage mode="fieldApp" canReportDamage={canCreateHydrantDamage} actor={hydrantActor} canEditHydrants={canEditHydrants} departmentId={departmentId} profile={profile} personnel={personnel} onNavigate={setCurrent} />
