@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { FileText, Inbox, MessageSquareHeart, Send, Settings, Sparkles } from "lucide-react";
+import { FileText, Inbox, MessageSquareHeart, Send, Settings, Sparkles, Zap } from "lucide-react";
 import { Badge, Modal, Panel } from "../components/shell/ui.jsx";
 import { useTenant } from "../context/TenantContext.jsx";
 import { PLATFORM_SCOPE_ID } from "../lib/tenantPaths.js";
 import { callableErrorMessage } from "../lib/parity/callable.js";
 import ChatBubbles from "../components/engagement/ChatBubbles.jsx";
 import {
+  AUTO_SURVEY_CATEGORIES, AUTO_SURVEY_CHANNELS, AUTO_SURVEY_SENSITIVE, AUTO_SURVEY_TEMPLATES, DEFAULT_AUTO_SURVEY,
   INCIDENT_TYPES, QUESTION_LABELS, SENTIMENT_LABELS, SURVEY_STATUS_LABELS, analyzeResponses, cancelSurvey, createSurvey,
   draftReply, feedbackStats, saveFeedbackSettings, sendReply, sendSurvey, sentimentOf, summarizePeriod,
   watchFeedbackSettings, watchFeedbackSummaries, watchSurveys,
@@ -40,6 +41,8 @@ const fmtDay = (v) => {
 const fmtWhen = (v) => (v ? new Date(v).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const sentimentTone = (s) => (s === "positive" ? "success" : s === "negative" ? "critical" : s === "mixed" ? "warning" : "neutral");
 const CHANNEL_LABELS = { sms: "Text", email: "Email", link: "Link" };
+const AutomaticBadge = () => <Badge tone="info">Automatic</Badge>;
+const hourLabel = (h) => new Date(Date.UTC(2000, 0, 1, h)).toLocaleTimeString(undefined, { hour: "numeric", timeZone: "UTC" });
 
 function SendTab({ departmentId, settings, onDone }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -130,15 +133,17 @@ function SurveyModal({ departmentId, survey, canManage, onClose, onMessage }) {
   const r = survey.response;
   const conversation = (survey.followUp?.turns || []).map((t) => ({ mine: t.by === "resident", label: t.by === "resident" ? "Resident" : "Follow-up", text: t.text }));
   const canReply = canManage && r?.allowContact && survey.channel !== "link";
-  const canSend = canManage && !["completed", "cancelled", "opted_out"].includes(survey.status);
+  const canSend = canManage && !["completed", "cancelled", "opted_out", "skipped"].includes(survey.status);
 
   return (
     <Modal title={`${survey.incidentTypeLabel} · ${fmtDay(survey.incidentDate)}`} onClose={onClose}>
       {action.error ? <div className="checklist-missing-alert" role="alert">{action.error}</div> : null}
       <dl className="engagement-detail">
-        <dt>Status</dt><dd>{SURVEY_STATUS_LABELS[survey.status] || survey.status}{survey.sendResult === "demo" ? " (demo: not sent)" : ""}</dd>
+        <dt>Status</dt><dd>{SURVEY_STATUS_LABELS[survey.status] || survey.status}{survey.sendResult === "demo" ? " (demo: not sent)" : ""}{survey.automatic ? <> <AutomaticBadge /></> : null}</dd>
+        {survey.status === "skipped" && survey.skipLabel ? <><dt>Why</dt><dd>{survey.skipLabel}</dd></> : null}
+        {survey.status === "queued" && survey.sendAfter ? <><dt>Goes out</dt><dd>After {fmtWhen(survey.sendAfter)}{survey.automatic ? ", outside quiet hours" : ", daytime only"}. Cancel it below to stop it.</dd></> : null}
         <dt>Sent to</dt><dd>{CHANNEL_LABELS[survey.channel]}{survey.contactMasked ? ` · ${survey.contactMasked}` : ""}</dd>
-        {survey.incidentRef?.label || survey.incidentRef?.id ? <><dt>Reference</dt><dd>{survey.incidentRef.label || survey.incidentRef.id}</dd></> : null}
+        {survey.incidentRef?.label || survey.incidentRef?.id ? <><dt>Reference</dt><dd>{survey.incidentRef.label || survey.incidentRef.id}{survey.incidentRef.source === "neris" ? " (NERIS report)" : ""}</dd></> : null}
         <dt>Created</dt><dd>{fmtWhen(survey.createdAt)} by {survey.createdByName}</dd>
         {survey.sentAt ? <><dt>Sent</dt><dd>{fmtWhen(survey.sentAt)}</dd></> : null}
         {survey.optedOutAt ? <><dt>Opted out</dt><dd>{fmtWhen(survey.optedOutAt)}</dd></> : null}
@@ -213,7 +218,8 @@ function ResponsesTab({ departmentId, surveys, canManage, onMessage }) {
     if (filter === "responses") return s.response?.submittedAt;
     if (filter === "negative") return s.response?.submittedAt && sentimentOf(s) === "negative";
     if (filter === "contact") return s.response?.allowContact && !(s.replies || []).length;
-    if (filter === "pending") return !s.response?.submittedAt;
+    if (filter === "pending") return !s.response?.submittedAt && !["cancelled", "skipped", "opted_out"].includes(s.status);
+    if (filter === "automatic") return s.automatic === true;
     return true;
   });
   const open = surveys.find((s) => s.id === openId);
@@ -235,7 +241,7 @@ function ResponsesTab({ departmentId, surveys, canManage, onMessage }) {
         ) : null}>
         {action.error ? <div className="checklist-missing-alert" role="alert">{action.error}</div> : null}
         <div className="segmented-control" role="tablist" aria-label="Filter surveys">
-          {[["all", "All"], ["responses", "Responses"], ["negative", "Negative"], ["contact", "Wants a reply"], ["pending", "Waiting"]].map(([id, label]) => (
+          {[["all", "All"], ["responses", "Responses"], ["negative", "Negative"], ["contact", "Wants a reply"], ["pending", "Waiting"], ["automatic", "Automatic"]].map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={filter === id} className={filter === id ? "active" : ""} onClick={() => setFilter(id)}>{label}</button>
           ))}
         </div>
@@ -247,11 +253,20 @@ function ResponsesTab({ departmentId, surveys, canManage, onMessage }) {
                 <tr key={s.id}>
                   <td><strong>{s.incidentTypeLabel}</strong><small className="occupancy-muted" style={{ display: "block" }}>{fmtDay(s.incidentDate)}{s.incidentRef?.label ? ` · ${s.incidentRef.label}` : ""}</small></td>
                   <td>{CHANNEL_LABELS[s.channel]}<small className="occupancy-muted" style={{ display: "block" }}>{s.contactMasked}</small></td>
-                  <td><Badge tone={s.status === "completed" ? "success" : s.status === "failed" ? "critical" : "neutral"}>{SURVEY_STATUS_LABELS[s.status] || s.status}</Badge></td>
+                  <td>
+                    <Badge tone={s.status === "completed" ? "success" : s.status === "failed" ? "critical" : "neutral"}>{SURVEY_STATUS_LABELS[s.status] || s.status}</Badge>
+                    {s.automatic ? <> <AutomaticBadge /></> : null}
+                    {s.status === "queued" && s.sendAfter ? <small className="occupancy-muted" style={{ display: "block" }}>After {fmtWhen(s.sendAfter)}</small> : null}
+                  </td>
                   <td className="engagement-num">{s.response?.score ?? "—"}</td>
                   <td>{s.response ? <Badge tone={sentimentTone(sentimentOf(s))}>{SENTIMENT_LABELS[sentimentOf(s)]}</Badge> : "—"}</td>
                   <td>{s.response?.comment ? String(s.response.comment).slice(0, 120) : ""}</td>
-                  <td><button type="button" className="link-button" onClick={() => setOpenId(s.id)}>Open</button></td>
+                  <td>
+                    <button type="button" className="link-button" onClick={() => setOpenId(s.id)}>Open</button>
+                    {canManage && s.status === "queued" ? (
+                      <button type="button" className="link-button" disabled={action.busy} onClick={() => action.run(() => cancelSurvey(departmentId, s.id), "Survey cancelled. It won't be sent.")}>Cancel</button>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -304,10 +319,21 @@ function SettingsTab({ departmentId, settings, canManage, onMessage }) {
   const [form, setForm] = useState(null);
   const action = useAction(onMessage);
   useEffect(() => {
-    setForm({ autoSendEnabled: false, autoSendDelayHours: 24, expiryDays: 14, followUpEnabled: true, senderName: "", ...(settings || {}) });
+    setForm({
+      autoSendEnabled: false, autoSendDelayHours: 24, expiryDays: 14, followUpEnabled: true, senderName: "", ...(settings || {}),
+      autoSurvey: { ...DEFAULT_AUTO_SURVEY, ...(settings?.autoSurvey || {}) },
+    });
   }, [settings]);
   if (!form) return null;
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+  const setAuto = (key, value) => setForm((f) => ({ ...f, autoSurvey: { ...f.autoSurvey, [key]: value } }));
+  const toggleIn = (key, value, on) => setForm((f) => {
+    const list = new Set(f.autoSurvey[key] || []);
+    if (on) list.add(value); else list.delete(value);
+    return { ...f, autoSurvey: { ...f.autoSurvey, [key]: [...list] } };
+  });
+  const auto = form.autoSurvey;
+  const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <Panel title="Settings" icon={Settings}>
       {action.error ? <div className="checklist-missing-alert" role="alert">{action.error}</div> : null}
@@ -324,6 +350,54 @@ function SettingsTab({ departmentId, settings, canManage, onMessage }) {
         <span><input type="checkbox" checked={form.followUpEnabled} disabled={!canManage} onChange={(e) => set("followUpEnabled", e.target.checked)} /> Offer an AI follow-up after the survey</span>
         <small className="occupancy-muted">Optional for the person: up to three short, polite questions about their experience. It stops as soon as they say so.</small>
       </label>
+      <section className="engagement-round" aria-labelledby="cf-auto-heading">
+        <h3 className="engagement-subhead" id="cf-auto-heading"><Zap size={14} /> Automatic post-incident surveys</h3>
+        <p className="occupancy-muted">
+          When a NERIS report is approved or submitted, a survey is queued for the person the crew recorded on the report&apos;s
+          &ldquo;Community feedback survey&rdquo; card, only if the crew ticked that the person agreed. It goes out after the delay, outside quiet hours,
+          and shows here marked &ldquo;Automatic&rdquo;; you can cancel it until then. People who opted out, people surveyed recently and incidents older than 14 days are never surveyed.
+        </p>
+        <fieldset className="config-field" disabled={!canManage}>
+          <label><input type="checkbox" checked={auto.enabled} onChange={(e) => setAuto("enabled", e.target.checked)} /> Queue a survey automatically when an incident is completed</label>
+        </fieldset>
+        <div className="engagement-grid">
+          <label className="config-field"><span>Send after (hours)</span><input type="number" min={1} max={168} value={auto.delayHours} disabled={!canManage} onChange={(e) => setAuto("delayHours", Number(e.target.value))} /></label>
+          <label className="config-field"><span>At most one survey per person every (days)</span><input type="number" min={1} max={365} value={auto.capDays} disabled={!canManage} onChange={(e) => setAuto("capDays", Number(e.target.value))} /></label>
+          <label className="config-field">
+            <span>Send by</span>
+            <select value={auto.channel} disabled={!canManage} onChange={(e) => setAuto("channel", e.target.value)}>{AUTO_SURVEY_CHANNELS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select>
+          </label>
+        </div>
+        <div className="engagement-grid">
+          <label className="config-field">
+            <span>Quiet hours start</span>
+            <select value={auto.quietStartHour} disabled={!canManage} onChange={(e) => setAuto("quietStartHour", Number(e.target.value))}>{hours.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
+          </label>
+          <label className="config-field">
+            <span>Quiet hours end</span>
+            <select value={auto.quietEndHour} disabled={!canManage} onChange={(e) => setAuto("quietEndHour", Number(e.target.value))}>{hours.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>
+          </label>
+          <label className="config-field">
+            <span>Message</span>
+            <select value={auto.template} disabled={!canManage} onChange={(e) => setAuto("template", e.target.value)}>{AUTO_SURVEY_TEMPLATES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
+          </label>
+        </div>
+        <small className="occupancy-muted">Department time. Nothing is sent during quiet hours; a survey that comes due then waits until they end. Same start and end means no quiet hours.</small>
+        <fieldset className="config-field" disabled={!canManage}>
+          <legend>Incident types to survey (by the report&apos;s main incident type)</legend>
+          {AUTO_SURVEY_CATEGORIES.map((c) => (
+            <label key={c.value}><input type="checkbox" checked={auto.categories.includes(c.value)} onChange={(e) => toggleIn("categories", c.value, e.target.checked)} /> {c.label}</label>
+          ))}
+          <small className="occupancy-muted">Law enforcement incidents are never surveyed.</small>
+        </fieldset>
+        <fieldset className="config-field" disabled={!canManage}>
+          <legend>Never survey these, whatever the type</legend>
+          {AUTO_SURVEY_SENSITIVE.map((c) => (
+            <label key={c.value}><input type="checkbox" checked={auto.excludeSensitive.includes(c.value)} onChange={(e) => toggleIn("excludeSensitive", c.value, e.target.checked)} /> {c.label}</label>
+          ))}
+          <small className="occupancy-muted">All are left out by default. These are read from the report&apos;s incident types, injuries and deaths, patient care and investigation status.</small>
+        </fieldset>
+      </section>
       {canManage ? (
         <div className="df-actions">
           <button type="button" className="primary-button" disabled={action.busy} onClick={() => action.run(() => saveFeedbackSettings(departmentId, form), "Settings saved.")}>Save</button>

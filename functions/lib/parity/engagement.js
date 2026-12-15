@@ -9,10 +9,11 @@
 const common = require("./common");
 const culture = require("./engagement/culture");
 const feedback = require("./engagement/feedback");
+const autoSurvey = require("./engagement/autoSurvey");
 const { smsSender, emailSender } = require("./engagement/outbound");
 
 function register(deps) {
-  const { admin, onCall, onRequest, onSchedule, HttpsError, secrets } = deps;
+  const { admin, onCall, onRequest, onSchedule, onDocumentWritten, HttpsError, secrets } = deps;
   const db = () => admin.firestore();
 
   const getClient = () => {
@@ -76,6 +77,18 @@ function register(deps) {
         const result = await feedback.sendDue(db(), outbound());
         console.log("Community feedback automatic sending", JSON.stringify(result));
       },
+    ),
+
+    // Automatic post-incident surveys: queue one when a NERIS report is completed. Queues only
+    // (communityFeedbackSendDue sends). retry: the handler is idempotent (deterministic survey
+    // id per report, created in a transaction that does nothing when it already exists).
+    communityFeedbackAutoOnReportItem: onDocumentWritten(
+      { document: `departments/{departmentId}/lists/${autoSurvey.NERIS_REPORTS_LIST}/items/{itemId}`, retry: true, memory: "256MiB", timeoutSeconds: 60 },
+      (event) => autoSurvey.handleReportItemWritten(db(), event),
+    ),
+    communityFeedbackAutoOnReportList: onDocumentWritten(
+      { document: `departments/{departmentId}/lists/${autoSurvey.NERIS_REPORTS_LIST}`, retry: true, memory: "256MiB", timeoutSeconds: 120 },
+      (event) => autoSurvey.handleReportListWritten(db(), event),
     ),
 
     // Inbound texts (Twilio messaging webhook): STOP replies are recorded as opt-outs.
