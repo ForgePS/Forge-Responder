@@ -7,6 +7,7 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { Timestamp, GeoPoint, DocumentReference } = require("firebase-admin/firestore");
 const { isPlatformCreator } = require("./access");
 const { countListItems } = require("./listStore");
+const { DEPARTMENT_FILE_ROOTS, departmentFilePrefixes } = require("./departmentFiles");
 
 // Never exported: integration credentials (API keys/secrets) live here.
 const EXCLUDED_FROM_EXPORT = new Set(["integrations", "academyIntegrations"]);
@@ -58,9 +59,16 @@ async function lastActivity(deptRef) {
   return values.at(-1) || "";
 }
 
+/** All files under the department's folders (getFiles pages through each prefix). */
+async function getDepartmentFiles(bucket, departmentId) {
+  const lists = await Promise.all(departmentFilePrefixes(departmentId)
+    .map((prefix) => bucket.getFiles({ prefix }).then(([files]) => files)));
+  return lists.flat();
+}
+
 async function storageUsage(bucket, departmentId) {
   try {
-    const [files] = await bucket.getFiles({ prefix: `departments/${departmentId}/` });
+    const files = await getDepartmentFiles(bucket, departmentId);
     return {
       files: files.length,
       bytes: files.reduce((sum, file) => sum + Number(file.metadata?.size || 0), 0),
@@ -196,7 +204,7 @@ async function streamDepartmentDocuments(db, departmentId, emit) {
 
 async function listDepartmentFiles(bucket, departmentId) {
   try {
-    const [list] = await bucket.getFiles({ prefix: `departments/${departmentId}/` });
+    const list = await getDepartmentFiles(bucket, departmentId);
     return list.map((file) => ({
       path: file.name,
       size: Number(file.metadata?.size || 0),
@@ -212,7 +220,7 @@ async function listDepartmentFiles(bucket, departmentId) {
 const EXPORT_NOTES = [
   "documents: every Firestore document for the department, keyed by path.",
   `Not included: ${[...EXCLUDED_FROM_EXPORT].join(", ")} (integration credentials) and invite tokens.`,
-  "files: list of uploaded files (contents stay in Cloud Storage).",
+  `files: list of uploaded files under ${DEPARTMENT_FILE_ROOTS.map((r) => `${r}/{departmentId}/`).join(", ")} (contents stay in Cloud Storage).`,
 ];
 
 /** The whole export as one object (small departments and tests). */
@@ -273,6 +281,7 @@ async function exportDepartmentData(db, bucket, request) {
   await assertCreator(db, request);
   const departmentId = String(request.data?.departmentId || "").trim();
   if (!departmentId) throw new HttpsError("invalid-argument", "departmentId is required.");
+  if (departmentId.includes("/")) throw new HttpsError("invalid-argument", "departmentId is invalid.");
   const exists = (await db.doc(`platformDepartments/${departmentId}`).get()).exists
     || (await db.doc(`departments/${departmentId}`).listCollections()).length > 0;
   if (!exists) throw new HttpsError("not-found", "Department not found.");
@@ -307,6 +316,7 @@ async function exportDepartmentData(db, bucket, request) {
 module.exports = {
   EXCLUDED_FROM_EXPORT,
   buildDepartmentExport,
+  departmentFilePrefixes,
   departmentUsage,
   exportDepartmentData,
   toJson,

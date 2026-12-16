@@ -368,6 +368,17 @@ export default function NerisReportEditor({
                   <Field label="Notes" wide><DictatedTextArea rows={2} value={ws.casualties?.notes} disabled={!editable} onChange={(v) => updateWorkspace("casualties", { notes: v })} /></Field>
                 </Section>
               ) : null}
+              <Section
+                title="Community feedback survey"
+                icon={MessageSquare}
+                description="Optional. Only if the person you helped agreed to a short survey about our service. Kept for your department; not sent to NERIS."
+              >
+                <Field label="Mobile number"><TextInput type="tel" inputMode="tel" autoComplete="off" value={ws.surveyContact?.phone} disabled={!editable} placeholder="(555) 555-0100" onChange={(v) => updateWorkspace("surveyContact", { phone: v })} /></Field>
+                <Field label="Email"><TextInput type="email" autoComplete="off" value={ws.surveyContact?.email} disabled={!editable} onChange={(v) => updateWorkspace("surveyContact", { email: v })} /></Field>
+                <Field label="They agreed to be contacted for a survey" help="If your department surveys automatically, the survey is sent after the report is approved. Leave this blank for sensitive calls.">
+                  <YesNo value={ws.surveyContact?.consent === true ? "True" : ws.surveyContact?.consent === false ? "False" : ""} disabled={!editable} onChange={(v) => updateWorkspace("surveyContact", { consent: v === "True" ? true : v === "False" ? false : null })} />
+                </Field>
+              </Section>
               {a.fire ? (
                 <Section title="Loss and investigation" icon={DollarSign}>
                   <Field label="Property loss ($)"><TextInput type="number" min="0" value={ws.propertyLoss?.property} disabled={!editable} onChange={(v) => updateWorkspace("propertyLoss", { property: v })} /></Field>

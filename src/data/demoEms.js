@@ -53,16 +53,33 @@ function shiftAllTimes(node, days) {
   return typeof node === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(node) ? shiftDays(node, days) : node;
 }
 
-function daysBetween(fromIso, to) {
-  return Math.max(0, Math.floor((to.getTime() - Date.parse(fromIso)) / 86_400_000));
+/** The latest offset date-time anywhere in a sample (the unit back in service, for the chest-pain call). */
+function latestTime(node) {
+  if (Array.isArray(node)) return Math.max(-Infinity, ...node.map(latestTime));
+  if (node && typeof node === "object") return Math.max(-Infinity, ...Object.values(node).map(latestTime));
+  return typeof node === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(node) ? Date.parse(node) : -Infinity;
+}
+
+// The report's created and posted times come up to this long after the sample's last time.
+const POSTED_MARGIN_MS = 30 * 60_000;
+
+/**
+ * Whole days to move the sample by so that "today's" report has already happened: every time in it, and its
+ * posted time, is before `now`. Counting from a fixed hour instead would put afternoon times in the future
+ * for part of each day, and NEMSIS then flags (and the national Schematron fails to process) the report.
+ */
+function shiftForNow(sample, now) {
+  const latest = latestTime(sample);
+  if (!Number.isFinite(latest)) return 0;
+  return Math.max(0, Math.floor((now.getTime() - latest - POSTED_MARGIN_MS) / 86_400_000));
 }
 
 /**
  * The three sample reports, charted by `crewUid`. `sample` is the synthetic chest-pain call (src/data/demoPcrSample.json);
- * its times move to yesterday and today, keeping the times of day.
+ * its times move to the two most recent days on which they have all already happened, keeping the times of day.
  */
 export function buildDemoPcrs(schema, { sample, crewUid, crewName, source, now = new Date() }) {
-  const base = daysBetween("2026-11-15T12:00:00Z", now);
+  const base = shiftForNow(sample.data, now);
   const settings = DEMO_EMS_SETTINGS;
   const reports = [];
   const make = ({ uuid, number, days, status, edit = (p) => p, patient }) => {

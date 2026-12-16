@@ -12,10 +12,10 @@ import {
   PARITY_PERMISSION_KEYS,
   PARITY_ROLE_DEFAULTS,
 } from "../../src/data/parityPermissions.js";
-import { PARITY_PAGES, PARITY_PORTAL_ITEMS, withParityNav } from "../../src/data/parityModules.js";
+import { PARITY_PAGES, PARITY_PORTAL_BY_NAME, PARITY_PORTAL_ITEMS, withParityNav, withParityPortalNav } from "../../src/data/parityModules.js";
 import { CREATOR_PERMISSIONS } from "../../src/data/creatorPermissions.js";
 import { defaultRoles } from "../../src/data/defaultRoles.js";
-import { canAccessNavItem } from "../../src/lib/permissions.js";
+import { canAccessNavItem, mergeRolePermissions } from "../../src/lib/permissions.js";
 
 const require = createRequire(import.meta.url);
 const catalog = require("../../functions/lib/moduleCatalog.js");
@@ -76,12 +76,39 @@ describe("parity registry", () => {
     assert.ok(groups.findIndex((g) => g.label === "PPE & SCBA") === groups.findIndex((g) => g.label === "Apparatus & Equipment") + 1);
   });
 
+  it("puts every portal page in a portal section, with My After Action Reviews for any member", () => {
+    const groups = withParityPortalNav([
+      { label: "Schedule & records", items: [] }, { label: "Requests", items: [] },
+    ]);
+    const placed = new Set(groups.flatMap((g) => g.items.map(([n]) => n)));
+    for (const item of PARITY_PORTAL_ITEMS) assert.ok(placed.has(item.name), item.name);
+    const aar = PARITY_PORTAL_BY_NAME["My After Action Reviews"];
+    assert.equal(aar.module, "nerisFireReports");
+    // Participants act on their own reviews without an AAR permission (afterActionReviews mine/submitInput/updateItem).
+    assert.deepEqual(aar.anyOf, []);
+    assert.ok(groups.find((g) => g.label === "Requests").items.some(([n]) => n === "My After Action Reviews"));
+    assert.equal(canAccessNavItem("My After Action Reviews", {}), true);
+  });
+
   it("opens pages with any one of their permissions", () => {
     assert.equal(canAccessNavItem("PPE & Gear", { servicePpe: true }), true);
     assert.equal(canAccessNavItem("PPE & Gear", { viewTraining: true }), false);
     assert.equal(canAccessNavItem("Permits", { viewInspections: true }), true);
     assert.equal(canAccessNavItem("My PPE", {}), true);
     assert.equal(canAccessNavItem("Culture Check", {}, { isCreator: true }), true);
+  });
+
+  it("offers My Exposures to every member (own records are a right), hidden only when the plan leaves out Personnel", () => {
+    // The server's exposureMemberHistory serves any active member their own records, so the
+    // portal menu (filterEmployeePortalNav checks PARITY_PORTAL_BY_NAME[name].anyOf, then the
+    // module) must not ask for reportExposure: read-only members were offered it and refused.
+    const entry = PARITY_PORTAL_BY_NAME["My Exposures"];
+    assert.deepEqual(entry.anyOf, []);
+    assert.equal(entry.module, "personnel");
+    const readOnly = mergeRolePermissions(["readOnly"]);
+    assert.notEqual(readOnly.reportExposure, true);
+    assert.equal(canAccessNavItem("My Exposures", readOnly), true);
+    assert.equal(canAccessNavItem("My Exposures", {}), true);
   });
 
   it("read-gates every parity collection prefix in firestore.rules", () => {

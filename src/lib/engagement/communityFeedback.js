@@ -35,6 +35,51 @@ export const SURVEY_STATUS_LABELS = {
   failed: "Not delivered",
   opted_out: "Opted out",
   cancelled: "Cancelled",
+  skipped: "Not sent (automatic)",
+};
+
+// Automatic post-incident surveys (functions/lib/parity/engagement/autoSurveyLogic.js).
+export const AUTO_SURVEY_CATEGORIES = [
+  { value: "FIRE", label: "Fire" },
+  { value: "MEDICAL", label: "Medical" },
+  { value: "RESCUE", label: "Rescue" },
+  { value: "HAZSIT", label: "Hazardous condition" },
+  { value: "PUBSERV", label: "Public service" },
+  { value: "NOEMERG", label: "No emergency (false alarms, cancelled)" },
+];
+
+export const AUTO_SURVEY_SENSITIVE = [
+  { value: "fatality", label: "Deaths and cardiac arrests" },
+  { value: "mental_health", label: "Mental health and people in distress" },
+  { value: "overdose", label: "Overdoses and poisonings" },
+  { value: "violence", label: "Assaults, shootings and stabbings (including domestic)" },
+  { value: "law_enforcement", label: "Law enforcement, bomb threats, intentional false alarms, open fire investigations" },
+  { value: "juvenile", label: "Anyone under 18 involved (from rescue and casualty birth dates)" },
+  { value: "childbirth", label: "Pregnancy and childbirth" },
+];
+
+export const AUTO_SURVEY_CHANNELS = [
+  { value: "sms_first", label: "Text if there's a mobile number, otherwise email" },
+  { value: "email_first", label: "Email if there's an address, otherwise text" },
+  { value: "sms", label: "Text only" },
+  { value: "email", label: "Email only" },
+];
+
+export const AUTO_SURVEY_TEMPLATES = [
+  { value: "standard", label: "Standard: thanks them for letting us help, then the survey link" },
+  { value: "brief", label: "Brief: \u201cHow did we do?\u201d and the survey link" },
+];
+
+export const DEFAULT_AUTO_SURVEY = {
+  enabled: false,
+  delayHours: 24,
+  categories: ["FIRE", "MEDICAL", "RESCUE", "HAZSIT", "PUBSERV"],
+  excludeSensitive: AUTO_SURVEY_SENSITIVE.map((s) => s.value),
+  channel: "sms_first",
+  quietStartHour: 20,
+  quietEndHour: 9,
+  capDays: 90,
+  template: "standard",
 };
 
 export const SENTIMENT_LABELS = { positive: "Positive", mixed: "Mixed", negative: "Negative", unknown: "No rating" };

@@ -446,6 +446,7 @@ module.exports = {
   isSmsStop,
   wantsToStop,
   rateWindow,
+  hourIn,
   withinSendingHours,
   sentimentFromScore,
   feedbackStats,

@@ -1401,7 +1401,7 @@ export default function EmployeePortalPage({
       )}
 
       {PARITY_PORTAL_BY_NAME[current] && (() => {
-        // Parity modules (docs/parity/PLAN.md): My PPE, My Exposures, My Incident Responses, My Check-in.
+        // Parity modules (docs/parity/PLAN.md): My PPE, My Exposures, My Incident Responses, My After Action Reviews, My Check-in.
         const PortalPage = parityComponent(PARITY_PORTAL_BY_NAME[current]);
         return (
           <Suspense fallback={<div className="page-loading" role="status">Loading…</div>}>

@@ -34,6 +34,7 @@ export const PARITY_NAV_MODULES = {
   "My PPE": "ppe",
   "My Exposures": "personnel",
   "My Incident Responses": "nerisFireReports",
+  "My After Action Reviews": "nerisFireReports",
   "My Check-in": "aiAgents",
 };
 
@@ -57,8 +58,13 @@ export const PARITY_PAGE_ANY_OF = {
   "Incident Videos": ["useAiAgents"],
   "Health & Exposure": ["viewExposureRecords", "manageExposureRecords"],
   "My PPE": [],
-  "My Exposures": ["reportExposure"],
+  // Every member sees their own exposure and health records (exposureMemberHistory);
+  // reporting and adding records inside the page need reportExposure.
+  "My Exposures": [],
   "My Incident Responses": [],
+  // Participants and action item owners act on their own reviews without an AAR permission
+  // (the afterActionReviews callable's mine / submitInput / updateItem only need membership).
+  "My After Action Reviews": [],
   "My Check-in": [],
 };
 
@@ -70,7 +76,7 @@ export const PARITY_PERMISSION_GROUPS = [
     managePpe: "Manage PPE and SCBA: inventory, assignments, retirement, service providers, work orders, billing and settings",
   } },
   { label: "Health & Exposure", keys: {
-    reportExposure: "Report your own exposures and see your own health and exposure records",
+    reportExposure: "Report your own exposures and add your own health records (every member sees their own records)",
     viewExposureRecords: "View every member's exposure and health records",
     manageExposureRecords: "Manage exposure and health records: follow-up, medical evaluations and physicals",
   } },

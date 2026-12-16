@@ -16,10 +16,10 @@
  *   exposureAuditEvents/{id}    who did what, written in the same transaction as the change
  *
  * Confidential: only viewExposureRecords / manageExposureRecords read these collections
- * (Firestore rules). A member with reportExposure reports their own exposures, adds their
- * own health records (saveMyHealthRecord: always for the caller's own linked personnel
- * record, never one named by the browser) and reads their own records only through
- * memberHistory below. Audit summaries never carry medical
+ * (Firestore rules). Every active member reads their own records, only through
+ * memberHistory below. A member with reportExposure also reports their own exposures and
+ * adds their own health records (saveMyHealthRecord: always for the caller's own linked
+ * personnel record, never one named by the browser). Audit summaries never carry medical
  * details, only what kind of record changed.
  *
  * Documents live in Storage at parity/{d}/exposures/{memberUid|unlinked}/{recordId}/{file}
@@ -76,8 +76,9 @@ function latestAllowedDate() {
 }
 
 /**
- * Membership, one of the permissions, and the plan's Personnel module. Adds the
- * caller's linked personnel record id and their role in this module.
+ * Membership, one of the permissions (none = any active member), and the plan's
+ * Personnel module. Adds the caller's linked personnel record id and their role in
+ * this module.
  */
 async function resolve(db, request, anyOf) {
   const caller = await common.resolveCaller(db, request, {
@@ -720,12 +721,15 @@ async function recordsOf(db, collectionPath, { uid, personnelId }) {
 }
 
 /**
- * One member's exposures and health records. Members get their own (this is the only way
- * they read them); viewExposureRecords / manageExposureRecords may ask for anyone's.
+ * One member's exposures and health records. Every active member of the department
+ * (plan with Personnel) gets their own, whatever their exposure permissions: it is their
+ * own medical and exposure record, and this is the only way they read it. Reporting and
+ * adding records (saveExposure, saveMyHealthRecord, ...) still need reportExposure.
+ * viewExposureRecords / manageExposureRecords may ask for anyone's.
  * `exportFormat` ("csv" | "print") records the export in the audit log.
  */
 async function memberHistory(db, request) {
-  const caller = await resolve(db, request, [PERMISSIONS.report, PERMISSIONS.view, PERMISSIONS.manage]);
+  const caller = await resolve(db, request, []);
   const d = caller.departmentId;
   const targetPid = text(request.data?.personnelId, 120);
   const targetUid = text(request.data?.memberUid, 128);
@@ -733,7 +737,6 @@ async function memberHistory(db, request) {
     || (targetUid && targetUid === caller.uid)
     || (!targetUid && targetPid && targetPid === caller.personnelId);
   if (!self && !caller.isViewer) throw new HttpsError("permission-denied", "You can only see your own health and exposure records.");
-  if (self && !caller.can(PERMISSIONS.report) && !caller.isViewer) throw new HttpsError("permission-denied", "You don't have permission to see health and exposure records.");
 
   let subject;
   if (self) subject = { uid: caller.uid, personnelId: caller.personnelId };

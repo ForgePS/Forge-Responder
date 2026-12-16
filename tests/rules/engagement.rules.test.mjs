@@ -2,7 +2,7 @@
 // Firestore emulator. Individual Culture Check answers and round keys are readable by
 // nobody in the browser: not the chief, not a department admin, not a platform creator.
 // Rounds, summaries and settings are readable with a Culture Check permission. Survey
-// tokens, contacts and opt-outs are server-only; surveys, settings and summaries are
+// tokens, contacts, opt-outs and the contact frequency ledger are server-only; surveys, settings and summaries are
 // readable with a community feedback permission. Nobody writes any of it.
 // Run: npm run test:rules
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -18,7 +18,7 @@ const B = "dept-b";
 const CULTURE_READABLE = ["cultureRounds", "cultureSummaries", "cultureSettings"];
 const CULTURE_PRIVATE = ["cultureInterviews", "cultureRoundKeys", "cultureAuditEvents"];
 const FEEDBACK_READABLE = ["communityFeedbackSurveys", "communityFeedbackSettings", "communityFeedbackSummaries"];
-const FEEDBACK_PRIVATE = ["communityFeedbackTokens", "communityFeedbackContacts", "communityFeedbackOptOuts", "communityFeedbackAuditEvents"];
+const FEEDBACK_PRIVATE = ["communityFeedbackTokens", "communityFeedbackContacts", "communityFeedbackOptOuts", "communityFeedbackContactLedger", "communityFeedbackAuditEvents"];
 const ALL = [...CULTURE_READABLE, ...CULTURE_PRIVATE, ...FEEDBACK_READABLE, ...FEEDBACK_PRIVATE];
 let env;
 

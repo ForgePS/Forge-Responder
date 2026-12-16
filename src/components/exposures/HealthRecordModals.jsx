@@ -110,9 +110,10 @@ export function HealthRecordFormModal({ departmentId, record = null, people = []
  * One health record with its documents. Officers who manage records edit, void and
  * attach records on file, and verify or reject a member's pending record. With
  * `selfService` (the portal) the member edits, withdraws and attaches to their own
- * record while it is pending.
+ * record while it is pending (not with `readOnly`: a member without reportExposure only
+ * sees their record).
  */
-export function HealthRecordDetailModal({ departmentId, record, canManage, uid, personnelId = "", selfService = false, onEdit, onClose, onMessage }) {
+export function HealthRecordDetailModal({ departmentId, record, canManage, uid, personnelId = "", selfService = false, readOnly = false, onEdit, onClose, onMessage }) {
   const [voiding, setVoiding] = useState(false);
   const [reason, setReason] = useState("");
   const [removing, setRemoving] = useState(null);
@@ -126,7 +127,7 @@ export function HealthRecordDetailModal({ departmentId, record, canManage, uid, 
   const onFile = status === "active";
   const pending = status === "pending";
   const officer = canManage && !selfService;
-  const memberCanChange = selfService && memberMayChange(record, { uid, personnelId });
+  const memberCanChange = selfService && !readOnly && memberMayChange(record, { uid, personnelId });
   const ownRecord = isOwnRecordForUser(record, { uid, personnelId });
   return (
     <Modal title={healthRecordLabel(record)} onClose={onClose}>

@@ -72,6 +72,20 @@ Module `aiAgents`. Prefixes `culture`, `communityFeedback`.
   - Replies: an AI draft that staff edit before sending. A reply is allowed only when the person asked to be contacted, is not opted out, and the survey was not sent as a link. Replies are recorded on the survey, including whether AI drafted them.
 - The contact is stored apart, in `communityFeedbackContacts/<surveyId>` (server-only). Staff see it masked, e.g. `(•••) •••-0101` or `pa*@example.com`.
 
+### Automatic post-incident surveys
+- **Off by default.** A manager switches it on in Settings ("Automatic post-incident surveys"). Stored as `autoSurvey` in `communityFeedbackSettings/main`, saved through `communityFeedbackSaveSettings` (validated by `autoSurveyLogic.normalizeAutoSurvey`; a save without `autoSurvey` leaves it unchanged):
+  - `enabled` (false), `delayHours` (24, 1–168), `capDays` (90, 1–365: at most one survey per person in that many days)
+  - `categories`: NERIS incident-type categories to survey, by the report's main type (default Fire, Medical, Rescue, Hazardous condition, Public service; "No emergency" is off; Law enforcement can never be chosen)
+  - `excludeSensitive`: categories never surveyed whatever the type, all on by default: deaths and cardiac arrests (civilian/firefighter deaths, `INJURED_FATAL`, `PATIENT_DEAD_ON_ARRIVAL`, `CARDIAC_ARREST`), mental health and people in distress, overdoses and poisonings, assaults/shootings/stabbings (NERIS has no separate domestic type; assault covers it), law enforcement (also bomb threats, intentional false alarms and fire investigations still pending or in progress), anyone under 18 (from rescue/casualty birth month and year), pregnancy and childbirth
+  - `channel`: text first, email first, text only or email only
+  - `quietStartHour` / `quietEndHour` (20 → 9, department time; equal = none)
+  - `template`: `standard` (the existing invitation) or `brief`
+- **Where the contact comes from.** NERIS reports hold no resident or patient contact, and PCR phone numbers (PHI) are not used. The NERIS report editor (Details step) has a "Community feedback survey" card: mobile number, email, and "They agreed to be contacted for a survey" (`workspace.surveyContact = { phone, email, consent }`). Only `consent === true` qualifies. The card isn't part of the NERIS payload, and the report agent's draft whitelist doesn't include it.
+- **Trigger.** `communityFeedbackAutoOnReportItem` (per-item list storage) and `communityFeedbackAutoOnReportList` (legacy array storage) on `departments/<id>/lists/hlfd-rms-neris-fire-reports`. "Completed" = the report moves into Approved, Ready for Submission or Submitted from another status (or is first written in one), and isn't voided or deleted. Incidents more than 14 days old are never surveyed (imports, late paperwork). Nothing is queued for `forge-demo` or when the plan leaves out `aiAgents`.
+- **Queue, don't send.** The trigger creates a survey with `automatic: true`, status `queued` and `sendAfter = now + delay`. `communityFeedbackSendDue` is the only send path: it sends automatic surveys while the automation is on and outside its quiet hours (staff-queued surveys keep the old rule: automatic sending on, 9:00–20:00). Opt-outs are checked again at send time. Staff see automatic surveys in the list with an "Automatic" badge and a filter, and can cancel them until they go out.
+- **Idempotent (retry: true).** The survey id is `CFA-<sha256(report id)>`, created in a transaction that does nothing when it exists. Duplicate or concurrent deliveries, re-approval after an unlock, both storage formats and the per-item migration all map to the same survey, so an incident is surveyed at most once, even after its survey was cancelled.
+- **Opt-outs and the cap.** In the same transaction: if any contact the person gave is in `communityFeedbackOptOuts`, or the per-contact ledger (`communityFeedbackContactLedger/<sha256(contact)>`, server-only) shows a survey within `capDays` that wasn't cancelled or skipped, the survey is written with status `skipped` and `skipReason` (`opted_out` / `recently_surveyed`) and no contact is stored. Staff-created surveys also update the ledger, so they count toward the cap. Every queue/skip writes an audit event (`survey.autoQueue` / `survey.autoSkip`, actor `system`).
+
 ## Collections (under `departments/<id>/`)
 
 | Collection | Browser read | Contents |
@@ -88,6 +102,7 @@ Module `aiAgents`. Prefixes `culture`, `communityFeedback`.
 | `communityFeedbackTokens` | nobody | token hash, expiry, rate counter |
 | `communityFeedbackContacts` | nobody | phone/email |
 | `communityFeedbackOptOuts` | nobody | opt-outs by contact hash |
+| `communityFeedbackContactLedger` | nobody | last survey per contact hash (frequency cap) |
 | `communityFeedbackAuditEvents` | nobody | audit |
 
 The `parityEngagementReadable()` rule was narrowed to the readable collections listed above. Storage: no uploads; the block has a comment only.
@@ -99,6 +114,7 @@ The `parityEngagementReadable()` rule was narrowed to the readable collections l
 - **Community feedback, staff** (`manageCommunityFeedback`): `communityFeedbackSaveSettings`, `communityFeedbackCreateSurvey`, `communityFeedbackSendSurvey`, `communityFeedbackCancelSurvey`, `communityFeedbackAnalyze` (AI), `communityFeedbackSummarize` (AI), `communityFeedbackDraftReply` (AI), `communityFeedbackSendReply`. `viewCommunityFeedback` reads through the rules.
 - **Public** (`invoker: "public"`, maxInstances 10): `communityFeedbackPublicGet`, `communityFeedbackPublicSubmit`, `communityFeedbackPublicFollowUp` (AI), `communityFeedbackPublicOptOut`.
 - **Scheduled:** `communityFeedbackSendDue` (every 60 minutes).
+- **Firestore triggers (retry):** `communityFeedbackAutoOnReportItem`, `communityFeedbackAutoOnReportList` (automatic post-incident surveys; queue only).
 - **HTTP:** `communityFeedbackSmsInbound` (Twilio webhook).
 
 AI calls go through `common.structuredJson` (model `claude-opus-5-5`, server-side refusal fallback) with daily allowances per feature:
@@ -124,8 +140,8 @@ AI calls go through `common.structuredJson` (model `claude-opus-5-5`, server-sid
 No composite indexes.
 
 ## Tests
-- Unit: `tests/unit/engagementLogic.test.mjs` (in `npm run test:unit`).
-- Functions (emulator): `tests/functions/engagement.test.mjs`. Add it to `test:functions`.
+- Unit: `tests/unit/engagementLogic.test.mjs`, `tests/unit/communityFeedbackAutoSurvey.test.mjs` (in `npm run test:unit`).
+- Functions (emulator): `tests/functions/engagement.test.mjs`, `tests/functions/communityFeedbackAuto.test.mjs` (both in `test:functions`).
 - Rules (emulator): `tests/rules/engagement.rules.test.mjs`. Add it to `test:rules`.
 
 ## Setup notes for the integrator / operations
@@ -133,7 +149,8 @@ No composite indexes.
 - **Shared number.** The Twilio number is shared with shift broadcasts. The webhook only records opt-outs for community feedback and sends an empty reply.
 
 ## Limits and not done
-- **No automatic survey creation from NERIS/PCR records.** Those records don't hold a resident's contact we may use, and PCR phone numbers are PHI. The manager-enabled "rule" is automatic sending of queued surveys. The survey form takes an incident reference as free text rather than a picker linked to NERIS reports or PCRs.
+- **Automatic surveys come only from NERIS reports with a consented survey contact.** PCR phone numbers are PHI and are never used; CAD imports carry no caller contact. The manual survey form still takes an incident reference as free text rather than a picker.
+- **The survey contact sits on the NERIS report** (`workspace.surveyContact`), so anyone who can read the department's NERIS reports can read it until the report is edited; the copy used for sending is kept server-only.
 - **Timing inference.** The per-address rate limit is per function instance (in memory), not global; the per-survey limit is global. The round's public progress changes when someone finishes or deletes at or above the floor, so a chief watching closely could infer timing. Mitigation: exact counts are hidden below the floor, and summaries are written only after close.
 - **Name scrubbing is best-effort.** It covers roster names, rank + capitalised name, emails and phone numbers. Nicknames or other identifying details may slip through; the AI instruction and the output check reduce this, but it isn't a guarantee.
 - **Opt-outs are per department.** They are keyed by an unsalted hash of the normalized contact. The documents are server-only, but the hash of a phone number is guessable by brute force, so treat these documents as personal data.
