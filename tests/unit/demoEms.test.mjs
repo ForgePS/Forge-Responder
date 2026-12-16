@@ -40,3 +40,19 @@ test("the demo sample matches the test fixture's synthetic call", () => {
   const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", "nemsis", "pcr-chest-pain.json"), "utf8"));
   assert.deepEqual(sample.data, fixture.data);
 });
+
+test("demo sample times are never in the future, whatever the hour the demo is seeded", () => {
+  // Every half hour across a day: seeding in the afternoon once put "today's" report after now.
+  for (let minutes = 0; minutes < 24 * 60; minutes += 30) {
+    const now = new Date(Date.parse("2026-12-16T00:00:00Z") + minutes * 60_000);
+    const reports = buildDemoPcrs(schema, { sample, crewUid: "demo-uid", crewName: "Chief A. Sample", source: "demo-bootstrap", now });
+    for (const report of reports.slice(0, 2)) {
+      const times = JSON.stringify(report.nemsis).match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}/g) || [];
+      assert.ok(times.length > 0);
+      for (const time of times) assert.ok(Date.parse(time) <= now.getTime(), `${report.number} ${time} is after ${now.toISOString()}`);
+      assert.ok(Date.parse(report.postedAt) <= now.getTime(), `${report.number} posted ${report.postedAt} after ${now.toISOString()}`);
+      const ageDays = (now.getTime() - Date.parse(report.postedAt)) / 86_400_000;
+      assert.ok(ageDays < 3, `${report.number} is recent (${ageDays.toFixed(1)} days old)`);
+    }
+  }
+});
