@@ -107,6 +107,23 @@ function processingError(dataset, err) {
   return e;
 }
 
+/**
+ * SaxonJS cannot format time zone names: the [ZN] component of a format-dateTime / format-time picture throws
+ * SXJS0002 "Timezone names not implemented" whenever the offset is not UTC-with-"t". The national rules use it only
+ * in the message of the "should not be in the future" warnings (EMS times, DEM report timestamp), so a PCR with a
+ * future time made the whole check fail instead of warning. Rewrite those picture components to [Z] (a numeric
+ * offset such as -06:00) before compiling. Only pictures inside format-date / format-dateTime / format-time calls
+ * change; the rules' tests and the rest of each message are untouched.
+ * @param {string} schText Schematron source
+ * @returns {string}
+ */
+function saxonCompatibleSchematron(schText) {
+  return String(schText).replace(
+    /(format-(?:dateTime|date|time)\s*\([^'"]*?,\s*)(['"])([^'"]*)\2/g,
+    (match, call, quote, picture) => `${call}${quote}${picture.replace(/\[ZN(?:,[^\]]*)?\]/g, "[Z]")}${quote}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Runtime-loaded Schematron (state rules, compliance test rules)
 // ---------------------------------------------------------------------------
@@ -134,9 +151,11 @@ function compileSchematron(schText) {
   const hash = crypto.createHash("sha256").update(text).digest("hex");
   if (compiledCache.has(hash)) return compiledCache.get(hash);
   try {
-    let doc = text;
+    let doc = saxonCompatibleSchematron(text);
     if (/<(\w+:)?include\b/.test(doc)) {
-      doc = SaxonJS.XPath.evaluate(TRANSFORM_TO_TEXT, null, { params: { xsl: isoUri("iso_dsdl_include.xsl"), src: doc } });
+      doc = saxonCompatibleSchematron(
+        SaxonJS.XPath.evaluate(TRANSFORM_TO_TEXT, null, { params: { xsl: isoUri("iso_dsdl_include.xsl"), src: doc } }),
+      );
     }
     doc = SaxonJS.XPath.evaluate(TRANSFORM_TO_TEXT, null, { params: { xsl: isoUri("iso_abstract_expand.xsl"), src: doc } });
     const xsl = SaxonJS.XPath.evaluate(TRANSFORM_TO_TEXT_ALLOW_FOREIGN, null, {
@@ -220,4 +239,4 @@ async function runNemsisSchematron(xml, options = {}) {
   };
 }
 
-module.exports = { runNemsisSchematron, compileSchematron, simplifyLocation };
+module.exports = { runNemsisSchematron, compileSchematron, simplifyLocation, saxonCompatibleSchematron };
