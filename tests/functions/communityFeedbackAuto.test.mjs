@@ -189,11 +189,18 @@ describe("automatic surveys: idempotency", () => {
     await enable();
     const r = report();
     const event = itemEvent({ ...r, status: "Needs Review" }, r);
-    const results = await Promise.all([
+    // Three deliveries at once. Under contention the emulator can reject a transaction outright ("Transaction is
+    // invalid or closed") where production Firestore retries; the trigger has retry: true, so a failed delivery is
+    // delivered again, as here.
+    const settled = await Promise.allSettled([
       autoSurvey.handleReportItemWritten(db, event, at(NOW)),
       autoSurvey.handleReportItemWritten(db, event, at(NOW)),
       autoSurvey.handleReportItemWritten(db, event, at(NOW)),
     ]);
+    const results = [];
+    for (const outcome of settled) {
+      results.push(outcome.status === "fulfilled" ? outcome.value : await autoSurvey.handleReportItemWritten(db, event, at(NOW)));
+    }
     assert.deepEqual(results.filter((x) => x === "queued").length, 1, JSON.stringify(results));
     assert.ok(results.every((x) => ["queued", "exists"].includes(x)));
     // Unlocked for corrections, then approved again days later.
