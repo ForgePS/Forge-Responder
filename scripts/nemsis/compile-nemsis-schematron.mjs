@@ -11,6 +11,8 @@
  *   1. iso_abstract_expand.xsl   .sch.xml → expanded .sch
  *   2. iso_svrl_for_xslt2.xsl    expanded .sch → XSLT that emits SVRL   (allow-foreign=true, for nemsisDiagnostic)
  *   3. xslt3 -export             XSLT → SaxonJS SEF, gzipped (about 6 MB → well under 1 MB)
+ * Before step 1, [ZN] (time zone name) in format-dateTime pictures becomes [Z]: SaxonJS can't format zone names, and
+ * the national "should not be in the future" warnings use one in their message (saxonCompatibleSchematron).
  * Takes about a minute. Re-run after every sync of a new NEMSIS version or critical patch.
  */
 import fs from "node:fs/promises";
@@ -18,6 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +32,7 @@ const SCH_DIR = path.join(ROOT, "functions", "nemsis", VERSION, "schematron");
 const OUT_DIR = path.join(SCH_DIR, "compiled");
 const XSLT3 = path.join(ROOT, "node_modules", "xslt3", "xslt3.js");
 const DATASETS = ["EMSDataSet", "DEMDataSet"];
+const { saxonCompatibleSchematron } = createRequire(import.meta.url)(path.join(ROOT, "functions", "lib", "nemsis", "schematron.js"));
 
 function xslt3(cliArgs) {
   const res = spawnSync(process.execPath, [XSLT3, ...cliArgs], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -46,7 +50,9 @@ async function main() {
   await fs.mkdir(OUT_DIR, { recursive: true });
   try {
     for (const ds of DATASETS) {
-      const source = path.join(SCH_DIR, `${ds}.sch.xml`);
+      const original = path.join(SCH_DIR, `${ds}.sch.xml`);
+      const source = path.join(tmp, `${ds}.sch.xml`);
+      await fs.writeFile(source, saxonCompatibleSchematron(await fs.readFile(original, "utf8")));
       const expanded = path.join(tmp, `${ds}.sch`);
       const xsl = path.join(tmp, `${ds}.xsl`);
       const sef = path.join(tmp, `${ds}.sef.json`);
