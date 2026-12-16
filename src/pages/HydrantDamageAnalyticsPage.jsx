@@ -1,3 +1,4 @@
+import { withoutDeletedHydrants } from "../lib/hydrantDeletion.js";
 import { useEffect, useMemo, useState } from "react";
 import { Download, Layers, Search } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -103,7 +104,7 @@ export default function HydrantDamageAnalyticsPage({ onNavigate }) {
         const key = row.location_id || row.id;
         if (!seen.has(key)) merged.push(row);
       }
-      setHydrants(merged);
+      setHydrants(withoutDeletedHydrants(merged, tenantHydrants));
     } catch (loadError) {
       console.error(loadError);
       setError(loadError?.message || "Unable to load analytics.");

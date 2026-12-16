@@ -245,10 +245,11 @@ export function canAccessNavItem(itemName, permissions = {}, options = {}) {
     const anyOf = PARITY_PAGE_ANY_OF[itemName];
     return Boolean(options.isCreator) || !anyOf.length || anyOf.some((key) => hasPermission(permissions, key));
   }
-  // Deleted inspections and preplans: any administrator of either.
+  // Deleted records: administrators of inspections, preplans or hydrants (hydrant ones see only hydrants).
   if (itemName === "Deleted Records") {
     return Boolean(options.isCreator)
-      || ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings"].some((key) => hasPermission(permissions, key));
+      || ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings", "manageWaterCompanies",
+        "manageWaterDistricts", "editHydrants"].some((key) => hasPermission(permissions, key));
   }
   if (itemName === "EMS Medications") {
     return Boolean(options.isCreator)

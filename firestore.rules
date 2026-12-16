@@ -1579,7 +1579,10 @@ service cloud.firestore {
       match /occupancies/{occupancyId} {
         allow read: if canAccessDepartment(departmentId);
         allow create, update: if canManageModule(departmentId, "occupancies", inspectionWorkKeys());
-        allow delete: if canManageModule(departmentId, "occupancies", inspectionWorkKeys());
+        // Outside the demo, deleteRecordWithReason (functions/lib/recordDeletion.js) deletes these,
+        // keeping a copy and the reason; the demo reset deletes them from the app.
+        allow delete: if isDemoDepartment(departmentId)
+          && canManageModule(departmentId, "occupancies", inspectionWorkKeys());
       }
       match /inspectionAuditEvents/{eventId} {
         allow read: if canAccessDepartment(departmentId);
@@ -1642,7 +1645,11 @@ service cloud.firestore {
       }
       match /violations/{violationId} {
         allow read: if canAccessDepartment(departmentId);
-        allow create, update, delete: if canManageModule(departmentId, "inspections", inspectionWorkKeys());
+        allow create, update: if canManageModule(departmentId, "inspections", inspectionWorkKeys());
+        // Outside the demo, deleteRecordWithReason (functions/lib/recordDeletion.js) deletes these,
+        // keeping a copy and the reason; the demo reset deletes them from the app.
+        allow delete: if isDemoDepartment(departmentId)
+          && canManageModule(departmentId, "inspections", inspectionWorkKeys());
       }
       // Approving or publishing a preplan needs approvePreplans.
       match /preplans/{preplanId} {
@@ -1669,11 +1676,14 @@ service cloud.firestore {
         allow delete: if isDemoDepartment(departmentId)
           && canManageModule(departmentId, "preplans", preplanWorkKeys());
       }
-      // Copies of deleted inspections and preplans with who deleted them and why
+      // Copies of deleted records (inspections, preplans, occupancies, violations,
+      // fire protection systems, hydrants) with who deleted them and why. Hydrant
+      // administrators read only the hydrant ones.
       // (functions/lib/recordDeletion.js). Administrators only; written by the server.
       match /deletedRecords/{archiveId} {
         allow read: if canAccessDepartment(departmentId)
-          && memberCanAny(departmentId, ["manageSystemSettings", "manageInspectionConfig", "managePreplanConfig"]);
+          && (memberCanAny(departmentId, ["manageSystemSettings", "manageInspectionConfig", "managePreplanConfig"])
+            || (resource.data.kind == "hydrant" && memberCanAny(departmentId, hydrantAdminKeys())));
         allow write: if false;
         match /documents/{documentId} {
           allow read: if canAccessDepartment(departmentId)
@@ -1951,7 +1961,11 @@ service cloud.firestore {
       }
       match /fireProtectionSystems/{systemId} {
         allow read: if canAccessDepartment(departmentId);
-        allow create, update, delete: if canManageModule(departmentId, "inspections", inspectionWorkKeys());
+        allow create, update: if canManageModule(departmentId, "inspections", inspectionWorkKeys());
+        // Outside the demo, deleteRecordWithReason (functions/lib/recordDeletion.js) deletes these,
+        // keeping a copy and the reason; the demo reset deletes them from the app.
+        allow delete: if isDemoDepartment(departmentId)
+          && canManageModule(departmentId, "inspections", inspectionWorkKeys());
       }
       match /fpsTestReports/{reportId} {
         allow read: if canAccessDepartment(departmentId);
@@ -2412,10 +2426,17 @@ service cloud.firestore {
       }
       // Hydrants and their test records: crews with hydrant access record; only
       // hydrant admins delete. (Which hydrant fields a crew may change is checked in the app.)
+      // Deleting a hydrant goes through deleteRecordWithReason (functions/lib/recordDeletion.js),
+      // which leaves a marker (deleted: true) the app hides; the app can't set or clear it.
+      // Removing the document from the app is left for the demo reset.
       match /hydrants/{hydrantId} {
         allow read: if canAccessDepartment(departmentId);
-        allow create, update: if canManageModule(departmentId, "hydrants", hydrantFieldKeys());
-        allow delete: if canManageModule(departmentId, "hydrants", hydrantAdminKeys());
+        allow create: if canManageModule(departmentId, "hydrants", hydrantFieldKeys())
+          && !request.resource.data.keys().hasAny(["deleted", "deletedAt", "deletedRecordId"]);
+        allow update: if canManageModule(departmentId, "hydrants", hydrantFieldKeys())
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["deleted", "deletedAt", "deletedRecordId"]);
+        allow delete: if isDemoDepartment(departmentId)
+          && canManageModule(departmentId, "hydrants", hydrantAdminKeys());
       }
       match /hydrantInspections/{recordId} {
         allow read: if canAccessDepartment(departmentId);

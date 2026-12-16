@@ -798,6 +798,8 @@ describe("role-aware rules", () => {
       await setDoc(doc(db, `departments/${A}/preplanRestricted/R1`), { answers: { gatesCodes: "1234" } });
       await setDoc(doc(db, `departments/${A}/inspections/I1`), { status: "awaiting_approval" });
       await setDoc(doc(db, `departments/${A}/deletedRecords/DR1`), { kind: "inspection", reason: "Duplicate record" });
+      await setDoc(doc(db, `departments/${A}/deletedRecords/DR-H`), { kind: "hydrant", reason: "Equipment removed or replaced" });
+      await setDoc(doc(db, `departments/${A}/hydrants/LOC-1-H-1`), { location_id: "LOC-1", hydrant_id: "H-1", status: "In Service" });
       await setDoc(doc(db, `departments/${A}/fleetDefects/FD1`), { status: "submitted" });
       await setDoc(doc(db, `departments/${A}/fleetClasses/FC1`), { name: "Engine" });
       await setDoc(doc(db, `departments/${A}/counters/preplan-2026`), { value: 5 });
@@ -929,16 +931,31 @@ describe("role-aware rules", () => {
     await assertFails(setDoc(doc(ffA().firestore(), `departments/${A}/inspections/I2`), { status: "draft" }));
   });
 
-  it("inspections and preplans are only deleted by the server (reason + audit), never from the app", async () => {
+  it("inspections, preplans, occupancies, violations and systems are only deleted by the server (reason + audit), never from the app", async () => {
     await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/inspections/I1`)));
     await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/preplans/PP1`)));
     await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/preplanRevisions/RV1`)));
+    await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/occupancies/O1`)));
+    await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/violations/V1`)));
+    await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/fireProtectionSystems/S1`)));
     // The copies of deleted records: administrators read them, nobody writes them.
     await assertSucceeds(getDoc(doc(adminA().firestore(), `departments/${A}/deletedRecords/DR1`)));
     await assertFails(getDoc(doc(ffA().firestore(), `departments/${A}/deletedRecords/DR1`)));
     await assertFails(getDoc(doc(memberB().firestore(), `departments/${A}/deletedRecords/DR1`)));
     await assertFails(setDoc(doc(adminA().firestore(), `departments/${A}/deletedRecords/DR2`), { kind: "inspection" }));
     await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/deletedRecords/DR1`)));
+  });
+
+  it("hydrants: deleting goes through the server, and the app can't set or clear the deleted marker", async () => {
+    const db = adminA().firestore();
+    const hydrant = `departments/${A}/hydrants/LOC-1-H-1`;
+    await assertFails(deleteDoc(doc(db, hydrant)));
+    await assertFails(updateDoc(doc(db, hydrant), { deleted: true }));
+    await assertFails(setDoc(doc(db, `departments/${A}/hydrants/LOC-2-H-2`), { location_id: "LOC-2", deleted: true }));
+    await assertSucceeds(updateDoc(doc(db, hydrant), { status: "Out of Service" }));
+    // Deleted hydrants: hydrant administrators (here the chief) read them; crews don't.
+    await assertSucceeds(getDoc(doc(db, `departments/${A}/deletedRecords/DR-H`)));
+    await assertFails(getDoc(doc(ffA().firestore(), `departments/${A}/deletedRecords/DR-H`)));
   });
 
   it("fleet: anyone can run a check and report a defect; setup needs fleet permissions", async () => {
@@ -1093,7 +1110,8 @@ describe("hydrant and fleet records follow permissions", () => {
     await assertFails(deleteDoc(doc(ff.firestore(), `departments/${A}/hydrants/h1`)));
     await assertFails(deleteDoc(doc(ff.firestore(), `departments/${A}/hydrantInspections/i1`)));
     await assertFails(deleteDoc(doc(ff.firestore(), `departments/${A}/hydrantDamageReports/r1`)));
-    await assertSucceeds(deleteDoc(doc(adminA().firestore(), `departments/${A}/hydrants/h1`)));
+    // Hydrants themselves are deleted through deleteRecordWithReason, never from the app.
+    await assertFails(deleteDoc(doc(adminA().firestore(), `departments/${A}/hydrants/h1`)));
     await assertSucceeds(deleteDoc(doc(adminA().firestore(), `departments/${A}/hydrantDamageReports/r1`)));
   });
 

@@ -1,6 +1,7 @@
 "use strict";
 /**
- * Administrators delete an inspection or a preplan, with a reason picked from a
+ * Administrators delete an inspection, preplan, occupancy, violation, fire
+ * protection system or hydrant, with a reason picked from a
  * fixed list (src/lib/recordDeletionReasons.js keeps the same list for the RMS).
  *
  * Deleting only happens here, so it can't skip the record of it: before
@@ -23,28 +24,112 @@ const DELETE_REASONS = Object.freeze([
   "Entered for the wrong occupancy or address",
   "Test or training record",
   "Business closed or building demolished",
+  "Equipment removed or replaced",
   "Replaced by a newer record",
   OTHER_REASON,
 ]);
 const MAX_NOTES = 1000;
 const BATCH_LIMIT = 400;
 
+/**
+ * What can be deleted. related: documents deleted (and restored) with the record,
+ * found by a field pointing at it. blockers: documents that must be gone first,
+ * because they would be left pointing at nothing.
+ */
 const KINDS = Object.freeze({
   inspection: {
     collection: "inspections",
+    noun: "inspection",
+    plural: "inspections",
     module: "Inspections",
     planModule: "inspections",
     permissions: ["manageInspectionConfig", "manageSystemSettings"],
     label: (r) => [r.inspectionNumber, r.occupancyName || r.occupancySnapshot?.name].filter(Boolean).join(" · "),
+    auditEvent: "inspection",
   },
   preplan: {
     collection: "preplans",
+    noun: "preplan",
+    plural: "preplans",
     module: "Preplans",
     planModule: "preplans",
     permissions: ["managePreplanConfig", "manageInspectionConfig", "manageSystemSettings"],
     label: (r) => [r.preplanNumber, r.facilityName || r.businessName || r.occupancyName || r.address].filter(Boolean).join(" · "),
+    related: [{ collection: "preplanRevisions", field: "preplanId" }],
+    // Each revision's restricted answers live under the revision's id.
+    restoreCollections: ["preplanRevisions", "preplanRestricted"],
+  },
+  occupancy: {
+    collection: "occupancies",
+    noun: "occupancy",
+    plural: "occupancies",
+    module: "Occupancies",
+    planModule: "occupancies",
+    permissions: ["manageInspectionConfig", "manageSystemSettings"],
+    label: (r) => [r.name || r.businessName || r.dbaName, r.address].filter(Boolean).join(" · "),
+    auditEvent: "occupancy",
+    blockers: [
+      { collection: "inspections", field: "occupancyId", noun: "inspection" },
+      { collection: "preplans", field: "occupancyId", noun: "preplan" },
+      { collection: "fireProtectionSystems", field: "occupancyId", noun: "fire protection system" },
+      { collection: "violations", field: "occupancyId", noun: "violation" },
+    ],
+  },
+  violation: {
+    collection: "violations",
+    noun: "violation",
+    plural: "violations",
+    module: "Violations",
+    planModule: "inspections",
+    permissions: ["manageInspectionConfig", "manageSystemSettings"],
+    label: (r) => [r.name || r.codeCitation, r.occupancyName, r.inspectionNumber].filter(Boolean).join(" · "),
+    auditEvent: "violation",
+  },
+  fireProtectionSystem: {
+    collection: "fireProtectionSystems",
+    noun: "fire protection system",
+    plural: "fire protection systems",
+    module: "Fire Protection Systems",
+    planModule: "inspections",
+    permissions: ["manageInspectionConfig", "manageSystemSettings"],
+    label: (r) => [r.systemNumber, r.name, r.occupancyName].filter(Boolean).join(" · "),
+    auditEvent: "fireProtectionSystem",
+    related: [
+      { collection: "fpsTestReports", field: "systemId" },
+      { collection: "fpsImpairments", field: "systemId" },
+      { collection: "fpsDeficiencies", field: "systemId" },
+    ],
+  },
+  // A hydrant can also come from a file shipped with the app
+  // (public/departments/{id}/hydrants.json), so removing its document would
+  // bring it back. Deleting leaves a marker (deleted: true) that every hydrant
+  // list hides (src/lib/hydrantDeletion.js); restoring replaces the marker.
+  // Its inspections, flow tests and damage reports stay as history.
+  hydrant: {
+    collection: "hydrants",
+    noun: "hydrant",
+    plural: "hydrants",
+    module: "Hydrants",
+    planModule: "hydrants",
+    permissions: ["manageWaterCompanies", "manageWaterDistricts", "editHydrants", "manageSystemSettings"],
+    label: (r) => [r.hydrant_id || r.official_hydrant_id || r.location_id, r.address || r.street || r.location].filter(Boolean).join(" · "),
+    marker: true,
   },
 });
+
+/** What stays in a hydrant's document after it is deleted. */
+function deletedMarker(record, departmentId, archiveId, stamp) {
+  const keep = {};
+  for (const key of ["location_id", "hydrant_id", "official_hydrant_id"]) {
+    if (record[key] !== undefined && record[key] !== null && record[key] !== "") keep[key] = record[key];
+  }
+  return { ...keep, departmentId, deleted: true, deletedAt: stamp, deletedRecordId: archiveId };
+}
+
+/** Collections a restore may write back for this kind. */
+function restoreCollectionsFor(config) {
+  return new Set(config.restoreCollections || (config.related || []).map((row) => row.collection));
+}
 
 const text = (v, max = 200) => (v === null || v === undefined ? "" : String(v).trim().slice(0, max));
 const nowIso = () => new Date().toISOString();
@@ -66,15 +151,34 @@ function cleanReason(data = {}) {
   return { reason, notes };
 }
 
-/** The other documents that go with a record (a preplan's revisions and restricted answers). */
+/** The other documents that go with a record (a preplan's revisions and restricted answers, a system's tests…). */
 async function relatedDocs(db, departmentId, kind, recordId) {
-  if (kind !== "preplan") return [];
-  const revisions = await db.collection(`departments/${departmentId}/preplanRevisions`).where("preplanId", "==", recordId).get();
-  const restricted = await Promise.all(revisions.docs.map((row) => db.doc(`departments/${departmentId}/preplanRestricted/${row.id}`).get()));
-  return [
-    ...revisions.docs.map((row) => ({ collection: "preplanRevisions", id: row.id, ref: row.ref, data: row.data() })),
-    ...restricted.filter((row) => row.exists).map((row) => ({ collection: "preplanRestricted", id: row.id, ref: row.ref, data: row.data() })),
-  ];
+  const config = KINDS[kind];
+  const rows = [];
+  for (const link of config.related || []) {
+    const snap = await db.collection(`departments/${departmentId}/${link.collection}`).where(link.field, "==", recordId).get();
+    rows.push(...snap.docs.map((row) => ({ collection: link.collection, id: row.id, ref: row.ref, data: row.data() })));
+  }
+  if (kind === "preplan") {
+    const revisions = rows.filter((row) => row.collection === "preplanRevisions");
+    const restricted = await Promise.all(revisions.map((row) => db.doc(`departments/${departmentId}/preplanRestricted/${row.id}`).get()));
+    rows.push(...restricted.filter((row) => row.exists).map((row) => ({ collection: "preplanRestricted", id: row.id, ref: row.ref, data: row.data() })));
+  }
+  return rows;
+}
+
+/** Refuse when other records still point at this one (an occupancy's inspections…). */
+async function assertNothingDependsOn(db, departmentId, config, recordId) {
+  const left = [];
+  for (const blocker of config.blockers || []) {
+    const count = (await db.collection(`departments/${departmentId}/${blocker.collection}`)
+      .where(blocker.field, "==", recordId).count().get()).data().count;
+    if (count) left.push(`${count} ${blocker.noun}${count === 1 ? "" : "s"}`);
+  }
+  if (left.length) {
+    throw new HttpsError("failed-precondition",
+      `This ${config.noun} still has ${left.join(", ")}. Delete or move those first, so nothing is left pointing at it.`);
+  }
 }
 
 async function commitInChunks(db, ops) {
@@ -86,7 +190,8 @@ async function commitInChunks(db, ops) {
 }
 
 /** Who may manage deleted records of any kind (each kind is checked again below). */
-const ANY_ADMIN = ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings"];
+const ANY_ADMIN = ["manageInspectionConfig", "managePreplanConfig", "manageSystemSettings",
+  "manageWaterCompanies", "manageWaterDistricts", "editHydrants"];
 
 async function assertDepartmentAllows(db, request, departmentId, config, verb) {
   if (isDemoDepartment(departmentId) && !(await isPlatformCreator(db, request.auth))) {
@@ -118,17 +223,19 @@ async function restoreDeletedRecord(db, request) {
     throw new HttpsError("failed-precondition", "This copy can't be restored.");
   }
   if (!config.permissions.some((key) => permissions[key] === true)) {
-    throw new HttpsError("permission-denied", `Only administrators can restore ${archive.kind === "inspection" ? "inspections" : "preplans"}.`);
+    throw new HttpsError("permission-denied", `Only administrators can restore ${config.plural}.`);
   }
   await assertDepartmentAllows(db, request, departmentId, config, "Restoring");
   if (archive.restoredAt) throw new HttpsError("failed-precondition", "This record has already been restored.");
 
   const recordId = cleanId(archive.recordId, "recordId");
   const recordRef = db.doc(`departments/${departmentId}/${config.collection}/${recordId}`);
-  if ((await recordRef.get()).exists) {
+  const current = await recordRef.get();
+  // A hydrant's deleted marker is the one thing a restore may replace.
+  if (current.exists && !(config.marker && current.data()?.deleted === true)) {
     throw new HttpsError("failed-precondition", "A record with the same ID exists again, so this copy can't be restored over it.");
   }
-  const allowedRelated = new Set(["preplanRevisions", "preplanRestricted"]);
+  const allowedRelated = restoreCollectionsFor(config);
   const related = (await archiveRef.collection("documents").get()).docs
     .map((row) => row.data())
     .filter((row) => allowedRelated.has(row.collection) && /^[A-Za-z0-9_-]{1,160}$/.test(String(row.id || "")));
@@ -155,9 +262,9 @@ async function restoreDeletedRecord(db, request) {
       after: { label, status: archive.snapshot.status || "" },
       created_at: stamp,
     }),
-    ...(archive.kind === "inspection" ? [(b) => b.set(db.collection(`departments/${departmentId}/inspectionAuditEvents`).doc(), {
+    ...(config.auditEvent ? [(b) => b.set(db.collection(`departments/${departmentId}/inspectionAuditEvents`).doc(), {
       action: "restore",
-      recordType: "inspection",
+      recordType: config.auditEvent,
       recordId,
       summary,
       actorUid,
@@ -173,19 +280,22 @@ async function restoreDeletedRecord(db, request) {
 async function deleteRecordWithReason(db, request) {
   const kind = text(request.data?.kind, 40);
   const config = KINDS[kind];
-  if (!config) throw new HttpsError("invalid-argument", "Only inspections and preplans can be deleted here.");
+  if (!config) throw new HttpsError("invalid-argument", "That kind of record can't be deleted here.");
   const departmentId = cleanId(String(request.data?.departmentId || "").toLowerCase(), "departmentId");
   const recordId = cleanId(request.data?.recordId, "recordId");
   const { reason, notes } = cleanReason(request.data);
 
   await assertMemberPermission(db, departmentId, request.auth, config.permissions,
-    `Only administrators can delete ${kind === "inspection" ? "inspections" : "preplans"}.`);
+    `Only administrators can delete ${config.plural}.`);
   await assertDepartmentAllows(db, request, departmentId, config, "Deleting");
 
   const recordRef = db.doc(`departments/${departmentId}/${config.collection}/${recordId}`);
   const snap = await recordRef.get();
-  if (!snap.exists) throw new HttpsError("not-found", "That record wasn't found. It may already have been deleted.");
+  if (!snap.exists || snap.data()?.deleted === true) {
+    throw new HttpsError("not-found", "That record wasn't found. It may already have been deleted.");
+  }
   const record = snap.data();
+  await assertNothingDependsOn(db, departmentId, config, recordId);
   const related = await relatedDocs(db, departmentId, kind, recordId);
 
   const actorUid = request.auth.uid;
@@ -228,9 +338,9 @@ async function deleteRecordWithReason(db, request) {
       after: null,
       created_at: stamp,
     }),
-    ...(kind === "inspection" ? [(b) => b.set(db.collection(`departments/${departmentId}/inspectionAuditEvents`).doc(), {
+    ...(config.auditEvent ? [(b) => b.set(db.collection(`departments/${departmentId}/inspectionAuditEvents`).doc(), {
       action: "delete",
-      recordType: "inspection",
+      recordType: config.auditEvent,
       recordId,
       summary,
       actorUid,
@@ -242,10 +352,12 @@ async function deleteRecordWithReason(db, request) {
   ]);
   await commitInChunks(db, [
     ...related.map((row) => (b) => b.delete(row.ref)),
-    (b) => b.delete(recordRef),
+    config.marker
+      ? (b) => b.set(recordRef, deletedMarker(record, departmentId, archiveRef.id, stamp))
+      : (b) => b.delete(recordRef),
   ]);
 
   return { deletedRecordId: archiveRef.id, label, relatedCount: related.length };
 }
 
-module.exports = { DELETE_REASONS, OTHER_REASON, cleanReason, deleteRecordWithReason, restoreDeletedRecord };
+module.exports = { DELETE_REASONS, OTHER_REASON, KINDS, cleanReason, deleteRecordWithReason, restoreDeletedRecord };

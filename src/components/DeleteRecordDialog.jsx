@@ -9,20 +9,33 @@ import {
 import { deleteRecordWithReason } from "../lib/recordDeletionService.js";
 import { friendlyError } from "../lib/friendlyError.js";
 
-const NOUN = { inspection: "inspection", preplan: "preplan" };
+export const DELETE_KIND_NOUN = {
+  inspection: "inspection",
+  preplan: "preplan",
+  occupancy: "occupancy",
+  violation: "violation",
+  fireProtectionSystem: "fire protection system",
+  hydrant: "hydrant",
+};
+const GOES_WITH = {
+  preplan: ", with all of its revisions",
+  fireProtectionSystem: ", with its test reports, impairments and deficiencies",
+  hydrant: " from every hydrant list and map (its inspections, flow tests and damage reports are kept)",
+};
 
 /**
- * Administrators delete an inspection or preplan. The reason comes from a fixed
+ * Administrators delete a record (see DELETE_KIND_NOUN). The reason comes from a fixed
  * list; who, when and why go in the audit log with a copy of the record.
  */
-export default function DeleteRecordDialog({ open, kind, departmentId, recordId, label, onCancel, onDeleted }) {
+/** prepare: optional async step before deleting (a hydrant from the shipped file is saved first). */
+export default function DeleteRecordDialog({ open, kind, departmentId, recordId, label, prepare, onCancel, onDeleted }) {
   const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!open) return null;
 
-  const noun = NOUN[kind] || "record";
+  const noun = DELETE_KIND_NOUN[kind] || "record";
   const problem = deleteReasonProblem(reason, notes);
 
   function close() {
@@ -41,6 +54,7 @@ export default function DeleteRecordDialog({ open, kind, departmentId, recordId,
     setBusy(true);
     setError("");
     try {
+      if (prepare) await prepare();
       const result = await deleteRecordWithReason(departmentId, { kind, recordId, reason, notes: notes.trim() });
       setReason("");
       setNotes("");
@@ -62,8 +76,8 @@ export default function DeleteRecordDialog({ open, kind, departmentId, recordId,
         <div className="modal-content">
           <p>
             <strong>{label || recordId}</strong> will be removed from the RMS
-            {kind === "preplan" ? ", with all of its revisions" : ""}. A copy, who deleted it, when and why are
-            kept in the audit log.
+            {GOES_WITH[kind] || ""}. A copy, who deleted it, when and why are kept in the audit log, and an
+            administrator can restore it from Deleted Records.
           </p>
           <label className="config-field">
             <span>Reason for deleting</span>

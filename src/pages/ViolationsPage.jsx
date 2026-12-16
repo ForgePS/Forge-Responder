@@ -9,6 +9,7 @@ import {
   addViolationEvidence,
   canEditInspectionNotices,
   canEditInspectionsModule,
+  canManageInspectionConfig,
   canViewViolations,
   closeViolation,
   createViolation,
@@ -23,6 +24,7 @@ import { friendlyError } from "../lib/friendlyError.js";
 import ViolationPhotoPicker from "../components/inspections/ViolationPhotoPicker.jsx";
 import { uploadViolationPhotos } from "../lib/inspections/violationPhotos.js";
 import { violationPhotosOf } from "../lib/inspections/violationPhotoRules.js";
+import DeleteRecordDialog from "../components/DeleteRecordDialog.jsx";
 
 function Field({ label, children }) {
   return (
@@ -48,6 +50,8 @@ export default function ViolationsPage({ query = "", inspectionId = "", embedded
     || Boolean(permissions?.editViolations)
     || isCreator;
   const canGenerateNotice = canEditInspectionNotices(permissions, isCreator);
+  const canDelete = canManageInspectionConfig(permissions, isCreator);
+  const [deleting, setDeleting] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -349,7 +353,14 @@ export default function ViolationsPage({ query = "", inspectionId = "", embedded
               <section className="panel">
                 <header>
                   <div><strong>{selected.name}</strong></div>
-                  <InspectionStatusBadge status={selected.status} />
+                  <div className="occupancy-detail-actions">
+                    <InspectionStatusBadge status={selected.status} />
+                    {canDelete ? (
+                      <button className="secondary-button danger-button" type="button" onClick={() => setDeleting(true)}>
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
                 </header>
                 <div className="panel-body config-studio-body">
                   <div className="occupancy-form-grid">
@@ -536,6 +547,24 @@ export default function ViolationsPage({ query = "", inspectionId = "", embedded
           </div>
         ) : null}
       </div>
+      <DeleteRecordDialog
+        open={deleting && Boolean(selected)}
+        kind="violation"
+        departmentId={departmentId}
+        recordId={selected?.id}
+        label={[selected?.name, selected?.occupancyName].filter(Boolean).join(" · ")}
+        onCancel={() => setDeleting(false)}
+        onDeleted={({ label, reason }) => {
+          const id = selected?.id;
+          setDeleting(false);
+          const next = records.filter((row) => row.id !== id);
+          setRecords(next);
+          setSelectedId(next[0]?.id || "");
+          setError("");
+          setMessage(`Deleted ${label || "the violation"} (${reason}). It's recorded in the audit log.`);
+          onChanged?.();
+        }}
+      />
     </InspectionPermissionGate>
   );
 }

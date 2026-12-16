@@ -1,4 +1,5 @@
 import { resolveDepartmentLogoUrl as resolveBrandLogoUrl } from "./brandAssets.js";
+import { deletedHydrantKeys, isDeletedHydrant, matchesDeletedHydrant, withoutDeletedHydrants } from "./hydrantDeletion.js";
 import { collection, deleteDoc, doc, getDocs, setDoc } from "firebase/firestore";
 import { getFirestoreDb } from "./firebaseClient.js";
 import { sanitizeForFirestore } from "./firestoreSanitize.js";
@@ -320,16 +321,31 @@ export function syncImportedActivityLocally(departmentId, records = []) {
   });
 }
 
+/** Keys of each department's deleted hydrants, so a device's saved copies don't bring them back. */
+const deletedKeysByDepartment = new Map();
+
 export async function loadDepartmentHydrants(departmentId) {
   const [staticHydrants, tenantHydrants] = await Promise.all([
     loadStaticHydrants(departmentId),
     loadTenantHydrantRecords(departmentId),
   ]);
 
-  return applyHydrantUpdates(staticHydrants, tenantHydrants, {
+  const merged = applyHydrantUpdates(staticHydrants, tenantHydrants, {
     finalize: finalizeHydrantRecord,
     docId: hydrantFirebaseDocId,
   });
+  deletedKeysByDepartment.set(departmentId, deletedHydrantKeys(tenantHydrants));
+  return withoutDeletedHydrants(merged, tenantHydrants);
+}
+
+/** Forget this device's saved copy of a hydrant (after it is deleted). */
+export function removeLocalHydrantOverride(departmentId, hydrant) {
+  const keys = deletedHydrantKeys([{ ...hydrant, deleted: true }]);
+  const current = readHydrantLocalJson(departmentId, "overrides", []);
+  writeHydrantLocalJson(departmentId, "overrides", current.filter((row) => !matchesDeletedHydrant(row, keys)));
+  const known = deletedKeysByDepartment.get(departmentId) || new Set();
+  keys.forEach((key) => known.add(key));
+  deletedKeysByDepartment.set(departmentId, known);
 }
 
 export function updateHydrantList(list, saved) {
@@ -362,7 +378,9 @@ export function writeHydrantLocalJson(departmentId, keyName, value) {
 }
 
 export function applyLocalHydrantOverrides(departmentId, hydrants) {
-  const overrides = readHydrantLocalJson(departmentId, "overrides", []);
+  const deletedKeys = deletedKeysByDepartment.get(departmentId);
+  const overrides = readHydrantLocalJson(departmentId, "overrides", [])
+    .filter((hydrant) => !isDeletedHydrant(hydrant) && !matchesDeletedHydrant(hydrant, deletedKeys));
   return overrides.reduce((list, hydrant) => updateHydrantList(list, hydrant), hydrants);
 }
 

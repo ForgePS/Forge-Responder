@@ -25,21 +25,34 @@ department**. That copies the default into the department's own forms, points ev
 default at the copy, and opens it in the form editor. Publishing a new version of a form updates every inspection
 type that uses it.
 
-## Deleting inspections and preplans
+## Deleting records
 
-Administrators see **Delete** on an open inspection (Manage inspection settings or System settings) and on an
-open preplan (Manage preplan settings, Manage inspection settings or System settings). They must pick a reason
-from the list, and add notes when the reason is Other.
+Administrators can delete these records, picking a reason from the list (and adding notes when the reason is Other):
 
-Deleting a preplan also deletes its revisions and restricted answers. Before anything is removed, the server
-keeps a copy of everything deleted, with who deleted it, when and why, in `deletedRecords` (administrators only).
-It also writes the deletion to the audit log. Inspections and preplans can't be deleted any other way. Deleting
-is turned off in the public demo.
+| Record | Where the Delete button is | Who sees it |
+| --- | --- | --- |
+| Inspection | An open inspection | Manage inspection settings or System settings |
+| Preplan | An open preplan, next to Close | Manage preplan settings, Manage inspection settings or System settings |
+| Occupancy | The occupancy's detail panel on Occupancies | Manage inspection settings or System settings |
+| Violation | The violation's detail panel on Open Violations | Manage inspection settings or System settings |
+| Fire protection system | **Delete system** in the system's detail panel | Manage inspection settings or System settings |
+| Hydrant | **Delete** in the hydrant's info on Hydrant Overview | Edit hydrants, Manage water companies, Manage water districts or System settings |
 
-**Prevention → Administration → Deleted Records** lists every deleted inspection and preplan with who deleted it, when
-and why. Administrators can filter by kind, search, see details from the saved copy and **Restore** a record. Restoring
-puts it back exactly as it was, with a preplan’s revisions, and is recorded in the audit log. A record restores once,
-and never over a record that exists again under the same ID.
+- Deleting a preplan also deletes its revisions and restricted answers. Deleting a fire protection system also deletes
+  its test reports, impairments and deficiencies.
+- An occupancy can't be deleted while inspections, preplans, fire protection systems or violations still point at
+  it. The message says how many of each are left.
+- A hydrant can also come from the hydrant file shipped with the app, so deleting one leaves a marker in its record
+  that hides it from every hydrant list and map. Its inspections, flow tests and damage reports are kept. Hydrant
+  administrators who don't also manage inspections see only deleted hydrants on Deleted Records.
+- Before anything is removed, the server keeps a copy of everything deleted, with who deleted it, when and why, in
+  `deletedRecords` (administrators only), and writes the deletion to the audit log. These records can't be deleted
+  any other way. Deleting is turned off in the public demo.
+
+**Prevention → Administration → Deleted Records** lists every deleted record with who deleted it, when and why.
+Administrators can filter by kind, search, see details from the saved copy and **Restore** a record. Restoring puts it
+back exactly as it was, with the records deleted with it, and is recorded in the audit log. A record restores once, and
+never over a record that exists again under the same ID.
 
 ## Permissions
 

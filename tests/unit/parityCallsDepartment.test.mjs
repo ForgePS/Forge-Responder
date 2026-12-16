@@ -5,8 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("../../", import.meta.url).pathname;
+// fileURLToPath, not .pathname: on Windows .pathname is "/C:/..." and the folder isn't found.
+const root = fileURLToPath(new URL("../../", import.meta.url));
 
 function sources(dir, out = []) {
   for (const name of readdirSync(dir)) {

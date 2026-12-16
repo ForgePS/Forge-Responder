@@ -197,6 +197,19 @@ section.has-active > .nav-section-toggle {
 .nav-item.active svg { color: var(--rms-primary); }
 .collapsed .nav-item { justify-content: center; padding: 0; }
 .collapsed .nav-item span, .collapsed .nav-label, .collapsed .nav-section-toggle { display: none; }
+/* "Find a page" box at the top of the sidebar */
+.nav-search { position: sticky; top: -10px; z-index: 2; display: flex; align-items: center; gap: 7px; margin: -10px -10px 8px; padding: 10px 10px 8px; background: var(--rms-bg-nav); color: var(--rms-text-muted); }
+.nav-search input { flex: 1; min-width: 0; height: 32px; padding: 0 8px 0 30px; margin-left: -28px; border: 1px solid var(--rms-border); border-radius: var(--rms-radius-sm, 6px); background: var(--rms-bg-input); color: var(--rms-text-body); font-size: 14px; }
+.nav-search svg { position: relative; z-index: 1; margin-left: 9px; pointer-events: none; }
+.nav-search input::placeholder { color: var(--rms-text-muted); }
+.nav-search input:focus { outline: 2px solid var(--rms-primary); outline-offset: -1px; }
+.nav-search input::-webkit-search-cancel-button { cursor: pointer; }
+.nav-search-hint { position: absolute; right: 17px; padding: 1px 5px; border: 1px solid var(--rms-border); border-radius: 4px; font: 600 10.5px/1.4 inherit; color: var(--rms-text-muted); pointer-events: none; }
+.nav-search-results { display: grid; gap: 1px; }
+.nav-search-results .nav-item { min-height: 36px; }
+.nav-search-results .nav-item.is-highlighted { background: var(--rms-bg-hover); }
+.nav-search-empty { margin: 4px 8px; color: var(--rms-text-muted); font-size: 13px; }
+.nav-search-collapsed { margin-bottom: 8px; }
 .nav-collapse { position: sticky; bottom: 0; width: 100%; min-height: 44px; display: grid; place-items: center; border-top: 1px solid var(--rms-border-divider); background: var(--rms-bg-footer); color: var(--rms-text-body); }
 .workspace { grid-column: 2; grid-row: 2; min-width: 0; overflow: auto; padding: 10px 12px 14px; }
 .app-shell.demo-mode-shell .side-nav { grid-row: 3; }
