@@ -34,6 +34,7 @@ import {
 } from "../lib/platformService.js";
 import { loadRolesMap } from "../lib/roleService.js";
 import { isDemoModeActive, releaseDemoModeFor } from "../lib/demoMode.js";
+import { isActiveSupportStaff, loadSupportStaff, resolveSupportMembership } from "../lib/supportAccessService.js";
 import { ensureDemoAccess } from "../lib/demoService.js";
 import { applyDemoPersona } from "../lib/demoPersona.js";
 import {
@@ -75,6 +76,9 @@ export function AuthProvider({ children }) {
   const [membershipLoading, setMembershipLoading] = useState(false);
   const [authError, setAuthError] = useState("");
   const [isCreator, setIsCreator] = useState(false);
+  // FORGE support staff (platformSupportStaff): they enter a department only through
+  // an approved, time-limited, read-only support session.
+  const [isSupportStaff, setIsSupportStaff] = useState(false);
   const [recoveryLoading, setRecoveryLoading] = useState(false);
 
   async function applyMembership(nextUser, departmentId, nextMembership, nextRoles, creatorActive) {
@@ -255,6 +259,23 @@ export function AuthProvider({ children }) {
       return;
     }
 
+    const supportStaffActive = isActiveSupportStaff(await loadSupportStaff(nextUser.uid));
+    setIsSupportStaff(supportStaffActive);
+    if (supportStaffActive && departmentId && !isPlatformScope(departmentId)) {
+      let support = null;
+      try {
+        support = await resolveSupportMembership(nextUser, departmentId);
+      } catch (error) {
+        console.warn("Support session could not be loaded", error);
+      }
+      if (support) {
+        // Never through applyMembership: its recovery path writes memberships.
+        setRolesById(support.rolesById);
+        setMembership(support.membership);
+        return;
+      }
+    }
+
     const [nextMembership, nextRoles] = await Promise.all([
       ensureMembershipForUser(nextUser, departmentId),
       rolesForWorkspace(departmentId)
@@ -325,6 +346,7 @@ export function AuthProvider({ children }) {
         setMembership(null);
         setRolesById({});
         setIsCreator(false);
+        setIsSupportStaff(false);
         setMembershipLoading(false);
         return;
       }
@@ -482,6 +504,8 @@ export function AuthProvider({ children }) {
       permissions,
       rolesById,
       isCreator,
+      isSupportStaff,
+      isSupportSession: Boolean(membership?.isSupportSession),
       authLoading,
       membershipLoading,
       authError,
@@ -500,7 +524,7 @@ export function AuthProvider({ children }) {
       dismissInviteNotice: () => setInviteNotice(""),
       authRequired: firebaseEnabled
     }),
-    [user, effectiveMembership, permissions, rolesById, isCreator, authLoading, membershipLoading, authError, recoveryLoading, patchMembership, inviteNotice, inviteError, inviteNeedsVerification]
+    [user, effectiveMembership, permissions, rolesById, isCreator, isSupportStaff, membership?.isSupportSession, authLoading, membershipLoading, authError, recoveryLoading, patchMembership, inviteNotice, inviteError, inviteNeedsVerification]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

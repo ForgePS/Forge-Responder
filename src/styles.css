@@ -16,6 +16,11 @@ select option, select optgroup { background-color: var(--rms-bg-input); color: v
 .demo-mode-banner { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 18px; border-bottom: 1px solid #7c2d12; background: linear-gradient(90deg, rgba(124,45,18,.45), rgba(180,83,9,.28)); }
 .demo-mode-banner strong { display: block; color: #fdba74; font-size: 14px; }
 .demo-mode-banner span { display: block; color: #fde68a; font-size: 14px; }
+/* Forge Support session (src/components/support/SupportSessionBanner.jsx): same place as the demo banner, amber. */
+.support-session-banner { border-bottom-color: #b45309; background: linear-gradient(90deg, rgba(180,83,9,.55), rgba(217,119,6,.32)); }
+.support-session-banner strong { color: #fcd34d; }
+.support-session-banner span { color: #fef3c7; }
+.support-session-banner .support-session-time { font-variant-numeric: tabular-nums; }
 .demo-entry-screen {
   align-items: center;
   justify-content: center;
