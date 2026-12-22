@@ -1864,6 +1864,33 @@ exports.helpDeskOnMessageCreated = onDocumentCreated(
   (event) => helpDesk.handleMessageCreated(admin.firestore(), event)
 );
 
+// ---- Forge Support access (functions/lib/supportAccess.js) ----
+// Support staff see a department only through a grant its admin approved and a
+// short read-only session; every step is written to supportAudit.
+const supportAccess = require("./lib/supportAccess");
+const supportCall = (handler) => onCall({ memory: "256MiB", timeoutSeconds: 30 }, (request) => handler(admin.firestore(), request));
+exports.supportStaffList = supportCall(supportAccess.listStaff);
+exports.supportStaffSet = onCall({ memory: "256MiB", timeoutSeconds: 30 }, (request) =>
+  supportAccess.setStaff(admin.firestore(), admin.auth(), request));
+exports.supportRequestAccess = supportCall(supportAccess.requestAccess);
+exports.supportApproveGrant = supportCall(supportAccess.approveGrant);
+exports.supportGrantAccess = supportCall(supportAccess.grantAccess);
+exports.supportDeclineGrant = supportCall(supportAccess.declineGrant);
+exports.supportRevokeGrant = supportCall(supportAccess.revokeGrant);
+exports.supportDepartmentOverview = supportCall(supportAccess.departmentOverview);
+exports.supportStaffOverview = supportCall(supportAccess.staffOverview);
+exports.supportListMembers = supportCall(supportAccess.listMembers);
+exports.supportStartSession = supportCall(supportAccess.startSession);
+exports.supportEndSession = supportCall(supportAccess.endSession);
+exports.supportLogView = supportCall(supportAccess.logView);
+exports.supportExpireGrants = onSchedule(
+  { schedule: "every 15 minutes", retryCount: 0 },
+  async () => {
+    const result = await supportAccess.expireGrants(admin.firestore());
+    if (result.expired) console.log(`Support access: marked ${result.expired} grant(s) expired`);
+  }
+);
+
 // ---- Digital Forms (functions/lib/digitalForms) ----
 // A department uploads a paper form (PDF/PNG/JPG); convert reads it with Claude
 // (same ANTHROPIC_API_KEY secret) into a draft that an admin reviews before

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, Building2, CirclePlus, CalendarRange, Layers, LifeBuoy, Mail, MailCheck, ScrollText, Send, Settings, ShieldCheck } from "lucide-react";
+import { BarChart3, Building2, CirclePlus, CalendarRange, Headset, Layers, LifeBuoy, Mail, MailCheck, ScrollText, Send, Settings, ShieldCheck } from "lucide-react";
 import PlatformUsagePanel from "../components/platform/PlatformUsagePanel.jsx";
 import PlatformAuditLogPanel from "../components/platform/PlatformAuditLogPanel.jsx";
 import PlatformSecurityPanel from "../components/platform/PlatformSecurityPanel.jsx";
@@ -14,6 +14,7 @@ import DepartmentModulesPanel from "../components/DepartmentModulesPanel.jsx";
 import PlatformConfigPanel from "../components/PlatformConfigPanel.jsx";
 import HelpDeskBoard from "../components/helpDesk/HelpDeskBoard.jsx";
 import HelpDeskSettingsPanel from "../components/helpDesk/HelpDeskSettingsPanel.jsx";
+import SupportStaffPanel from "../components/support/SupportStaffPanel.jsx";
 import { ticketIdFromLocation } from "../lib/helpDesk/launch.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useTenant } from "../context/TenantContext.jsx";
@@ -51,6 +52,7 @@ const PLATFORM_TABS = [
   ["security", "Security", ShieldCheck],
   ["nemsisState", "State NEMSIS", Send],
   ["helpDesk", "Help Desk", LifeBuoy],
+  ["supportStaff", "Support Staff", Headset],
   ["internalEmail", "Messages", Mail]
 ];
 
@@ -169,7 +171,7 @@ export default function CreatorConsolePage() {
     : (activeDepartment?.shortName || activeDepartment?.name || workspaceId);
   const visibleTabs = (inPlatformWorkspace
     ? PLATFORM_TABS.filter(([id]) => id !== "internalEmail")
-    : PLATFORM_TABS.filter(([id]) => !["platform", "subscriptions", "usage", "audit", "security", "nemsisState"].includes(id))
+    : PLATFORM_TABS.filter(([id]) => !["platform", "subscriptions", "usage", "audit", "security", "nemsisState", "supportStaff"].includes(id))
   ).filter(([id]) => isCreator || !["subscriptions", "usage", "audit", "security", "nemsisState", "helpDesk"].includes(id));
 
   return (
@@ -338,6 +340,12 @@ export default function CreatorConsolePage() {
       {tab === "nemsisState" && inPlatformWorkspace && isCreator && (
         <Panel title="State NEMSIS submission" icon={Send}>
           <NemsisStatePanel departments={departments} />
+        </Panel>
+      )}
+
+      {tab === "supportStaff" && inPlatformWorkspace && isCreator && (
+        <Panel title="Forge Support staff" icon={Headset}>
+          <SupportStaffPanel />
         </Panel>
       )}
 

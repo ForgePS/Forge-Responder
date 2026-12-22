@@ -105,10 +105,29 @@ service cloud.firestore {
         && request.resource.data.get("uid", request.auth.uid) == request.auth.uid;
     }
 
+    // ---- Forge Support access (functions/lib/supportAccess.js) ----
+    // A FORGE support staff member's open session in this department. Only the
+    // supportStartSession function writes it, after a department admin approved a
+    // time-limited grant; it ends at expiresAt or when revoked. Sessions are
+    // read-only: they count for get and list, never for create, update or delete.
+    function supportSessionLive(departmentId) {
+      let session = get(/databases/$(database)/documents/departments/$(departmentId)/supportSessions/$(request.auth.uid));
+      return session != null
+        && session.data.get("endedAt", null) == null
+        && session.data.get("expiresAt", null) is timestamp
+        && session.data.expiresAt > request.time;
+    }
+    function hasSupportRead(departmentId) {
+      return isAuthenticated()
+        && request.method in ["get", "list"]
+        && supportSessionLive(departmentId);
+    }
+
     function canAccessDepartment(departmentId) {
       return isPlatformCreator()
         || (isDepartmentMember(departmentId) && isDepartmentActive(departmentId))
-        || (isDemoAccount() && isDemoDepartment(departmentId));
+        || (isDemoAccount() && isDemoDepartment(departmentId))
+        || hasSupportRead(departmentId);
     }
 
     // ---- Plan entitlements (written only by Cloud Functions; functions/lib/entitlements.js) ----
@@ -144,6 +163,8 @@ service cloud.firestore {
       return isPlatformCreator()
         || isDepartmentAdmin(departmentId)
         || (isDemoAccount() && isDemoDepartment(departmentId))
+        // Read-only support sessions see what a member with every permission sees.
+        || hasSupportRead(departmentId)
         || (exists(grantPath(departmentId))
             && get(grantPath(departmentId)).data.get("permissions", {}).keys().hasAny(keys));
     }
@@ -688,6 +709,11 @@ service cloud.firestore {
       allow read: if isAuthenticated() && request.auth.uid == userId;
       allow write: if false;
     }
+    // FORGE support staff (managed by creators through supportStaffSet).
+    match /platformSupportStaff/{userId} {
+      allow read: if isPlatformCreator() || (isAuthenticated() && request.auth.uid == userId);
+      allow write: if false;
+    }
 
     // Platform-level audit trail (creator console actions). Append-only.
     match /platformAuditLogs/{logId} {
@@ -1086,6 +1112,7 @@ service cloud.firestore {
         "preplanFiles", "preplanQrTokens", "preplanRevisions", "preplanSymbolLibraries",
         "preplanTemplateVersions", "preplanTemplates", "preplanVerifications", "preplans",
         "profile", "public", "roles", "settings",
+        "supportAudit", "supportGrants", "supportSessions",
         "users", "violationCatalog", "violations", "waterCompanies",
         "waterCompanyContacts", "waterDistricts",
         "fieldCheckoffLists", "fieldCheckoffs", "fieldPlanUpdates",
@@ -1308,6 +1335,21 @@ service cloud.firestore {
           || (canAccessDepartment(departmentId) && myPersonnelId(departmentId) == personnelId);
         allow create, update, delete: if canWriteModule(departmentId, "personnel")
           && memberCanAny(departmentId, ["editPersonnel", "manageUsers", "manageSystemSettings"]);
+      }
+      // Forge Support access: grants, sessions and their audit trail, all written
+      // only by Cloud Functions (functions/lib/supportAccess.js). Support staff can
+      // read their own session but never the grants or the audit trail.
+      match /supportGrants/{grantId} {
+        allow read: if isDepartmentAdmin(departmentId);
+        allow write: if false;
+      }
+      match /supportSessions/{staffUid} {
+        allow read: if isDepartmentAdmin(departmentId) || (isAuthenticated() && request.auth.uid == staffUid);
+        allow write: if false;
+      }
+      match /supportAudit/{eventId} {
+        allow read: if isDepartmentAdmin(departmentId);
+        allow write: if false;
       }
       // Each member's permissions, written only by Cloud Functions.
       match /memberGrants/{uid} {

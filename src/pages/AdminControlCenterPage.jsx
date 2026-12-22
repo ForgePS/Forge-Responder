@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, Database, History, KeyRound, LayoutGrid, Settings, Smartphone, Users, Wand2, X } from "lucide-react";
+import { CalendarDays, ChevronDown, Database, History, KeyRound, LayoutGrid, LifeBuoy, Settings, Smartphone, Users, Wand2, X } from "lucide-react";
 import DataEditorPanel from "../components/DataEditorPanel.jsx";
 import DepartmentConfigPanel from "../components/DepartmentConfigPanel.jsx";
 import FieldAppSettingsPanel from "../components/FieldAppSettingsPanel.jsx";
@@ -15,6 +15,7 @@ import UserPermissionsEditor from "../components/UserPermissionsEditor.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useTenant } from "../context/TenantContext.jsx";
 import AuditLogPanel from "../components/AuditLogPanel.jsx";
+import SupportAccessPanel from "../components/support/SupportAccessPanel.jsx";
 import { isDemoDepartment, isPlatformScope } from "../lib/tenantPaths.js";
 import { listRecords } from "../lib/firestoreService.js";
 import { canManagePlatformSecrets, hasPermission } from "../lib/permissions.js";
@@ -71,6 +72,10 @@ export default function AdminControlCenterPage({
   const canConfigureApiKeys = canManagePlatformSecrets(permissions, isCreator, membership);
   // Matches the server check: department admin or creator; the public demo is creator-only.
   const canConfigureNeris = isCreator || (isAdminMembershipRoles(membership) && !isDemoDepartment(departmentId));
+  // Real department admins approve FORGE support access; creators may only view and revoke it.
+  // A support session runs with a chief's menus but is never an admin here.
+  const isRealDepartmentAdmin = isAdminMembershipRoles(membership) && !membership?.isSupportSession && !membership?.isPlatformCreator;
+  const canSeeSupportAccess = !isDemoDepartment(departmentId) && !membership?.isSupportSession && (isCreator || isRealDepartmentAdmin);
   const canViewAcademyIntegrations = isCreator
     || hasPermission(permissions, "academyIntegrationsView");
   const canManageAcademyIntegrations = isCreator
@@ -346,6 +351,19 @@ export default function AdminControlCenterPage({
         >
           <AuditLogPanel departmentId={departmentId} />
         </AdminSectionPill>
+
+        {canSeeSupportAccess ? (
+          <AdminSectionPill
+            id="support-access"
+            label="Forge Support Access"
+            description="Let FORGE support look inside your department (read-only, time-limited) and see what they did."
+            icon={LifeBuoy}
+            isOpen={isOpen("support-access")}
+            onToggle={toggleSection}
+          >
+            <SupportAccessPanel departmentId={departmentId} canApprove={isRealDepartmentAdmin} />
+          </AdminSectionPill>
+        ) : null}
 
         {isCreator ? (
           <AdminSectionPill

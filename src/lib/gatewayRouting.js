@@ -24,6 +24,8 @@ export const LOGIN_TENANT_KEY = "rms-login-tenant-id";
 export const CREATOR_CONSOLE_PATH = "/creator-console";
 export const CREATOR_CONSOLE_VIEW = "creator-console";
 export const CREATOR_CONSOLE_MODULE = "Creator Console";
+/** FORGE support staff's list of departments that approved access (src/pages/SupportConsolePage.jsx). */
+export const SUPPORT_CONSOLE_PATH = "/support-console";
 
 const MODULE_VIEW_SLUGS = {
   [CREATOR_CONSOLE_VIEW]: CREATOR_CONSOLE_MODULE,
@@ -34,6 +36,7 @@ const MODULE_VIEW_SLUGS = {
 export const RESERVED_GATEWAY_PATHS = new Set([
   "demo",
   "creator-console",
+  "support-console",
   "alerts",
   "admin",
   "api",
@@ -84,6 +87,10 @@ export function isInvalidGatewaySlug(value = "") {
 
 export function isCreatorConsolePath(pathname = typeof window !== "undefined" ? window.location.pathname : "/") {
   return pathname.replace(/\/$/, "") === CREATOR_CONSOLE_PATH;
+}
+
+export function isSupportConsolePath(pathname = typeof window !== "undefined" ? window.location.pathname : "/") {
+  return pathname.replace(/\/$/, "") === SUPPORT_CONSOLE_PATH;
 }
 
 export function normalizeGatewayDepartmentId(value = "") {

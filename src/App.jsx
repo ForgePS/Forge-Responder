@@ -35,6 +35,7 @@ import AccessDeniedPage from "./pages/AccessDeniedPage.jsx";
 import { useDepartmentStatus } from "./hooks/useDepartmentStatus.js";
 import DemoEntryPage from "./pages/DemoEntryPage.jsx";
 import DemoModeBanner from "./components/DemoModeBanner.jsx";
+import SupportSessionBanner from "./components/support/SupportSessionBanner.jsx";
 import GatewayNotFoundPage from "./pages/GatewayNotFoundPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import TwoFactorScreen from "./components/security/TwoFactorScreen.jsx";
@@ -47,6 +48,7 @@ import {
   CREATOR_CONSOLE_PATH,
   isAlertDashboardPath,
   isCreatorConsolePath,
+  isSupportConsolePath,
   parseAppDeepLink
 } from "./lib/gatewayRouting.js";
 import { PLATFORM_SCOPE_ID } from "./lib/tenantPaths.js";
@@ -133,6 +135,7 @@ import { normalizeEmployeePortalRules } from "./lib/employeePortalRules.js";
 import { normalizePayRules } from "./lib/payRules.js";
 import { normalizeDailyLogSettings } from "./lib/dailyLogSettings.js";
 const CreatorConsolePage = lazyPage(() => import("./pages/CreatorConsolePage.jsx"));
+const SupportConsolePage = lazyPage(() => import("./pages/SupportConsolePage.jsx"));
 import { ModulePage, AccessDeniedModule, ModuleNotIncluded } from "./pages/ModulePage.jsx";
 import { PARITY_PAGE_BY_NAME, parityComponent, withParityNav } from "./data/parityModules.js";
 import { NAV_MODULE_MAP } from "./data/adminRegistry.js";
@@ -2264,8 +2267,9 @@ function AppShell() {
       : <AccessDeniedModule name={current} />
   ) : <ModulePage name={current} />;
 
-  return <main className={`app-shell ${collapsed ? "nav-collapsed" : ""} ${mobileNav ? "mobile-nav-open" : ""} ${isHydrantsView ? "hydrants-view" : ""} ${isDemoModeActive() ? "demo-mode-shell" : ""}`}>
+  return <main className={`app-shell ${collapsed ? "nav-collapsed" : ""} ${mobileNav ? "mobile-nav-open" : ""} ${isHydrantsView ? "hydrants-view" : ""} ${isDemoModeActive() || membership?.isSupportSession ? "demo-mode-shell" : ""}`}>
     {isDemoModeActive() && <DemoModeBanner />}
+    {membership?.isSupportSession && <SupportSessionBanner session={membership.supportSession} page={current} />}
     {setupWizardOpen && !inPlatformScope && departmentId && (
       <Suspense fallback={null}>
       <DepartmentSetupWizard
@@ -2328,7 +2332,7 @@ function AppShell() {
 }
 
 export default function App() {
-  const { authRequired, authLoading, membershipLoading, user, membership, isCreator } = useAuth();
+  const { authRequired, authLoading, membershipLoading, user, membership, isCreator, isSupportStaff } = useAuth();
   const { ready, gatewayDepartmentId, gatewayError, departmentId: activeDepartmentId, isPlatformScope: platformScopeActive, setDepartmentId: setActiveDepartmentId } = useTenant();
   const twoFactor = useTwoFactorStatus();
   const departmentStatus = useDepartmentStatus(user && !platformScopeActive ? activeDepartmentId : "");
@@ -2377,6 +2381,11 @@ export default function App() {
         />
       );
     }
+  }
+  // FORGE support staff outside a support session get their list of departments
+  // that approved access (also at /support-console when they belong to a department).
+  if (isSupportStaff && !membership?.isSupportSession && (isSupportConsolePath() || !membership)) {
+    return <Suspense fallback={<LoadingScreen />}><SupportConsolePage /></Suspense>;
   }
   if (!membership && !isCreator) return <AccessDeniedPage userId={user?.uid} />;
   // The rules refuse members of a suspended or archived department; say why.
