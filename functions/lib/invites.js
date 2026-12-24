@@ -209,10 +209,15 @@ async function sendInviteEmail({ to, departmentName, inviteUrl, invitedByName, r
 }
 
 /** @param {{ checkAddress?: (subdomain: string) => Promise<boolean> }} [options] for tests */
-async function createInvite(db, request, { checkAddress } = {}) {
+/**
+ * `authorize` defaults to the department-admin check. Forge Admin's staff invite
+ * (staffMembers.inviteMember) passes its own check: Forge staff working an open
+ * help request from that department.
+ */
+async function createInvite(db, request, { checkAddress, authorize = assertDepartmentAdmin } = {}) {
   const data = request.data || {};
   const departmentId = String(data.departmentId || "").trim();
-  await assertDepartmentAdmin(db, departmentId, request.auth);
+  await authorize(db, departmentId, request.auth);
 
   const email = normalizeEmail(data.email);
   if (!EMAIL_PATTERN.test(email)) throw new HttpsError("invalid-argument", "Enter a valid email address.");
@@ -420,6 +425,7 @@ module.exports = {
   maskEmail,
   normalizeEmail,
   previewInvite,
+  ADMIN_ROLE_IDS,
   revokeInvite,
   safeAppOrigin,
   isAdminMembership,
