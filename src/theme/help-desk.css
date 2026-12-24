@@ -193,3 +193,12 @@ html[data-theme="dark"] .msg-board .hd-composer.is-note { background: rgba(217, 
   .msg-board.hd-board .msg-folders { flex-wrap: wrap; }
   .msg-board.hd-board .msg-folders button { white-space: nowrap; min-height: 34px; padding: 0 8px; }
 }
+
+/* Forge Support access on a help request (src/components/helpDesk/TicketSupportAccess.jsx) */
+.msg-board .hd-access { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 4px; padding: 12px 14px; border: 1px solid var(--rms-border-subtle); border-radius: var(--rms-radius-md); background: var(--rms-bg-surface-2); }
+.msg-board .hd-access-pending { border-color: #1d4ed8; }
+.msg-board .hd-access-active { border-color: #b45309; }
+.msg-board .hd-access-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 280px; }
+.msg-board .hd-access-text strong { color: var(--rms-text-strong); }
+.msg-board .hd-access-text span, .msg-board .hd-access-note { color: var(--rms-text-body); font-size: 13px; }
+.msg-board .hd-access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
