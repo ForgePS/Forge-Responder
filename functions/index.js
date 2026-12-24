@@ -935,6 +935,21 @@ exports.departmentUsage = onCall({ memory: "512MiB", timeoutSeconds: 120 }, asyn
 exports.exportDepartmentData = onCall({ memory: "1GiB", timeoutSeconds: 540 }, async (request) =>
   platformConsole.exportDepartmentData(admin.firestore(), admin.storage().bucket(), request));
 
+// ---------------------------------------------------------------------------
+// Forge Admin: department lifecycle (create, suspend, reactivate, archive,
+// restore) and the delete safeguard. Platform staff only; see tenantLifecycle.js.
+// ---------------------------------------------------------------------------
+const tenantLifecycle = require("./lib/tenantLifecycle");
+const lifecycleCall = (handler) => onCall({ memory: "256MiB", timeoutSeconds: 60 }, (request) => handler(admin.firestore(), request));
+exports.platformCreateDepartment = lifecycleCall(tenantLifecycle.createDepartment);
+exports.platformSetDepartmentStatus = lifecycleCall(tenantLifecycle.setDepartmentStatus);
+exports.platformDepartmentDeletionStatus = lifecycleCall(tenantLifecycle.departmentDeletionStatus);
+exports.platformRequestDepartmentDeletion = lifecycleCall(tenantLifecycle.requestDepartmentDeletion);
+exports.platformApproveDepartmentDeletion = lifecycleCall(tenantLifecycle.approveDepartmentDeletion);
+exports.platformCancelDepartmentDeletion = lifecycleCall(tenantLifecycle.cancelDepartmentDeletion);
+exports.platformExecuteDepartmentDeletion = onCall({ memory: "1GiB", timeoutSeconds: 540 }, (request) =>
+  tenantLifecycle.executeDepartmentDeletion(admin.firestore(), admin.storage().bucket(), request));
+
 // ---- Entitlements (plan modules and limits, enforced by firestore.rules) ----
 // platformEntitlements/<departmentId> is derived from the subscription, plan,
 // department settings (disabledModules) and usage; these keep it current.

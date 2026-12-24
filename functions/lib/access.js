@@ -17,7 +17,7 @@ async function isDepartmentActive(db, departmentId) {
     db.doc(`platformDepartments/${departmentId}`).get(),
   ]);
   if (["suspended", "cancelled"].includes(subscription.data()?.status)) return false;
-  if (["disabled", "archived"].includes(registry.data()?.status)) return false;
+  if (["suspended", "disabled", "archived"].includes(registry.data()?.status)) return false;
   return true;
 }
 

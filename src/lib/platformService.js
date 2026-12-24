@@ -1,5 +1,4 @@
 import { collection, doc, getDoc, getDocs, setDoc, writeBatch } from "firebase/firestore";
-import { defaultRoles } from "../data/defaultRoles.js";
 import {
   resolveDepartmentProfileDefaults,
   resolveDepartmentSettingsDefaults,
@@ -7,12 +6,7 @@ import {
 import { demoDepartmentProfile } from "../data/demoDepartment.js";
 import { defaultPlatformConfig } from "../data/platformBrand.js";
 import { getFirestoreDb } from "./firebaseClient.js";
-import {
-  buildDepartmentGatewayRecord,
-  buildNewDepartmentProfile,
-  notifyDepartmentsChanged,
-  slugifyDepartmentId
-} from "./departmentProvisioning.js";
+import { notifyDepartmentsChanged, slugifyDepartmentId } from "./departmentProvisioning.js";
 import {
   applyPlatformToDepartmentProfile,
   applyPlatformToDepartmentSettings,
@@ -20,8 +14,9 @@ import {
 } from "./platformInheritance.js";
 import { DEMO_DEPARTMENT_ID, PLATFORM_SCOPE_ID, isDemoDepartment, isPlatformScope } from "./tenantPaths.js";
 import { ensureDefaultRoles } from "./roleService.js";
-import { defaultSubscriptionDates, normalizeSubscription } from "./subscriptionUtils.js";
+import { normalizeSubscription } from "./subscriptionUtils.js";
 import { normalizeDepartmentStateId } from "./departmentBranchUtils.js";
+import { buildDepartmentShell } from "./departmentShell.js";
 import { GHOST_DEPARTMENT_IDS, RESERVED_GATEWAY_PATHS } from "./gatewayRouting.js";
 import { disabledModulesFor } from "./moduleAccess.js";
 import { writeAuditLog } from "./auditService.js";
@@ -522,63 +517,15 @@ export async function registerPlatformDepartment(departmentId, profile = {}, opt
 
   const now = new Date().toISOString();
   const platformConfig = await loadPlatformConfig();
-  const profileSubscription = normalizeSubscription(profile.subscription);
-  const subscription = profileSubscription.startDate && profileSubscription.expirationDate
-    ? profileSubscription
-    : defaultSubscriptionDates();
-  const departmentProfile = buildNewDepartmentProfile(departmentId, profile, platformConfig);
-  const departmentSettings = applyPlatformToDepartmentSettings(
-    {
-      ...resolveDepartmentSettingsDefaults(departmentId),
-      departmentId,
-      subscription,
-    },
-    platformConfig,
-    departmentId
-  );
-  const gatewayRecord = buildDepartmentGatewayRecord(departmentId, departmentProfile);
+  // Same builder the server uses (functions/lib/tenantLifecycle.js), so both make identical departments.
+  const { profile: departmentProfile, term: subscription, writes } = buildDepartmentShell(departmentId, profile, platformConfig, now);
 
   // One atomic batch: either the whole tenant shell (profile, settings, registry,
   // gateway, default roles) is created, or nothing is — no half-built departments.
   const batch = writeBatch(db);
-  batch.set(doc(db, "departments", departmentId, "profile", "main"), {
-    ...departmentProfile,
-    createdAt: now,
-    updatedAt: now
-  }, { merge: true });
-  batch.set(doc(db, "departments", departmentId, "settings", "main"), {
-    ...departmentSettings,
-    // New departments get the setup wizard on their admin's first sign-in.
-    onboardingRequired: true,
-    createdAt: now,
-    updatedAt: now
-  }, { merge: true });
-  for (const role of defaultRoles) {
-    batch.set(doc(db, "departments", departmentId, "roles", role.id), {
-      ...role,
-      createdAt: now,
-      updatedAt: now
-    }, { merge: true });
+  for (const write of writes) {
+    batch.set(doc(db, write.path), write.data, { merge: true });
   }
-  batch.set(doc(db, "platformDepartments", departmentId), {
-      id: departmentId,
-      name: departmentProfile.name,
-      shortName: departmentProfile.shortName,
-      branchLabel: departmentProfile.branchLabel,
-      status: departmentProfile.status || "active",
-      stateId: normalizeDepartmentStateId(departmentProfile.stateId, departmentProfile.address),
-      address: departmentProfile.address || "",
-      city: departmentProfile.city || "",
-      zip: departmentProfile.zip || "",
-      subscription: departmentSettings.subscription,
-      createdAt: now,
-      updatedAt: now
-    }, { merge: true });
-  batch.set(doc(db, "rmsGateways", departmentId), {
-    ...gatewayRecord,
-    createdAt: now,
-    updatedAt: now
-  }, { merge: true });
   await batch.commit();
 
   if (user?.uid) {
