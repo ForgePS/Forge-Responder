@@ -871,6 +871,19 @@ exports.acceptDepartmentInvite = onCall(async (request) =>
 exports.previewDepartmentInvite = onCall({ invoker: "public" }, async (request) =>
   invites.previewInvite(admin.firestore(), request));
 
+// Forge Admin: Forge staff fixing a department's users while working one of its open
+// help requests. Each action is noted on the request and logged. See staffMembers.js.
+const staffMembers = require("./lib/staffMembers");
+const staffCall = (handler) => onCall({ memory: "256MiB", timeoutSeconds: 60 }, (request) => handler(admin.firestore(), request));
+
+exports.staffOpenTickets = staffCall(staffMembers.openTickets);
+exports.staffInviteMember = onCall({ secrets: EMAIL_SECRETS }, (request) => staffMembers.inviteMember(admin.firestore(), request));
+exports.staffSetMemberStatus = staffCall(staffMembers.setMemberStatus);
+exports.staffSetMemberRoles = staffCall(staffMembers.setMemberRoles);
+exports.staffSendPasswordReset = onCall({ secrets: EMAIL_SECRETS }, (request) =>
+  staffMembers.sendPasswordReset(admin.firestore(), admin.auth(), request));
+exports.staffResetTwoFactor = onCall((request) => staffMembers.resetTwoFactor(admin.firestore(), admin.auth(), request));
+
 // System Admin "Create account": Auth user + membership + grants together
 // (manageUsers; links to an existing Auth user with the same email).
 const departmentUsers = require("./lib/departmentUsers");
