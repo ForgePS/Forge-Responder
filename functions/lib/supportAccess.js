@@ -18,7 +18,7 @@
  * these collections.
  */
 const { HttpsError } = require("firebase-functions/v2/https");
-const { Timestamp } = require("firebase-admin/firestore");
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { isPlatformCreator } = require("./access");
 const { isAdminMembership } = require("./invites");
 
@@ -183,6 +183,8 @@ function grantView(id, data = {}) {
     scope: data.scope || "read",
     reason: data.reason || "",
     ticketId: data.ticketId || "",
+    ticketNumber: data.ticketNumber || "",
+    ticketReference: data.ticketReference || "",
     requestedBy: data.requestedBy || "",
     requestedByName: data.requestedByName || "",
     requestedHours: data.requestedHours || null,
@@ -223,6 +225,108 @@ async function endSessions(db, sessionDocs, reason) {
         sessionId: session.sessionId,
       });
     }));
+}
+
+// ---------------------------------------------------------------------------
+// Help desk link: a grant asked for from a help request lives on that request
+// ---------------------------------------------------------------------------
+
+const CLOSED_TICKET_STATUSES = ["resolved", "closed"];
+
+/**
+ * A real, open help request in this department, or a free-text reference (an older
+ * "HD-1042" typed by hand). Only a real request gets the ticket link.
+ */
+async function resolveTicket(db, departmentId, raw) {
+  const id = cleanId(raw);
+  if (!id) return {};
+  const snap = await db.doc(`helpDeskTickets/${id}`).get();
+  const ticket = snap.exists ? snap.data() || {} : null;
+  if (!ticket || ticket.departmentId !== departmentId) return { ticketReference: id };
+  if (CLOSED_TICKET_STATUSES.includes(ticket.status)) {
+    throw new HttpsError("failed-precondition", "That help request is closed. Reopen it before asking for access.");
+  }
+  return { ticketId: id, ticketNumber: clean(ticket.numberLabel, 40) };
+}
+
+const TICKET_ACCESS_STATUS = {
+  requested: "pending",
+  approved: "active",
+  declined: "declined",
+  revoked: "revoked",
+  ended: "revoked",
+  expired: "expired",
+};
+
+/**
+ * Posts an access event into the grant's help request (both sides see it) and keeps
+ * the request's supportAccess summary current, so the requester can act on it
+ * without reading the grants collection. No-op for grants without a request.
+ * actor.role: "staff" (FORGE), "admin" (the department), "system".
+ */
+async function ticketEvent(db, grant, event, actor = {}, extra = {}) {
+  if (!grant?.ticketId) return;
+  const ref = db.doc(`helpDeskTickets/${grant.ticketId}`);
+  const snap = await ref.get();
+  if (!snap.exists) return;
+  const stamp = nowIso();
+  const messageRef = ref.collection("messages").doc();
+  const expiresAt = toMillis(grant.expiresAt) ? new Date(toMillis(grant.expiresAt)).toISOString() : "";
+  const previous = snap.data()?.supportAccess || {};
+  const status = TICKET_ACCESS_STATUS[event] || previous.status || "";
+  const summary = {
+    grantId: grant.id || previous.grantId || "",
+    status,
+    requestedHours: grant.requestedHours || previous.requestedHours || null,
+    requestedByName: grant.requestedByName || previous.requestedByName || "",
+    expiresAt: status === "active" ? expiresAt : "",
+    sessionOpen: event === "session_started" ? true : event === "session_ended" || status !== "active" ? false : Boolean(previous.sessionOpen),
+    updatedAt: stamp,
+  };
+  const batch = db.batch();
+  batch.set(messageRef, {
+    id: messageRef.id,
+    kind: "access",
+    visibility: "public",
+    body: "",
+    attachments: [],
+    authorUid: actor.uid || "",
+    authorName: clean(actor.name || (actor.role === "system" ? "FORGE" : "User"), 120),
+    authorRole: actor.role === "staff" || actor.role === "system" ? "staff" : "requester",
+    staffScope: actor.role === "staff" ? "platform" : "",
+    createdAt: stamp,
+    access: { event, grantId: summary.grantId, hours: extra.hours || grant.requestedHours || null, expiresAt, reason: clean(extra.reason, 200) },
+  });
+  batch.update(ref, { supportAccess: summary, updatedAt: stamp, messageCount: FieldValue.increment(1) });
+  await batch.commit();
+}
+
+/**
+ * The help request was resolved or closed: its pending or open access ends now, with
+ * its sessions. Called by functions/lib/helpDesk.js.
+ */
+async function endTicketAccess(db, ticket, actor = {}) {
+  if (!ticket?.id || !ticket.departmentId) return { ended: 0 };
+  const snap = await db.collection(`departments/${ticket.departmentId}/supportGrants`)
+    .where("ticketId", "==", ticket.id).get();
+  const live = snap.docs.filter((doc) => ["active", "pending"].includes(doc.data()?.status));
+  const stamp = nowIso();
+  for (const doc of live) {
+    const grant = { id: doc.id, ...doc.data() };
+    await doc.ref.update({ status: "revoked", revokedBy: actor.uid || "", revokedAt: stamp, endReason: "help request closed", updatedAt: stamp });
+    await writeAudit(db, ticket.departmentId, {
+      action: "support.revoked",
+      summary: `Forge Support access ended because ${clean(ticket.numberLabel, 40) || "the help request"} was closed`,
+      actorUid: actor.uid || "",
+      actorName: clean(actor.name, 120),
+      actorKind: "system",
+      grantId: doc.id,
+    });
+    const sessions = await db.collection(`departments/${ticket.departmentId}/supportSessions`).where("grantId", "==", doc.id).get();
+    await endSessions(db, sessions.docs, "help request closed");
+    await ticketEvent(db, grant, "ended", { role: "system", name: "FORGE" }, { reason: "The request was closed." });
+  }
+  return { ended: live.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -302,6 +406,7 @@ async function requestAccess(db, request) {
   const registry = await db.doc(`platformDepartments/${departmentId}`).get();
   if (!registry.exists) throw new HttpsError("not-found", "That department doesn't exist.");
 
+  const link = await resolveTicket(db, departmentId, request.data?.ticketId);
   const pending = await db.collection(`departments/${departmentId}/supportGrants`)
     .where("status", "==", "pending").get();
   const mine = pending.docs.find((doc) => doc.data()?.requestedBy === auth.uid);
@@ -315,7 +420,9 @@ async function requestAccess(db, request) {
     status: "pending",
     scope: "read",
     reason,
-    ticketId: cleanId(request.data?.ticketId),
+    ticketId: link.ticketId || "",
+    ticketNumber: link.ticketNumber || "",
+    ticketReference: link.ticketReference || "",
     requestedBy: auth.uid,
     requestedByName: actorName(auth, staff),
     requestedHours: grantHours(request.data?.hours),
@@ -331,10 +438,11 @@ async function requestAccess(db, request) {
     actorKind: "support",
     grantId: ref.id,
   });
+  await ticketEvent(db, grant, "requested", { uid: auth.uid, name: grant.requestedByName, role: "staff" }, { hours: grant.requestedHours, reason });
   return { grantId: ref.id, alreadyPending: false };
 }
 
-async function activate(db, auth, admin, departmentId, ref, base, hours) {
+async function activate(db, auth, admin, departmentId, ref, base, hours, existing = {}) {
   const now = Date.now();
   const stamp = nowIso();
   const update = {
@@ -356,7 +464,8 @@ async function activate(db, auth, admin, departmentId, ref, base, hours) {
     actorKind: "admin",
     grantId: ref.id,
   });
-  return grantView(ref.id, update);
+  await ticketEvent(db, { ...existing, ...update, id: ref.id }, "approved", { uid: auth.uid, name: update.approvedByName, role: "admin" }, { hours });
+  return grantView(ref.id, { ...existing, ...update });
 }
 
 /** A department admin approves a pending request: { departmentId, grantId, hours? }. */
@@ -370,7 +479,7 @@ async function approveGrant(db, request) {
     throw new HttpsError("failed-precondition", "That request is no longer waiting for approval.");
   }
   const hours = grantHours(request.data?.hours, grantHours(snap.data()?.requestedHours));
-  return { grant: await activate(db, auth, admin, departmentId, ref, {}, hours) };
+  return { grant: await activate(db, auth, admin, departmentId, ref, {}, hours, snap.data()) };
 }
 
 /** A department admin opens access without a request: { departmentId, hours?, reason? }. */
@@ -383,7 +492,7 @@ async function grantAccess(db, request) {
     id: ref.id,
     departmentId,
     reason: clean(request.data?.reason, LIMITS.reason) || "Opened by the department",
-    ticketId: cleanId(request.data?.ticketId),
+    ...(await resolveTicket(db, departmentId, request.data?.ticketId)),
     requestedBy: auth.uid,
     requestedByName: actorName(auth, admin),
     createdAt: nowIso(),
@@ -409,6 +518,7 @@ async function declineGrant(db, request) {
     actorKind: "admin",
     grantId: ref.id,
   });
+  await ticketEvent(db, { id: ref.id, ...snap.data() }, "declined", { uid: auth.uid, name: actorName(auth, admin), role: "admin" });
   return { ok: true };
 }
 
@@ -439,6 +549,11 @@ async function revokeGrant(db, request) {
   const sessions = await db.collection(`departments/${departmentId}/supportSessions`)
     .where("grantId", "==", ref.id).get();
   await endSessions(db, sessions.docs, "access revoked");
+  await ticketEvent(db, { id: ref.id, ...snap.data() }, "revoked", {
+    uid: auth.uid,
+    name: actorName(auth, actor),
+    role: actor.kind === "creator" ? "staff" : "admin",
+  });
   return { ok: true };
 }
 
@@ -590,6 +705,7 @@ async function startSession(db, request) {
     sessionId,
     viewAsUid: viewAsUid || "",
   });
+  await ticketEvent(db, grant, "session_started", { uid: auth.uid, name: staffName, role: "staff" });
   return {
     session: {
       sessionId,
@@ -607,7 +723,13 @@ async function endSession(db, request) {
   const auth = requireAuth(request);
   const departmentId = requireDepartmentId(request.data);
   const snap = await db.doc(`departments/${departmentId}/supportSessions/${auth.uid}`).get();
-  if (snap.exists && !snap.data()?.endedAt) await endSessions(db, [snap], "ended by staff");
+  if (snap.exists && !snap.data()?.endedAt) {
+    await endSessions(db, [snap], "ended by staff");
+    const grantSnap = await db.doc(`departments/${departmentId}/supportGrants/${snap.data().grantId}`).get();
+    if (grantSnap.exists) {
+      await ticketEvent(db, { id: grantSnap.id, ...grantSnap.data() }, "session_ended", { uid: auth.uid, name: snap.data().staffName, role: "staff" });
+    }
+  }
   return { ok: true };
 }
 
@@ -638,7 +760,10 @@ async function logView(db, request) {
 async function expireGrants(db, now = Date.now()) {
   const snap = await db.collectionGroup("supportGrants").where("status", "==", "active").get();
   const stale = snap.docs.filter((doc) => toMillis(doc.data()?.expiresAt) <= now);
-  await Promise.all(stale.map((doc) => doc.ref.update({ status: "expired", updatedAt: nowIso() })));
+  await Promise.all(stale.map(async (doc) => {
+    await doc.ref.update({ status: "expired", updatedAt: nowIso() });
+    await ticketEvent(db, { id: doc.id, ...doc.data() }, "expired", { role: "system", name: "FORGE" });
+  }));
   return { expired: stale.length };
 }
 
@@ -648,6 +773,7 @@ module.exports = {
   approveGrant,
   declineGrant,
   departmentOverview,
+  endTicketAccess,
   endSession,
   expireGrants,
   grantAccess,

@@ -23,6 +23,7 @@
  */
 const { HttpsError } = require("firebase-functions/v2/https");
 const { isPlatformCreator, isDepartmentActive } = require("./access");
+const supportAccess = require("./supportAccess");
 const { isAdminMembership, safeAppOrigin } = require("./invites");
 const { isDemoDepartment } = require("./demoGuard");
 const { sendTextEmail } = require("./mailer");
@@ -81,10 +82,11 @@ async function loadMembership(db, departmentId, uid) {
   return snap.exists ? snap.data() || {} : null;
 }
 
-/** "platform" (creator), "department" (that department's admin) or "" (not staff). */
+/** "platform" (creator or FORGE support staff), "department" (that department's admin) or "" (not staff). */
 async function staffScope(db, departmentId, auth) {
   if (!auth?.uid) return "";
   if (await isPlatformCreator(db, auth)) return "platform";
+  if (await supportAccess.isSupportStaff(db, auth)) return "platform";
   const membership = await loadMembership(db, departmentId, auth.uid);
   if (membership && isAdminMembership(membership) && await isDepartmentActive(db, departmentId)) return "department";
   return "";
@@ -376,6 +378,9 @@ async function addMessage(db, request) {
   batch.set(messageRef, message);
   batch.update(ref, patch);
   await batch.commit();
+  if (["resolved", "closed"].includes(patch.status)) {
+    await supportAccess.endTicketAccess(db, { ...ticket, id }, { uid: auth.uid, name: authorName });
+  }
   await writeAudit(db, ticket.departmentId, {
     action: internal ? "helpdesk.ticket.note" : "helpdesk.ticket.replied",
     recordId: id,
@@ -391,8 +396,12 @@ async function addMessage(db, request) {
 async function assigneeOptions(db, ticket, callerScope) {
   const options = [];
   if (callerScope === "platform") {
-    const creators = await db.collection("platformCreators").where("status", "==", "active").get();
-    for (const doc of creators.docs) {
+    const [creators, support] = await Promise.all([
+      db.collection("platformCreators").where("status", "==", "active").get(),
+      db.collection("platformSupportStaff").where("status", "==", "active").get(),
+    ]);
+    for (const doc of [...creators.docs, ...support.docs]) {
+      if (options.some((item) => item.uid === doc.id)) continue;
       const data = doc.data() || {};
       // The name is stored on the ticket (requesters can read it), so never an email address.
       options.push({ uid: doc.id, name: clean(data.displayName || data.name || "FORGE support", 120), detail: clean(data.email, 254), scope: "platform" });
@@ -481,6 +490,9 @@ async function updateTicket(db, request) {
   }
   batch.update(ref, { ...patch, updatedAt: stamp });
   await batch.commit();
+  if (["resolved", "closed"].includes(patch.status)) {
+    await supportAccess.endTicketAccess(db, { ...ticket, id }, { uid: auth.uid, name: authorName });
+  }
 
   const before = {};
   const after = {};
@@ -652,6 +664,20 @@ function staffReplyEmail(ticket, message) {
   };
 }
 
+function accessRequestEmail(ticket, message) {
+  const hours = Number(message.access?.hours) || 24;
+  return {
+    subject: `[${ticket.numberLabel}] FORGE Support asks to look at your department`,
+    text: joinLines([
+      `${message.authorName} (FORGE Support) asks for read-only access to your department for up to ${hours} hours, to work on your help request "${ticket.subject}" (${ticket.numberLabel}).`,
+      "",
+      "Support can only look, never change anything, and every page they open is logged for your department. Access ends on its own, when you revoke it, or when the request is closed.",
+      "",
+      `Approve or decline it on the request (a department administrator has to approve): ${requesterLink(ticket.id, ticket.departmentId)}`,
+    ]),
+  };
+}
+
 function assignmentEmail(ticket, message) {
   return {
     subject: `[FORGE Help Desk] ${ticket.numberLabel} assigned to you`,
@@ -722,6 +748,9 @@ async function handleMessageCreated(db, event, { send = sendTextEmail } = {}) {
     return deliver(db, ticketId, `msg-${messageId}`, {
       ...base, kind: "staff_reply", to, replyTo: ticket.requesterEmail || "", ...staffReplyEmail(ticket, message),
     }, send);
+  }
+  if (message.kind === "access" && message.access?.event === "requested" && ticket.requesterEmail) {
+    return deliver(db, ticketId, `msg-${messageId}`, { ...base, kind: "access_requested", to: [ticket.requesterEmail], ...accessRequestEmail(ticket, message) }, send);
   }
   if (message.kind === "assignment" && message.assignment?.toUid && message.assignment.toUid !== message.authorUid) {
     const email = await userEmail(db, ticket.departmentId, message.assignment.toUid);

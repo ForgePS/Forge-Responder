@@ -124,7 +124,7 @@ export default function SupportAccessPanel({ departmentId, canApprove = true }) 
               <li key={grant.id} className="support-row">
                 <div className="support-row-main">
                   <strong>{grant.requestedByName || "FORGE support"} asks for read-only access</strong>
-                  <span>{grant.reason}{grant.ticketId ? ` · ${grant.ticketId}` : ""} · asked {grant.createdAt ? new Date(grant.createdAt).toLocaleString() : ""}</span>
+                  <span>{grant.reason}{grant.ticketNumber || grant.ticketReference ? ` · ${grant.ticketNumber || grant.ticketReference}` : ""} · asked {grant.createdAt ? new Date(grant.createdAt).toLocaleString() : ""}</span>
                 </div>
                 {canApprove ? (
                   <div className="support-row-actions">

@@ -42,6 +42,7 @@ import {
   updateTicket,
   validateFiles,
 } from "../../lib/helpDesk/helpDeskService.js";
+import TicketSupportAccess, { accessEventText } from "./TicketSupportAccess.jsx";
 
 const AVATAR_TONES = 6;
 
@@ -277,6 +278,7 @@ function NewRequestModal({ departmentId, departmentName, contextPage, onClose, o
 }
 
 function eventText(message, requester) {
+  if (message.kind === "access") return accessEventText(message);
   if (message.kind === "status" && message.statusChange) {
     return `changed the status to ${statusLabel(message.statusChange.to, { requester })}`;
   }
@@ -563,6 +565,7 @@ function TicketDetail({ ticket, mode, onBack }) {
       </header>
       {error ? <p className="banner error" role="alert">{error}</p> : null}
       {staff ? <StaffControls ticket={ticket} mode={mode} onError={setError} /> : null}
+      <TicketSupportAccess ticket={ticket} mode={mode} onError={setError} />
       <div className="msg-detail-body hd-description">{ticket.description}</div>
       <AttachmentList attachments={ticket.attachments} onError={setError} />
       <dl className="hd-meta">

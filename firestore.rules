@@ -775,8 +775,16 @@ service cloud.firestore {
     // FORGE staff (platform creators) see every request; a department's admins see
     // their own department's; anyone else sees only the requests they opened, and
     // never internal notes or the notification log.
+    // FORGE support staff (platformSupportStaff, managed by creators) work every
+    // department's requests, as creators do. Seeing inside the department still needs
+    // an approved Forge Support access grant.
+    function isActiveSupportStaff() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/platformSupportStaff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/platformSupportStaff/$(request.auth.uid)).data.status == "active";
+    }
     function isHelpDeskStaff(departmentId) {
-      return isPlatformCreator() || isDepartmentAdmin(departmentId);
+      return isPlatformCreator() || isActiveSupportStaff() || isDepartmentAdmin(departmentId);
     }
     function helpDeskTicket(ticketId) {
       return get(/databases/$(database)/documents/helpDeskTickets/$(ticketId)).data;
