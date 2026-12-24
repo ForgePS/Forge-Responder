@@ -48,7 +48,8 @@
     "deploy:staging": "firebase deploy --only hosting,functions,firestore:rules,firestore:indexes,storage --project staging",
     "deploy:functions:batched": "node scripts/deploy-functions-batched.mjs",
     "seed:staging": "node scripts/seed-staging.mjs",
-    "build:report-agents-catalog": "node scripts/build-report-agents-catalog.mjs"
+    "build:report-agents-catalog": "node scripts/build-report-agents-catalog.mjs",
+    "build:functions-shared": "node scripts/build-functions-shared.mjs"
   },
   "dependencies": {
     "firebase": "^11.10.0",
