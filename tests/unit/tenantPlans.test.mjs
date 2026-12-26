@@ -46,7 +46,7 @@ beforeEach(() => {
   db.docs.set("platformSubscriptions/camden", { planId: "pilot", status: "trial", currentPeriodStart: "2026-12-01", limitOverrides: { maxStations: 5 } });
   db.docs.set("platformSubscriptionPlans/pilot", { name: "Pilot" });
   db.docs.set("platformSubscriptionPlans/standard", { name: "Standard" });
-  db.docs.set("platformSubscriptionPlans/old", { name: "Old", active: false });
+  db.docs.set("platformSubscriptionPlans/old", { name: "Old", isActive: false });
 });
 
 const logged = (prefix) => [...db.docs.entries()].filter(([path]) => path.startsWith(prefix)).map(([, value]) => value);

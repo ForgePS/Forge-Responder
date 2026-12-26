@@ -74,7 +74,7 @@ async function setPlan(db, request) {
   const registry = await requireDepartment(db, departmentId);
   const plan = planId ? await db.doc(`platformSubscriptionPlans/${planId}`).get() : null;
   if (!plan?.exists) throw new HttpsError("invalid-argument", "That plan doesn't exist.");
-  if (plan.data()?.active === false || plan.data()?.status === "retired") throw new HttpsError("failed-precondition", "That plan is retired.");
+  if (plan.data()?.isActive === false) throw new HttpsError("failed-precondition", "That plan is retired.");
   const subRef = db.doc(`platformSubscriptions/${departmentId}`);
   const before = (await subRef.get()).data() || {};
   if (before.planId === planId) throw new HttpsError("failed-precondition", "The department is already on that plan.");
