@@ -935,6 +935,18 @@ exports.departmentUsage = onCall({ memory: "512MiB", timeoutSeconds: 120 }, asyn
 exports.exportDepartmentData = onCall({ memory: "1GiB", timeoutSeconds: 540 }, async (request) =>
   platformConsole.exportDepartmentData(admin.firestore(), admin.storage().bucket(), request));
 
+// ---------------------------------------------------------------------------
+// Forge Admin: a department's plan, billing, module and limit overrides
+// (owners, creators, billing staff; each with a reason). See tenantPlans.js.
+// The entitlements triggers below pick the changes up.
+// ---------------------------------------------------------------------------
+const tenantPlans = require("./lib/tenantPlans");
+const planCall = (handler) => onCall({ memory: "256MiB", timeoutSeconds: 60 }, (request) => handler(admin.firestore(), request));
+exports.platformSetDepartmentPlan = planCall(tenantPlans.setPlan);
+exports.platformSetDepartmentBilling = planCall(tenantPlans.setBilling);
+exports.platformSetDepartmentModule = planCall(tenantPlans.setModule);
+exports.platformSetDepartmentLimit = planCall(tenantPlans.setLimit);
+
 // ---- Entitlements (plan modules and limits, enforced by firestore.rules) ----
 // platformEntitlements/<departmentId> is derived from the subscription, plan,
 // department settings (disabledModules) and usage; these keep it current.
