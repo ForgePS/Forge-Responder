@@ -358,6 +358,13 @@ service cloud.firestore {
     function pcrExists(departmentId, pcrId) {
       return exists(/databases/$(database)/documents/departments/$(departmentId)/pcrs/$(pcrId));
     }
+    function pcrFileReadable(departmentId, pcrId) {
+      let pcr = pcrDoc(departmentId, pcrId);
+      return (pcr != null
+          && (request.auth.uid in pcr.data.get("crewUids", [])
+            || memberCanAny(departmentId, pcrReadAllKeys())))
+        || (pcr == null && resource != null && resource.data.get("createdByUid", "") == request.auth.uid);
+    }
     // Billing documents on a report can be added or removed by whoever may edit its chart: the crew (editPcrs)
     // while it's a draft, or members who may unlock reports while it isn't posted. Before the report first
     // reaches the server (photos taken on a phone without signal go up just ahead of it) anyone who charts may
@@ -1253,10 +1260,7 @@ service cloud.firestore {
         // Never changed; removed together with the file.
         match /files/{fileId} {
           allow read: if canAccessDepartment(departmentId) && moduleOn(departmentId, "ems")
-            && ((pcrExists(departmentId, pcrId)
-                && (request.auth.uid in pcrDoc(departmentId, pcrId).data.get("crewUids", [])
-                  || memberCanAny(departmentId, pcrReadAllKeys())))
-              || (!pcrExists(departmentId, pcrId) && resource != null && resource.data.get("createdByUid", "") == request.auth.uid));
+            && pcrFileReadable(departmentId, pcrId);
           // Not in the shared demo department: its login is public, and these are photos of real IDs.
           allow create: if pcrFilesWritable(departmentId, pcrId)
             && !isDemoDepartment(departmentId)
