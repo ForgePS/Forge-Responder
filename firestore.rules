@@ -163,10 +163,12 @@ service cloud.firestore {
       return isPlatformCreator()
         || isDepartmentAdmin(departmentId)
         || (isDemoAccount() && isDemoDepartment(departmentId))
-        // Read-only support sessions see what a member with every permission sees.
-        || hasSupportRead(departmentId)
         || (exists(grantPath(departmentId))
-            && get(grantPath(departmentId)).data.get("permissions", {}).keys().hasAny(keys));
+            && get(grantPath(departmentId)).data.get("permissions", {}).keys().hasAny(keys))
+        // Read-only support sessions see what a member with every permission sees.
+        // Checked last: it costs a document read, and rules allow only a few per
+        // request, so members' own checks must never pay for it.
+        || hasSupportRead(departmentId);
     }
     // Write a module's data AND hold one of the permissions for it.
     function canManageModule(departmentId, moduleKey, keys) {
