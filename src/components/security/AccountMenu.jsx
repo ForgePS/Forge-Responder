@@ -2,10 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, KeyRound, LogOut, ShieldCheck, X } from "lucide-react";
 import { accountErrorMessage, changePassword } from "../../lib/accountService.js";
 import TwoFactorSetup from "./TwoFactorSetup.jsx";
+import { useAuth } from "../../context/AuthContext.jsx";
 import { SECOND_FACTOR_ENFORCED } from "../../lib/twoFactor.js";
 
 /** Header profile button: change password, two-factor login, sign out. */
 export default function AccountMenu({ initials, displayName, roleLabel, onSignOut }) {
+  const { isCreator, isSupportStaff } = useAuth();
+  // Two-step codes are optional for departments (SECOND_FACTOR_ENFORCED). Forge
+  // staff can still set one up here: Forge Admin requires it for every staff account.
+  const canSetUpTwoFactor = SECOND_FACTOR_ENFORCED || isCreator || isSupportStaff;
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState("");
   const ref = useRef(null);
@@ -32,7 +37,7 @@ export default function AccountMenu({ initials, displayName, roleLabel, onSignOu
       {open && (
         <div className="account-menu-list" role="menu">
           <button type="button" role="menuitem" onClick={() => openDialog("password")}><KeyRound size={15} /> Change password</button>
-          {SECOND_FACTOR_ENFORCED ? (
+          {canSetUpTwoFactor ? (
             <button type="button" role="menuitem" onClick={() => openDialog("twofactor")}><ShieldCheck size={15} /> Two-factor login</button>
           ) : null}
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onSignOut(); }}><LogOut size={15} /> Sign out</button>
