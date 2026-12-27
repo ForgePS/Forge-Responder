@@ -105,6 +105,21 @@ describe("billing documents: reading", () => {
     }
   });
 
+  it("denies a reader when their grant is missing or revoked", async () => {
+    await seedReport();
+    await seedFile();
+    const grant = `departments/${A}/memberGrants/reader`;
+    await assertSucceeds(getDoc(doc(fs("reader"), recordPath())));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), grant));
+    });
+    await assertFails(getDoc(doc(fs("reader"), recordPath())));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), grant), { permissions: {} });
+    });
+    await assertFails(getDoc(doc(fs("reader"), recordPath())));
+  });
+
   it("permits granted readers with active department and EMS records", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();

@@ -50,7 +50,8 @@ service cloud.firestore {
     }
 
     // A department is usable unless its subscription is suspended/cancelled or the
-    // registry marks it disabled/archived. Both docs are creator-only writes.
+    // registry marks it suspended/disabled/archived (Forge Admin's lifecycle changes,
+    // functions/lib/tenantLifecycle.js). Both docs are creator-only writes.
     // Each platform doc is read once with get() (null when missing) rather than
     // exists() + get(): those count as two document reads, and a member's write
     // through memberCanAny would otherwise pass Firestore's 10-read limit.
@@ -58,7 +59,7 @@ service cloud.firestore {
       let subscription = get(/databases/$(database)/documents/platformSubscriptions/$(departmentId));
       let registry = get(/databases/$(database)/documents/platformDepartments/$(departmentId));
       return (subscription == null || !(subscription.data.get("status", "") in ["suspended", "cancelled"]))
-        && (registry == null || !(registry.data.get("status", "") in ["disabled", "archived"]));
+        && (registry == null || !(registry.data.get("status", "") in ["suspended", "disabled", "archived"]));
     }
 
     function membershipData(departmentId) {
@@ -157,14 +158,16 @@ service cloud.firestore {
     function grantPath(departmentId) {
       return /databases/$(database)/documents/departments/$(departmentId)/memberGrants/$(request.auth.uid);
     }
+    function grantHasAny(grant, keys) {
+      return grant != null && grant.data.get("permissions", {}).keys().hasAny(keys);
+    }
     // Holds at least one of the permission keys. Platform creators, department
     // admins and the shared demo account in forge-demo always pass.
     function memberCanAny(departmentId, keys) {
       return isPlatformCreator()
         || isDepartmentAdmin(departmentId)
         || (isDemoAccount() && isDemoDepartment(departmentId))
-        || (exists(grantPath(departmentId))
-            && get(grantPath(departmentId)).data.get("permissions", {}).keys().hasAny(keys))
+        || grantHasAny(get(grantPath(departmentId)), keys)
         // Read-only support sessions see what a member with every permission sees.
         // Checked last: it costs a document read, and rules allow only a few per
         // request, so members' own checks must never pay for it.

@@ -18,6 +18,7 @@ import { listPlatformDepartments, loadDepartmentSettings } from "./platformServi
 import { notifyDepartmentsChanged } from "./departmentProvisioning.js";
 import { PLATFORM_SCOPE_ID, isPlatformScope } from "./tenantPaths.js";
 import { normalizeSubscription } from "./subscriptionUtils.js";
+import { buildInitialSubscription } from "./departmentShell.js";
 import { MODULE_KEYS } from "./moduleAccess.js";
 
 /**
@@ -377,35 +378,18 @@ export async function ensureCustomerSubscription(departmentId, userId = "", opti
   const legacy = normalizeSubscription(
     options.legacySubscription || settings?.subscription || department?.subscription || {}
   );
-  const today = todayIso();
-  // Departments are approved by hand, so a new one is active. A trial only when the
-  // creator asks for one; complimentary only when asked explicitly.
-  const isDefault = Boolean(options.complimentary);
-  const isTrial = !isDefault && options.trial === true;
-  const periodStart = legacy.startDate || today;
-  const periodEnd = legacy.expirationDate || addDaysIso(today, isTrial ? 30 : 365);
-
-  const payload = {
+  // Same record the server writes for departments created from Forge Admin.
+  const payload = buildInitialSubscription({
     departmentId,
     departmentName: department?.name ?? departmentId,
-    planId: options.planId ?? (isDefault ? "enterprise" : "standard"),
-    status: isTrial ? SUBSCRIPTION_STATUSES.TRIAL : SUBSCRIPTION_STATUSES.ACTIVE,
-    billingCycle: isDefault ? "complimentary" : "monthly",
-    currency: "USD",
-    amountCents: 0,
-    // The trial runs for the term chosen when the department was created (billing
-    // reminders key off this date), not a fixed 30 days.
-    trialEndsAt: isTrial ? periodEnd : "",
-    currentPeriodStart: periodStart,
-    currentPeriodEnd: periodEnd,
-    renewalDate: periodEnd,
+    legacy,
     billingContactEmail: options.billingContactEmail ?? department?.contactEmail ?? "",
-    paymentMethod: "manual",
-    autoRenew: true,
-    createdAt: nowIso(),
-    updatedAt: nowIso(),
-    updatedBy: userId,
-  };
+    trial: options.trial,
+    complimentary: Boolean(options.complimentary),
+    planId: options.planId,
+    userId,
+    now: nowIso(),
+  });
 
   await setDoc(doc(subscriptionsCollection(db), departmentId), payload, { merge: true });
   await syncLegacyTermDates(departmentId, payload);
