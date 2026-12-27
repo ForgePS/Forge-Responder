@@ -10,10 +10,14 @@
  *     usage:  { personnel, portalUsers, stations },
  *     updatedAt }
  *
- * modules = the plan's `modules` (all modules when the plan lists none), minus
- * the department's `disabledModules` (settings/main, set by platform
- * creators). Storing what is switched OFF means new modules appear for
- * everyone automatically. Dashboard and System Admin are always on.
+ * modules = the plan's `modules` (all modules when the plan lists none), plus
+ * the department's `extraModules` (switched on beyond the plan), minus its
+ * `disabledModules` (both in settings/main, set by platform staff). Storing what
+ * is switched OFF means new modules appear for everyone automatically.
+ * Dashboard and System Admin are always on.
+ *
+ * limits = the plan's limits, unless the subscription has `limitOverrides`
+ * (Forge Admin): a number there replaces the plan's (0 = unlimited).
  */
 const { countListItems } = require("./listStore");
 const { ALWAYS_ON_MODULES, MODULE_KEYS } = require("./moduleCatalog");
@@ -25,11 +29,19 @@ function knownModules(list) {
 }
 
 /** Effective module list (pure, for tests and the app). */
-function effectiveModules({ planModules, disabledModules } = {}) {
+function effectiveModules({ planModules, disabledModules, extraModules } = {}) {
   const planned = knownModules(planModules);
   const off = knownModules(disabledModules);
+  const extra = knownModules(extraModules);
   return MODULE_KEYS.filter((key) => ALWAYS_ON_MODULES.includes(key)
-    || ((!planned.length || planned.includes(key)) && !off.includes(key)));
+    || ((!planned.length || planned.includes(key) || extra.includes(key)) && !off.includes(key)));
+}
+
+/** A subscription's override for one limit wins over the plan's (pure). */
+function limitWithOverride(planValue, overrides = {}, key) {
+  return overrides && Object.prototype.hasOwnProperty.call(overrides, key) && overrides[key] !== null
+    ? limitValue(overrides[key])
+    : limitValue(planValue);
 }
 
 function limitValue(value) {
@@ -59,11 +71,11 @@ async function computeEntitlements(db, departmentId) {
     departmentId,
     planId,
     status: String(sub.status || ""),
-    modules: effectiveModules({ planModules: plan.modules, disabledModules: settings.disabledModules }),
+    modules: effectiveModules({ planModules: plan.modules, disabledModules: settings.disabledModules, extraModules: settings.extraModules }),
     limits: {
-      maxPersonnel: limitValue(plan.maxPersonnel ?? plan.maxStudents),
-      maxPortalUsers: limitValue(plan.maxPortalUsers),
-      maxStations: limitValue(plan.maxStations ?? plan.maxAcademyTenants),
+      maxPersonnel: limitWithOverride(plan.maxPersonnel ?? plan.maxStudents, sub.limitOverrides, "maxPersonnel"),
+      maxPortalUsers: limitWithOverride(plan.maxPortalUsers, sub.limitOverrides, "maxPortalUsers"),
+      maxStations: limitWithOverride(plan.maxStations ?? plan.maxAcademyTenants, sub.limitOverrides, "maxStations"),
     },
     usage: {
       personnel: await countListItems(db, departmentId, PERSONNEL_LIST),
@@ -98,9 +110,10 @@ async function refreshForPlan(db, planId) {
   return subs.size;
 }
 
-/** True when a settings write changed the switched-off modules (other edits don't matter). */
+/** True when a settings write changed the switched-off or extra modules (other edits don't matter). */
 function modulesChanged(before = {}, after = {}) {
-  return JSON.stringify(before?.disabledModules ?? null) !== JSON.stringify(after?.disabledModules ?? null);
+  return ["disabledModules", "extraModules"].some((field) =>
+    JSON.stringify(before?.[field] ?? null) !== JSON.stringify(after?.[field] ?? null));
 }
 
 function stationsChanged(before = {}, after = {}) {
@@ -110,6 +123,7 @@ function stationsChanged(before = {}, after = {}) {
 module.exports = {
   PERSONNEL_LIST,
   effectiveModules,
+  limitWithOverride,
   stationCount,
   computeEntitlements,
   refreshDepartment,

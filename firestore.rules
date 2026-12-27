@@ -167,9 +167,11 @@ service cloud.firestore {
       return isPlatformCreator()
         || isDepartmentAdmin(departmentId)
         || (isDemoAccount() && isDemoDepartment(departmentId))
+        || grantHasAny(get(grantPath(departmentId)), keys)
         // Read-only support sessions see what a member with every permission sees.
-        || hasSupportRead(departmentId)
-        || grantHasAny(get(grantPath(departmentId)), keys);
+        // Checked last: it costs a document read, and rules allow only a few per
+        // request, so members' own checks must never pay for it.
+        || hasSupportRead(departmentId);
     }
     // Write a module's data AND hold one of the permissions for it.
     function canManageModule(departmentId, moduleKey, keys) {
@@ -360,6 +362,13 @@ service cloud.firestore {
     }
     function pcrExists(departmentId, pcrId) {
       return exists(/databases/$(database)/documents/departments/$(departmentId)/pcrs/$(pcrId));
+    }
+    function pcrFileReadable(departmentId, pcrId) {
+      let pcr = pcrDoc(departmentId, pcrId);
+      return (pcr != null
+          && (request.auth.uid in pcr.data.get("crewUids", [])
+            || memberCanAny(departmentId, pcrReadAllKeys())))
+        || (pcr == null && resource != null && resource.data.get("createdByUid", "") == request.auth.uid);
     }
     // Billing documents on a report can be added or removed by whoever may edit its chart: the crew (editPcrs)
     // while it's a draft, or members who may unlock reports while it isn't posted. Before the report first
@@ -778,8 +787,16 @@ service cloud.firestore {
     // FORGE staff (platform creators) see every request; a department's admins see
     // their own department's; anyone else sees only the requests they opened, and
     // never internal notes or the notification log.
+    // FORGE support staff (platformSupportStaff, managed by creators) work every
+    // department's requests, as creators do. Seeing inside the department still needs
+    // an approved Forge Support access grant.
+    function isActiveSupportStaff() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/platformSupportStaff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/platformSupportStaff/$(request.auth.uid)).data.status == "active";
+    }
     function isHelpDeskStaff(departmentId) {
-      return isPlatformCreator() || isDepartmentAdmin(departmentId);
+      return isPlatformCreator() || isActiveSupportStaff() || isDepartmentAdmin(departmentId);
     }
     function helpDeskTicket(ticketId) {
       return get(/databases/$(database)/documents/helpDeskTickets/$(ticketId)).data;
@@ -1256,10 +1273,7 @@ service cloud.firestore {
         // Never changed; removed together with the file.
         match /files/{fileId} {
           allow read: if canAccessDepartment(departmentId) && moduleOn(departmentId, "ems")
-            && ((pcrExists(departmentId, pcrId)
-                && (request.auth.uid in pcrDoc(departmentId, pcrId).data.get("crewUids", [])
-                  || memberCanAny(departmentId, pcrReadAllKeys())))
-              || (!pcrExists(departmentId, pcrId) && resource != null && resource.data.get("createdByUid", "") == request.auth.uid));
+            && pcrFileReadable(departmentId, pcrId);
           // Not in the shared demo department: its login is public, and these are photos of real IDs.
           allow create: if pcrFilesWritable(departmentId, pcrId)
             && !isDemoDepartment(departmentId)
