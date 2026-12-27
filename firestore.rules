@@ -361,11 +361,11 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/departments/$(departmentId)/pcrs/$(pcrId));
     }
     function pcrFileReadable(departmentId, pcrId) {
-      let report = pcrDoc(departmentId, pcrId);
-      return (report != null
-          && (request.auth.uid in report.data.get("crewUids", [])
+      let pcr = pcrDoc(departmentId, pcrId);
+      return (pcr != null
+          && (request.auth.uid in pcr.data.get("crewUids", [])
             || memberCanAny(departmentId, pcrReadAllKeys())))
-        || (report == null && resource != null && resource.data.get("createdByUid", "") == request.auth.uid);
+        || (pcr == null && resource != null && resource.data.get("createdByUid", "") == request.auth.uid);
     }
     // Billing documents on a report can be added or removed by whoever may edit its chart: the crew (editPcrs)
     // while it's a draft, or members who may unlock reports while it isn't posted. Before the report first
@@ -784,8 +784,16 @@ service cloud.firestore {
     // FORGE staff (platform creators) see every request; a department's admins see
     // their own department's; anyone else sees only the requests they opened, and
     // never internal notes or the notification log.
+    // FORGE support staff (platformSupportStaff, managed by creators) work every
+    // department's requests, as creators do. Seeing inside the department still needs
+    // an approved Forge Support access grant.
+    function isActiveSupportStaff() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/platformSupportStaff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/platformSupportStaff/$(request.auth.uid)).data.status == "active";
+    }
     function isHelpDeskStaff(departmentId) {
-      return isPlatformCreator() || isDepartmentAdmin(departmentId);
+      return isPlatformCreator() || isActiveSupportStaff() || isDepartmentAdmin(departmentId);
     }
     function helpDeskTicket(ticketId) {
       return get(/databases/$(database)/documents/helpDeskTickets/$(ticketId)).data;

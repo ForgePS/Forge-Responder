@@ -104,6 +104,40 @@ describe("billing documents: reading", () => {
       await assertFails(getBytes(ref(st(uid), storagePath("fileid0001", "pcr-new"))));
     }
   });
+
+  it("permits granted readers with active department and EMS records", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, `platformSubscriptions/${A}`), { status: "active" });
+      await setDoc(doc(db, `platformDepartments/${A}`), { status: "active" });
+      await setDoc(doc(db, `platformEntitlements/${A}`), { modules: ["ems"] });
+    });
+    await seedReport();
+    await seedFile();
+    for (const uid of ["reader", "unlocker"]) {
+      await assertSucceeds(getDoc(doc(fs(uid), recordPath())));
+      await assertSucceeds(getDocs(collection(fs(uid), `${pcrPath()}/files`)));
+    }
+    await assertFails(getDoc(doc(fs("member"), recordPath())));
+  });
+
+  it("each report-wide permission grants file reads, and revoking it denies them", async () => {
+    await seedReport();
+    await seedFile();
+    const db = fs("reader");
+    for (const key of ["viewAllPcrs", "unlockPcrs", "exportPcrs", "reviewPcrs"]) {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `departments/${A}/memberGrants/reader`), { permissions: { [key]: true } });
+      });
+      await assertSucceeds(getDoc(doc(db, recordPath())));
+      await assertSucceeds(getDocs(collection(db, `${pcrPath()}/files`)));
+    }
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), `departments/${A}/memberGrants/reader`));
+    });
+    await assertFails(getDoc(doc(db, recordPath())));
+    await assertFails(getDocs(collection(db, `${pcrPath()}/files`)));
+  });
 });
 
 describe("billing documents: after the report arrives", () => {
