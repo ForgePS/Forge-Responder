@@ -70,9 +70,23 @@ describe("entitlements", () => {
     assert.deepEqual(all.map((e) => e.departmentId).sort(), ["camden", "riverside"]);
   });
 
+  it("adds modules switched on beyond the plan; switched-off still wins", async () => {
+    await db.doc("platformSubscriptionPlans/pilot").set({ modules: ["personnel"] }, { merge: true });
+    await db.doc("departments/camden/settings/main").set({ extraModules: ["ems", "training", "nope"], disabledModules: ["training"] });
+    await entitlements.refreshDepartment(db, "camden");
+    assert.deepEqual((await read("camden")).modules, ["dashboard", "personnel", "ems", "administration"]);
+  });
+
+  it("uses the subscription's limit overrides over the plan's (0 = unlimited)", async () => {
+    await db.doc("platformSubscriptions/camden").set({ limitOverrides: { maxPortalUsers: 40, maxStations: 0, maxPersonnel: null } }, { merge: true });
+    await entitlements.refreshDepartment(db, "camden");
+    assert.deepEqual((await read("camden")).limits, { maxPersonnel: 50, maxPortalUsers: 40, maxStations: 0 });
+  });
+
   it("only reacts to changes that matter", () => {
     assert.equal(entitlements.modulesChanged({ disabledModules: ["a"] }, { disabledModules: ["a"], timezone: "x" }), false);
     assert.equal(entitlements.modulesChanged({ disabledModules: ["a"] }, { disabledModules: ["a", "b"] }), true);
+    assert.equal(entitlements.modulesChanged({ extraModules: ["a"] }, { extraModules: [] }), true);
     assert.equal(entitlements.stationsChanged({ stations: ["1"] }, { stations: ["1 HQ"] }), false);
     assert.equal(entitlements.stationsChanged({ stations: ["1"] }, { stations: ["1", "2"] }), true);
   });
