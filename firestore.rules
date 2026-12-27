@@ -158,6 +158,9 @@ service cloud.firestore {
     function grantPath(departmentId) {
       return /databases/$(database)/documents/departments/$(departmentId)/memberGrants/$(request.auth.uid);
     }
+    function grantHasAny(grant, keys) {
+      return grant != null && grant.data.get("permissions", {}).keys().hasAny(keys);
+    }
     // Holds at least one of the permission keys. Platform creators, department
     // admins and the shared demo account in forge-demo always pass.
     function memberCanAny(departmentId, keys) {
@@ -166,8 +169,7 @@ service cloud.firestore {
         || (isDemoAccount() && isDemoDepartment(departmentId))
         // Read-only support sessions see what a member with every permission sees.
         || hasSupportRead(departmentId)
-        || (exists(grantPath(departmentId))
-            && get(grantPath(departmentId)).data.get("permissions", {}).keys().hasAny(keys));
+        || grantHasAny(get(grantPath(departmentId)), keys);
     }
     // Write a module's data AND hold one of the permissions for it.
     function canManageModule(departmentId, moduleKey, keys) {

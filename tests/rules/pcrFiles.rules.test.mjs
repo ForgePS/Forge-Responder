@@ -104,6 +104,21 @@ describe("billing documents: reading", () => {
       await assertFails(getBytes(ref(st(uid), storagePath("fileid0001", "pcr-new"))));
     }
   });
+
+  it("denies a reader when their grant is missing or revoked", async () => {
+    await seedReport();
+    await seedFile();
+    const grant = `departments/${A}/memberGrants/reader`;
+    await assertSucceeds(getDoc(doc(fs("reader"), recordPath())));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), grant));
+    });
+    await assertFails(getDoc(doc(fs("reader"), recordPath())));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), grant), { permissions: {} });
+    });
+    await assertFails(getDoc(doc(fs("reader"), recordPath())));
+  });
 });
 
 describe("billing documents: after the report arrives", () => {
