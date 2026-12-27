@@ -1260,11 +1260,15 @@ service cloud.firestore {
         // Storage at pcrFiles/{departmentId}/{pcrId}/{fileName} (storage.rules). PHI: read like the report.
         // Never changed; removed together with the file.
         match /files/{fileId} {
-          allow read: if canAccessDepartment(departmentId) && moduleOn(departmentId, "ems")
-            && ((pcrExists(departmentId, pcrId)
-                && (request.auth.uid in pcrDoc(departmentId, pcrId).data.get("crewUids", [])
+          function readablePcrFile() {
+            let pcr = pcrDoc(departmentId, pcrId);
+            return (pcr != null
+                && (request.auth.uid in pcr.data.get("crewUids", [])
                   || memberCanAny(departmentId, pcrReadAllKeys())))
-              || (!pcrExists(departmentId, pcrId) && resource != null && resource.data.get("createdByUid", "") == request.auth.uid));
+              || (pcr == null && resource != null && resource.data.get("createdByUid", "") == request.auth.uid);
+          }
+          allow read: if canAccessDepartment(departmentId) && moduleOn(departmentId, "ems")
+            && readablePcrFile();
           // Not in the shared demo department: its login is public, and these are photos of real IDs.
           allow create: if pcrFilesWritable(departmentId, pcrId)
             && !isDemoDepartment(departmentId)
