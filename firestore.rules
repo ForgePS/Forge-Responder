@@ -163,10 +163,12 @@ service cloud.firestore {
       return isPlatformCreator()
         || isDepartmentAdmin(departmentId)
         || (isDemoAccount() && isDemoDepartment(departmentId))
-        // Read-only support sessions see what a member with every permission sees.
-        || hasSupportRead(departmentId)
         || (exists(grantPath(departmentId))
-            && get(grantPath(departmentId)).data.get("permissions", {}).keys().hasAny(keys));
+            && get(grantPath(departmentId)).data.get("permissions", {}).keys().hasAny(keys))
+        // Read-only support sessions see what a member with every permission sees.
+        // Checked last: it costs a document read, and rules allow only a few per
+        // request, so members' own checks must never pay for it.
+        || hasSupportRead(departmentId);
     }
     // Write a module's data AND hold one of the permissions for it.
     function canManageModule(departmentId, moduleKey, keys) {
@@ -357,6 +359,13 @@ service cloud.firestore {
     }
     function pcrExists(departmentId, pcrId) {
       return exists(/databases/$(database)/documents/departments/$(departmentId)/pcrs/$(pcrId));
+    }
+    function pcrFileReadable(departmentId, pcrId) {
+      let pcr = pcrDoc(departmentId, pcrId);
+      return (pcr != null
+          && (request.auth.uid in pcr.data.get("crewUids", [])
+            || memberCanAny(departmentId, pcrReadAllKeys())))
+        || (pcr == null && resource != null && resource.data.get("createdByUid", "") == request.auth.uid);
     }
     // Billing documents on a report can be added or removed by whoever may edit its chart: the crew (editPcrs)
     // while it's a draft, or members who may unlock reports while it isn't posted. Before the report first
@@ -1260,15 +1269,8 @@ service cloud.firestore {
         // Storage at pcrFiles/{departmentId}/{pcrId}/{fileName} (storage.rules). PHI: read like the report.
         // Never changed; removed together with the file.
         match /files/{fileId} {
-          function readablePcrFile() {
-            let pcr = pcrDoc(departmentId, pcrId);
-            return (pcr != null
-                && (request.auth.uid in pcr.data.get("crewUids", [])
-                  || memberCanAny(departmentId, pcrReadAllKeys())))
-              || (pcr == null && resource != null && resource.data.get("createdByUid", "") == request.auth.uid);
-          }
           allow read: if canAccessDepartment(departmentId) && moduleOn(departmentId, "ems")
-            && readablePcrFile();
+            && pcrFileReadable(departmentId, pcrId);
           // Not in the shared demo department: its login is public, and these are photos of real IDs.
           allow create: if pcrFilesWritable(departmentId, pcrId)
             && !isDemoDepartment(departmentId)

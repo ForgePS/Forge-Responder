@@ -120,6 +120,24 @@ describe("billing documents: reading", () => {
     }
     await assertFails(getDoc(doc(fs("member"), recordPath())));
   });
+
+  it("each report-wide permission grants file reads, and revoking it denies them", async () => {
+    await seedReport();
+    await seedFile();
+    const db = fs("reader");
+    for (const key of ["viewAllPcrs", "unlockPcrs", "exportPcrs", "reviewPcrs"]) {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `departments/${A}/memberGrants/reader`), { permissions: { [key]: true } });
+      });
+      await assertSucceeds(getDoc(doc(db, recordPath())));
+      await assertSucceeds(getDocs(collection(db, `${pcrPath()}/files`)));
+    }
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), `departments/${A}/memberGrants/reader`));
+    });
+    await assertFails(getDoc(doc(db, recordPath())));
+    await assertFails(getDocs(collection(db, `${pcrPath()}/files`)));
+  });
 });
 
 describe("billing documents: after the report arrives", () => {
