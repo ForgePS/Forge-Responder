@@ -149,6 +149,16 @@ describe("NERIS submission: what may be sent", () => {
     }
   });
 
+  it("never creates a second incident when an approved correction lost its canonical link", async () => {
+    await saveReports(A, [syntheticReport({ nerisSubmission: { nerisIncidentId: "previous-incident" } })]);
+    const neris = fakeNeris();
+    await assert.rejects(submit({ neris }), { code: "failed-precondition", message: /no confirmed incident link/ });
+    assert.equal(neris.calls.length, 0);
+    await saveReports(A, [syntheticReport({ submissionMethod: "manual-neris-portal" })]);
+    await assert.rejects(submit({ neris }), { code: "failed-precondition", message: /no confirmed incident link/ });
+    assert.equal(neris.calls.length, 0);
+  });
+
   it("an incomplete approved report stops at FORGE's checks, before NERIS", async () => {
     await saveReports(A, [syntheticReport({ modules: { core_mod_incident: {} } })]);
     const neris = fakeNeris();

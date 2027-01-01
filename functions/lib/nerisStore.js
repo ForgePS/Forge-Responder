@@ -5,6 +5,7 @@
  * closed to browsers; only these server functions read or write it. Nothing
  * secret is kept here: FORGE's client secret lives in Firebase secrets.
  */
+const { randomUUID } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const {
   NERIS_ENROLLMENT_GUIDE_URL,
@@ -89,12 +90,15 @@ async function checkConnection(db, departmentId, { credentials, fetchImpl, now =
       lastError: error.message || "NERIS check failed.",
     };
   }
-  await connectionRef(db, departmentId).set({
-    ...patch,
-    checkedEnvironment: environment,
-    lastCheckedAt: checkedAt,
-    updatedAt: checkedAt,
-  }, { merge: true });
+  const ref = connectionRef(db, departmentId);
+  await db.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (!current?.nerisId || current.nerisId !== connection.nerisId ||
+      current.connectionGeneration !== connection.connectionGeneration) {
+      throw new NerisError("unavailable", "The NERIS connection changed during the check. Reload it and try again.");
+    }
+    tx.set(ref, { ...patch, checkedEnvironment: environment, lastCheckedAt: checkedAt, updatedAt: checkedAt }, { merge: true });
+  });
   return loadConnection(db, departmentId);
 }
 
@@ -104,17 +108,24 @@ async function saveNerisId(db, departmentId, nerisId, { savedBy = "", credential
   if (!isValidNerisId(id)) {
     throw new NerisError("invalid", "That doesn't look like a NERIS ID. It starts with two letters and five digits, like FD24027214.");
   }
-  const current = await loadConnection(db, departmentId);
   const savedAt = now().toISOString();
-  const changed = current?.nerisId !== id;
-  await connectionRef(db, departmentId).set({
-    nerisId: id,
-    savedAt,
-    savedBy,
-    updatedAt: savedAt,
-    // A new ID starts fresh; keep history only when re-saving the same ID.
-    ...(changed ? { status: "unchecked", entityName: "", lastError: "", lastConnectedAt: "", lastCheckedAt: "", checkedEnvironment: "" } : {}),
-  }, { merge: true });
+  const ref = connectionRef(db, departmentId);
+  const generation = randomUUID();
+  await db.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    const priorId = current?.nerisId || current?.previousNerisId;
+    if (hasIncidentHistory(current) && priorId !== id) {
+      throw new NerisError("invalid", "This connection has NERIS incident history. Contact FORGE support before changing its NERIS ID.");
+    }
+    const changed = current?.nerisId !== id;
+    tx.set(ref, {
+      nerisId: id, savedAt, savedBy, updatedAt: savedAt,
+      connectionGeneration: generation,
+      previousNerisId: FieldValue.delete(),
+      ...(changed ? { status: "unchecked", entityName: "", lastError: "", lastConnectedAt: "", lastCheckedAt: "", checkedEnvironment: "",
+        stationLinks: FieldValue.delete(), unitLinks: FieldValue.delete(), unitSettings: FieldValue.delete(), lastSync: FieldValue.delete() } : {}),
+    }, { merge: true });
+  });
   return checkConnection(db, departmentId, { credentials, fetchImpl, now });
 }
 
@@ -159,7 +170,7 @@ const PENDING_LEASE_MS = 3 * 60 * 1000;
  * NERIS and clears it before the report can be sent again, so a report never
  * becomes two NERIS incidents.
  */
-async function claimIncidentSubmission(db, departmentId, reportId, { by = "", environment = "test", source = "", expectedNerisId = "", now = () => new Date() } = {}) {
+async function claimIncidentSubmission(db, departmentId, reportId, { by = "", environment = "test", source = "", expectedNerisId = "", expectedGeneration, now = () => new Date() } = {}) {
   const ref = connectionRef(db, departmentId);
   const id = String(reportId);
   const at = now();
@@ -168,7 +179,7 @@ async function claimIncidentSubmission(db, departmentId, reportId, { by = "", en
     if (!snap.exists || !snap.data()?.nerisId) {
       throw new NerisError("invalid", "This department isn't connected to NERIS.");
     }
-    if (expectedNerisId && (snap.data().nerisId !== expectedNerisId || snap.data().status !== "connected" ||
+    if (expectedNerisId && (snap.data().nerisId !== expectedNerisId || snap.data().connectionGeneration !== expectedGeneration || snap.data().status !== "connected" ||
       ((snap.data().checkedEnvironment || environment === "production" || source === "field") && snap.data().checkedEnvironment !== environment))) {
       throw new NerisError("unavailable", "The NERIS connection changed during validation. Reload it and try again.");
     }
@@ -201,8 +212,20 @@ async function releaseIncidentClaim(db, departmentId, reportId, { unconfirmed = 
   }, { merge: true });
 }
 
+function hasIncidentHistory(connection) {
+  return Object.values(connection?.incidentLinks || {}).some((link) => link?.nerisIncidentId || link?.pending || link?.unconfirmed);
+}
+
 async function removeConnection(db, departmentId) {
-  await connectionRef(db, departmentId).delete();
+  const ref = connectionRef(db, departmentId);
+  await db.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (!hasIncidentHistory(current)) { tx.delete(ref); return; }
+    // Disconnect immediately, but retain canonical incident identities and in-flight
+    // claims. Reconnecting the same entity must never create a duplicate incident.
+    tx.set(ref, { nerisId: "", previousNerisId: current.nerisId || current.previousNerisId,
+      status: "unchecked", incidentLinks: current.incidentLinks, connectionGeneration: randomUUID() });
+  });
 }
 
 module.exports = {

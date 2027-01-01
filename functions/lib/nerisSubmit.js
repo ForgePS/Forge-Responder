@@ -167,6 +167,16 @@ async function submitIncident({ db, auth, data = {}, credentials = {}, request =
     throw new HttpsError("failed-precondition", "The report must be approved before it goes to NERIS.");
   }
 
+  // An older disconnect may have deleted the server link, or a department may
+  // have already entered this report in the portal. Do not trust an editable
+  // report field as an upstream ID and do not silently create a second incident.
+  const priorLink = connection.incidentLinks?.[reportId];
+  const reportIncidentId = text(report.nerisSubmission?.nerisIncidentId) || text(report.modules?.core_mod_incident?.incident_neris_id);
+  const previouslySent = Boolean(reportIncidentId || report.submittedAt || report.submissionMethod);
+  if (!priorLink?.nerisIncidentId && !priorLink?.pending && !priorLink?.unconfirmed && previouslySent) {
+    throw new HttpsError("failed-precondition", "This report may already exist in NERIS, but FORGE has no confirmed incident link. Contact FORGE support before sending it again.");
+  }
+
   const { payload, problems, warnings } = nerisIncident.buildIncidentPayload({
     report,
     nerisId: connection.nerisId,
@@ -189,13 +199,16 @@ async function submitIncident({ db, auth, data = {}, credentials = {}, request =
   // One send at a time per report, across tabs and devices.
   const by = text(auth?.token?.email) || auth.uid;
   const number = report.reportNumber || reportId;
-  const existing = await nerisStore.claimIncidentSubmission(db, departmentId, reportId, { by, environment, source, expectedNerisId: connection.nerisId, now })
+  const existing = await nerisStore.claimIncidentSubmission(db, departmentId, reportId, { by, environment, source, expectedNerisId: connection.nerisId, expectedGeneration: connection.connectionGeneration, now })
     .catch((error) => { throw nerisHttpsError(error); });
   const release = (extra = {}) => nerisStore.releaseIncidentClaim(db, departmentId, reportId, { ...extra, now })
     .catch((error) => console.error("NERIS claim not released", departmentId, reportId, error));
 
   try {
     assertSameEnvironment(existing, environment);
+    if (!existing?.nerisIncidentId && previouslySent) {
+      throw new HttpsError("failed-precondition", "This report may already exist in NERIS, but FORGE has no confirmed incident link. Contact FORGE support before sending it again.");
+    }
     // Someone may have changed, unlocked or sent it between the checks and the claim.
     const fresh = await loadReport();
     if (!fresh || text(fresh.updatedAt) !== saved || !NERIS_SUBMITTABLE.includes(fresh.status)) {

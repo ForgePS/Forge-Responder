@@ -105,6 +105,47 @@ describe("NERIS connection", () => {
     assert.equal(store.publicStatus(connection, CREDS).stationLinks, undefined, "links stay server-side");
   });
 
+  it("disconnect disables sending but preserves confirmed and uncertain history across reconnect", async () => {
+    const id = "FD24027214";
+    await store.saveNerisId(db, D, id, { credentials: CREDS, fetchImpl: fakeNeris });
+    await store.saveIncidentLink(db, D, "confirmed", { nerisIncidentId: "existing", environment: "test" });
+    await store.claimIncidentSubmission(db, D, "unknown", { environment: "test" });
+    await store.releaseIncidentClaim(db, D, "unknown", { unconfirmed: { reason: "synthetic timeout" } });
+    await store.claimIncidentSubmission(db, D, "inflight", { environment: "test" });
+    await store.removeConnection(db, D);
+    assert.equal(store.publicStatus(await store.loadConnection(db, D), CREDS).configured, false);
+    await assert.rejects(store.claimIncidentSubmission(db, D, "confirmed"), /isn't connected/);
+    await assert.rejects(store.saveNerisId(db, D, "FD24027999", { credentials: CREDS, fetchImpl: fakeNeris }), /incident history/);
+    await store.saveIncidentLink(db, D, "inflight", { nerisIncidentId: "late-confirmation", environment: "test" });
+    const restored = await store.saveNerisId(db, D, id, { credentials: CREDS, fetchImpl: fakeNeris });
+    assert.equal(restored.incidentLinks.confirmed.nerisIncidentId, "existing");
+    assert.equal(restored.incidentLinks.inflight.nerisIncidentId, "late-confirmation");
+    await assert.rejects(store.claimIncidentSubmission(db, D, "unknown"), /earlier send/);
+    await assert.rejects(store.saveNerisId(db, D, "FD24027999", { credentials: CREDS, fetchImpl: fakeNeris }), /incident history/);
+  });
+
+  it("reconnecting the same entity invalidates a claim from an earlier connection", async () => {
+    const id = "FD24027214";
+    const first = await store.saveNerisId(db, D, id, { credentials: CREDS, fetchImpl: fakeNeris });
+    await store.removeConnection(db, D);
+    await store.saveNerisId(db, D, id, { credentials: CREDS, fetchImpl: fakeNeris });
+    await assert.rejects(store.claimIncidentSubmission(db, D, "stale", { expectedNerisId: id, expectedGeneration: first.connectionGeneration }), /connection changed/);
+  });
+
+  it("a delayed check cannot resurrect a disconnected connection", async () => {
+    await store.saveNerisId(db, D, "FD24027214", { credentials: CREDS, fetchImpl: fakeNeris });
+    let start, finish;
+    const started = new Promise((resolve) => { start = resolve; });
+    const finished = new Promise((resolve) => { finish = resolve; });
+    const delayed = async (url) => { if (new URL(url).pathname.startsWith("/v1/entity/")) { start(); await finished; } return fakeNeris(url); };
+    const pending = store.checkConnection(db, D, { credentials: CREDS, fetchImpl: delayed });
+    await started;
+    await store.removeConnection(db, D);
+    finish();
+    await assert.rejects(pending, /connection changed/);
+    assert.equal(await store.loadConnection(db, D), null);
+  });
+
   it("remove deletes the record", async () => {
     await store.saveNerisId(db, D, "FD24027214", { credentials: CREDS, fetchImpl: fakeNeris });
     await store.removeConnection(db, D);
