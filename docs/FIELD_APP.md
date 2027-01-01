@@ -20,7 +20,7 @@ Screenshots: [docs/field-app](field-app/).
 | Hose testing | `hoseTests` (one record per hose) | Hose Testing or Hydrants module + Hose Testing page access |
 | Damage form | work order in the work-orders list, `damageForms`, internal email to battalion chiefs, audit log, photos | Maintenance or Hydrants module + submit-maintenance permission |
 | Daily log | one item in the daily-logs list (auto-lock time, lock respected) | Daily Log module + view/edit permission |
-| Incident report | NERIS draft in the NERIS list (type, address, times, units, crew, patients, narrative); finished in the RMS | NERIS module + edit permission |
+| Incident report | NERIS draft in the NERIS list (type, address, times, units, crew, patients, narrative); authorized submission from Field or RMS requires a saved, validated, approved report and an online verified NERIS connection | NERIS module + edit permission |
 | Inspections | inspections assigned to the inspector: answers (`saveInspectionDraft` / `completeInspection`), violations (`createViolation`), photos | Inspections module + edit/conduct permission |
 | Pre-fire plans | view plans (published revision) and their files offline; **editors** create plans (`createPreplan`, draft) and edit them (draft revision via `startPreplanRevision` → approval in the RMS) or plan-library records (`preFirePlans`); **everyone else** sends updates for review (`fieldPlanUpdates`) | Pre-plan view permission or Hydrants access; editors = "Can create & edit" roles, or pre-plan edit permissions |
 
@@ -48,6 +48,10 @@ Phones pick up settings on their next data update (on open with signal, every 20
 minutes, after a sync, or Update on the home screen). Settings, check-off lists and
 restock marks are admin-only in Firestore rules (Fire Chief, IT Admin, Department
 Admin, creators).
+
+## NERIS submission from Field or RMS
+
+A synced, completed and approved report can be checked and submitted from either interface through the same server callable. Field disables direct submission when offline, when a device has a pending copy, or when its report version does not match the server. The server rechecks department membership, plan, status, report version, destination and NERIS validation; the user explicitly confirms test sandbox versus live NERIS. Production requires a successful production connection check. The server serializes sends and records the NERIS link and final status. An uncertain first-send outcome is held for support verification rather than automatically retried; do not re-enter the report in the portal until verified.
 
 ## How offline works
 

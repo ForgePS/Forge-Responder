@@ -1481,7 +1481,6 @@ exports.emailPcrHandoff = onCall({ secrets: EMAIL_SECRETS, memory: "1GiB", timeo
 const nerisClientId = defineSecret("NERIS_CLIENT_ID");
 const nerisClientSecret = defineSecret("NERIS_CLIENT_SECRET");
 const nerisStore = require("./lib/nerisStore");
-const { NerisError } = require("./lib/nerisClient");
 const NERIS_SECRETS = [nerisClientId, nerisClientSecret];
 
 function nerisCredentials() {
@@ -1497,31 +1496,18 @@ function nerisStatusResponse(connection) {
   return nerisStore.publicStatus(connection, credentials);
 }
 
-// The demo department's sign-in is public (and that user is a department admin),
-// so only platform creators may change its NERIS connection, and only against
-// the NERIS test sandbox.
-async function assertNerisDemoGuard(db, departmentId, auth) {
-  if (!isDemoDepartment(departmentId)) return;
-  if (!(await isPlatformCreator(db, auth))) {
-    throw new HttpsError("permission-denied", "Only FORGE Public Safety can change the demo department's NERIS connection.");
-  }
-  if (nerisCredentials().environment !== "test") {
-    throw new HttpsError("failed-precondition", "The demo department can only connect to the NERIS test sandbox.");
-  }
+// Demo guard, plan check and error mapping are shared with incident submission.
+const nerisSubmit = require("./lib/nerisSubmit");
+const { assertNerisPlan, nerisHttpsError } = nerisSubmit;
+
+function assertNerisDemoGuard(db, departmentId, auth) {
+  return nerisSubmit.assertNerisDemoGuard(db, departmentId, auth, nerisCredentials().environment);
 }
 
 async function assertNerisAdmin(db, departmentId, auth) {
   await invites.assertDepartmentAdmin(db, departmentId, auth);
   await assertNerisDemoGuard(db, departmentId, auth);
   await assertNerisPlan(db, departmentId);
-}
-
-async function assertNerisPlan(db, departmentId) {
-  const ent = await db.doc(`platformEntitlements/${departmentId}`).get();
-  const modules = ent.data()?.modules;
-  if (Array.isArray(modules) && !modules.includes("nerisFireReports")) {
-    throw new HttpsError("permission-denied", "NERIS reports aren't included in your department's plan.");
-  }
 }
 
 function nerisAudit(db, departmentId, auth, action, summary) {
@@ -1534,14 +1520,6 @@ function nerisAudit(db, departmentId, auth, action, summary) {
     actorName: auth?.token?.email || "",
     created_at: new Date().toISOString(),
   }).catch(() => undefined);
-}
-
-function nerisHttpsError(error) {
-  if (error instanceof HttpsError) return error;
-  if (error instanceof NerisError && error.code === "invalid") return new HttpsError("invalid-argument", error.message);
-  if (error instanceof NerisError) return new HttpsError("failed-precondition", error.message);
-  console.error("NERIS connection failed", error);
-  return new HttpsError("internal", "Couldn't update the NERIS connection. Try again.");
 }
 
 /** Any member: connection status plus FORGE's client ID for the enrollment steps. */
@@ -1680,116 +1658,22 @@ exports.nerisSyncApply = onCall({ secrets: NERIS_SECRETS, timeoutSeconds: 300 },
 });
 
 // ---- Incident submission (FORGE report → NERIS incident).
-const nerisIncident = require("./lib/nerisIncident");
-const NERIS_REPORTS_LIST = "hlfd-rms-neris-fire-reports";
-const NERIS_SUBMITTABLE = ["Approved", "Ready for Submission"];
 
 /**
- * Report editors: check an approved report with NERIS ("validate"), or send it
- * ("submit"). The first submit creates the incident; after that the same
- * report updates it (PUT), so corrections never create duplicates.
- * The report is read from Firestore, not from the browser.
- * Returns what the browser should record on the report.
+ * Report editors, from the RMS or FORGE FIELD: check an approved report with
+ * NERIS ("validate"), or send it ("submit"). The first submit creates the
+ * incident; after that the same report updates it (PUT), so corrections never
+ * create duplicates. The report is read from Firestore, not from the browser,
+ * and the server marks it Submitted. See lib/nerisSubmit.js.
  */
-exports.nerisSubmitIncident = onCall({ secrets: NERIS_SECRETS, timeoutSeconds: 60 }, async (request) => {
-  const db = admin.firestore();
-  const departmentId = String(request.data?.departmentId || "").trim();
-  const reportId = String(request.data?.reportId || "").trim();
-  const mode = request.data?.mode === "submit" ? "submit" : "validate";
-  await assertMemberPermission(db, departmentId, request.auth, ["editNerisReports"],
-    "You need permission to edit NERIS reports.");
-  await assertNerisDemoGuard(db, departmentId, request.auth);
-  await assertNerisPlan(db, departmentId);
-  if (!reportId) throw new HttpsError("invalid-argument", "Open a report first.");
+exports.nerisSubmitIncident = onCall({ secrets: NERIS_SECRETS, timeoutSeconds: 60 }, (request) => nerisSubmit.submitIncident({
+  db: admin.firestore(),
+  auth: request.auth,
+  data: request.data || {},
+  credentials: nerisCredentials(),
+  request: nerisRequest,
+}));
 
-  const connection = await nerisStore.loadConnection(db, departmentId);
-  if (!connection?.nerisId) {
-    throw new HttpsError("failed-precondition", "This department isn't connected to NERIS yet. An administrator can set it up under System Admin → Connected Services.");
-  }
-
-  const [reports, profileSnap, apparatus] = await Promise.all([
-    readListItems(db, departmentId, NERIS_REPORTS_LIST),
-    db.doc(`departments/${departmentId}/profile/main`).get(),
-    readListItems(db, departmentId, "hlfd-rms-apparatus"),
-  ]);
-  const report = reports.find((r) => String(r?.id || "") === reportId);
-  if (!report) throw new HttpsError("not-found", "FORGE hasn't saved this report yet. Wait a moment and try again.");
-  // The browser autosaves; refuse if it has changes the server hasn't seen.
-  const expected = String(request.data?.updatedAt || "");
-  if (expected && report.updatedAt && expected !== String(report.updatedAt)) {
-    throw new HttpsError("failed-precondition", "Your latest changes are still saving. Wait a moment and try again.");
-  }
-  if (!NERIS_SUBMITTABLE.includes(report.status)) {
-    throw new HttpsError("failed-precondition", "The report must be approved before it goes to NERIS.");
-  }
-
-  const { payload, problems, warnings } = nerisIncident.buildIncidentPayload({
-    report,
-    nerisId: connection.nerisId,
-    profile: profileSnap.data() || {},
-    apparatus,
-    unitLinks: connection.unitLinks || {},
-  });
-  if (!payload) return { ok: false, stage: "forge", problems, warnings };
-
-  const credentials = nerisCredentials();
-  const entityPath = `/incident/${encodeURIComponent(connection.nerisId)}`;
-  const call = (path, method, body) => nerisRequest(path, { credentials, method, body })
-    .catch((error) => { throw nerisHttpsError(error); });
-
-  const validation = await call(`${entityPath}/validate`, "POST", payload);
-  if (!validation.ok) {
-    return { ok: false, stage: "neris", problems: nerisIncident.validationMessages(validation), warnings };
-  }
-  if (mode === "validate") return { ok: true, validated: true, warnings };
-
-  const existing = connection.incidentLinks?.[reportId];
-  const at = new Date().toISOString();
-  let nerisIncidentId = existing?.nerisIncidentId || "";
-  let incidentStatus = existing?.status || "";
-  let action;
-  if (nerisIncidentId) {
-    action = "update";
-    const result = await call(`${entityPath}/${encodeURIComponent(nerisIncidentId)}`, "PUT", payload);
-    if (!result.ok) return { ok: false, stage: "neris", problems: nerisIncident.validationMessages(result), warnings };
-  } else {
-    action = "create";
-    const result = await call(entityPath, "POST", payload);
-    if (!result.ok || !result.data?.neris_id) {
-      return { ok: false, stage: "neris", problems: nerisIncident.validationMessages(result), warnings };
-    }
-    nerisIncidentId = String(result.data.neris_id);
-    incidentStatus = String(result.data.incident_status?.status || "");
-  }
-
-  const environment = credentials.environment === "production" ? "production" : "test";
-  await nerisStore.saveIncidentLink(db, departmentId, reportId, {
-    nerisIncidentId,
-    reportNumber: String(report.reportNumber || ""),
-    status: incidentStatus,
-    environment,
-    firstSubmittedAt: existing?.firstSubmittedAt || at,
-    lastSubmittedAt: at,
-    lastAction: action,
-    submissions: (existing?.submissions || 0) + 1,
-  });
-  await nerisAudit(db, departmentId, request.auth, action === "create" ? "neris.incident-created" : "neris.incident-updated",
-    `${action === "create" ? "Submitted" : "Sent correction for"} ${report.reportNumber || reportId} to NERIS (${nerisIncidentId})`);
-
-  return {
-    ok: true,
-    action,
-    warnings,
-    submission: {
-      nerisIncidentId,
-      incidentStatus,
-      environment,
-      submittedAt: at,
-      submittedBy: request.auth.token?.email || request.auth.uid,
-      action,
-    },
-  };
-});
 
 // Hydrant app: email the daily activity CSV built in the browser.
 const { sendDailyActivityEmail } = require("./lib/hydrantActivityEmail");

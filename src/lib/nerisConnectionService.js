@@ -75,7 +75,8 @@ export function nerisUnitTypeLabel(type = "") {
 /**
  * Checks ("validate") or sends ("submit") an approved report to NERIS.
  * The server reads the saved report; updatedAt guards against unsaved edits.
+ * `source` ("rms" | "field") is only recorded in the audit trail.
  */
-export function submitNerisIncident(departmentId = "", report = {}, mode = "validate") {
-  return callNeris("nerisSubmitIncident", { departmentId, reportId: report.id, updatedAt: report.updatedAt || "", mode });
+export function submitNerisIncident(departmentId = "", report = {}, mode = "validate", { source = "rms", expectedEnvironment = "" } = {}) {
+  return callNeris("nerisSubmitIncident", { departmentId, reportId: report.id, updatedAt: report.updatedAt || "", mode, source, expectedEnvironment });
 }

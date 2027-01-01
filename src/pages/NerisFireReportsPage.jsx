@@ -297,9 +297,32 @@ export default function NerisFireReportsPage({
     setMessage(`${selected.reportNumber} recorded as submitted.`);
   }
 
-  // FORGE sent the report to NERIS (nerisSubmitIncident). Record it and lock the report.
-  function recordNerisApiSubmission(submission) {
+  // FORGE sent the report to NERIS (nerisSubmitIncident). The server marks the
+  // report; copy what it wrote so this tab's next save doesn't undo it. If the
+  // server couldn't mark it (the report changed meanwhile), leave it unmarked.
+  function recordNerisApiSubmission(submission, response = {}) {
     if (!selected || !submission?.nerisIncidentId) return;
+    if (response.reportRecorded === false) {
+      setMessage(response.notice || `NERIS has ${selected.reportNumber}, but it isn't marked submitted. Reload it before doing anything else.`);
+      return;
+    }
+    if (submission.reportPatch) {
+      const patch = submission.reportPatch;
+      applyToSelected((current) => ({
+        status: patch.status,
+        locked: patch.locked,
+        submittedAt: patch.submittedAt,
+        submissionMethod: patch.submissionMethod,
+        nerisSubmission: patch.nerisSubmission,
+        modules: {
+          ...(current.modules || {}),
+          core_mod_incident: { ...(current.modules?.core_mod_incident || {}), incident_neris_id: submission.nerisIncidentId },
+        },
+      }));
+      setMessage(`${selected.reportNumber} ${submission.action === "update" ? "correction sent to" : "submitted to"} NERIS.`);
+      return;
+    }
+    // Older server that doesn't mark the report itself.
     const previous = selected.nerisSubmission || {};
     const history = [...(previous.history || []), {
       action: submission.action,

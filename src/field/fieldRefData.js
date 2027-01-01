@@ -384,9 +384,12 @@ const PART_LOADERS = {
     if (!caps.incidents) return [];
     const list = await readTenantList(getFirestoreDb(), departmentId, LIST_KEYS.nerisFireReports);
     const since = daysAgoIso(14);
+    // Approved reports waiting for NERIS too (the final approval locks them), so they can be submitted from the phone.
+    const awaitingNeris = (report) => ["Approved", "Ready for Submission"].includes(report.status);
     return (list.items || [])
       .map((item) => restoreFromFirestore(item))
-      .filter((report) => !report.locked && (String(report.incidentDate) >= since || /draft/i.test(String(report.status || ""))))
+      .filter((report) => (!report.locked || awaitingNeris(report))
+        && (String(report.incidentDate) >= since || /draft/i.test(String(report.status || "")) || awaitingNeris(report)))
       // The whole report: FORGE FIELD edits it with the same editor as the RMS.
       .sort((a, b) => String(b.incidentDate || b.createdAt).localeCompare(String(a.incidentDate || a.createdAt)))
       .slice(0, 60);
