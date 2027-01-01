@@ -12,6 +12,7 @@ const {
   ensureItemIds,
   entriesFromRecords,
   isItemsStorage,
+  itemDocId,
   itemsFromRecords,
   planListWrites,
 } = require("./listItemsPlan");
@@ -89,6 +90,38 @@ async function replaceListItems(db, departmentId, listKey, items, { updatedBy = 
   return { storage: "array", writes: 1 };
 }
 
+/**
+ * Change one item in a transaction, in either storage format. `change(current)`
+ * returns the new item, or null to leave it alone (it may run more than once,
+ * so keep it pure). Resolves to the saved item, or null if nothing was written.
+ */
+async function updateListItem(db, departmentId, listKey, itemId, change) {
+  const ref = listRef(db, departmentId, listKey);
+  return db.runTransaction(async (tx) => {
+    const headerSnap = await tx.get(ref);
+    const header = headerSnap.exists ? headerSnap.data() || {} : null;
+    if (isItemsStorage(header)) {
+      const itemRef = ref.collection(ITEMS_SUBCOLLECTION).doc(itemDocId(itemId));
+      const snap = await tx.get(itemRef);
+      if (!snap.exists) return null;
+      const { [ORDER_FIELD]: order, ...rest } = snap.data() || {};
+      const next = change({ ...rest, id: rest.id ?? itemId });
+      if (!next) return null;
+      tx.set(itemRef, { ...stripUndefined(next), [ORDER_FIELD]: order });
+      return next;
+    }
+    const items = Array.isArray(header?.items) ? [...header.items] : [];
+    const index = items.findIndex((row) => String(row?.id) === String(itemId));
+    if (index < 0) return null;
+    const next = change(items[index]);
+    if (!next) return null;
+    items[index] = stripUndefined(next);
+    const now = new Date().toISOString();
+    tx.set(ref, { items, updatedAt: now, updated_at: now }, { merge: true });
+    return next;
+  });
+}
+
 /** Number of items in a list without loading them all. */
 async function countListItems(db, departmentId, listKey) {
   const header = await listRef(db, departmentId, listKey).get();
@@ -105,5 +138,6 @@ module.exports = {
   readList,
   readListItems,
   replaceListItems,
+  updateListItem,
   countListItems,
 };

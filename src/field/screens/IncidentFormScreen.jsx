@@ -3,6 +3,10 @@
  * (Basics → Response → Scene → Details → Narrative → Review), saved on the
  * phone and sent when there's signal. Changes merge with the RMS copy field
  * by field; anything edited in both places is flagged to choose.
+ *
+ * Submit to NERIS uses the RMS's server function (same permission, approval
+ * and checks). It's offered only online, for the exact copy FORGE has saved,
+ * and the server marks the report Submitted; the phone never queues a send.
  */
 import { Suspense, lazy, useMemo } from "react";
 import { Loader2, Siren } from "lucide-react";
@@ -12,6 +16,7 @@ import { latestSentCopy } from "../fieldRecords.js";
 import { buildNewNerisReport } from "../../lib/neris/newReport.js";
 import { applyReportChange } from "../../lib/neris/reportMerge.js";
 import { autoPopulateReport } from "../../lib/neris/autoPopulation.js";
+import { fieldSubmitBlocker, hasUnsentCopy } from "../../lib/neris/submitGuard.js";
 import { DEMO_DEPARTMENT_ID } from "../../lib/tenantPaths.js";
 import { buildDemoCadRuns } from "../../data/demoCadRuns.js";
 import { Banner, ErrorSummary, Screen, formatDay } from "../ui.jsx";
@@ -35,7 +40,7 @@ function newFieldReport() {
 }
 
 export default function IncidentFormScreen({ params = {} }) {
-  const { refData, back, records, navigate, caps, snapshot, online } = useField();
+  const { refData, back, records, navigate, caps, snapshot, online, refresh, toast } = useField();
   const downloaded = params.reportId ? refItems(refData, "incidents").find((report) => report.id === params.reportId) : null;
   const sent = params.reportId ? latestSentCopy(records, "incident", params.reportId, downloaded?.updatedAt) : null;
   const serverReport = sent ? { ...(downloaded || {}), ...sent.base, ...sent.data, id: params.reportId } : downloaded;
@@ -66,6 +71,14 @@ export default function IncidentFormScreen({ params = {} }) {
       cadRuns: snapshot.departmentId === DEMO_DEPARTMENT_ID ? buildDemoCadRuns() : [],
     };
   }, [refData, snapshot.departmentId]);
+
+  // Compared with the downloaded copy, not a merged sent copy: only the server's own version may be sent.
+  const submitBlocker = fieldSubmitBlocker({
+    report: data,
+    serverCopy: downloaded,
+    pendingOnDevice: Boolean(params.localId) || hasUnsentCopy(records, data.id),
+    online,
+  });
 
   const onUpdate = (patch) => update((current) => applyReportChange(current, patch));
   const onUpdateModule = (moduleId, field, value) => update((current) => applyReportChange(current, {
@@ -107,6 +120,18 @@ export default function IncidentFormScreen({ params = {} }) {
             onRecordSubmission={() => {
               if (!window.confirm(`Have you submitted ${data.reportNumber} in the NERIS portal? This records it as submitted and locks the report.`)) return;
               onUpdate({ status: "Submitted", submittedAt: new Date().toISOString(), submissionMethod: "manual-neris-portal", locked: true });
+            }}
+            submitSource="field"
+            submitBlocker={submitBlocker}
+            manualWhenConnected={false}
+            onNerisSubmitted={(submission, response = {}) => {
+              // The server already marked the report; fetch its copy instead of changing this one.
+              toast(response.reportRecorded === false
+                ? (response.notice || "NERIS has the report, but it isn't marked submitted. Reload it.")
+                : `${data.reportNumber} ${submission.action === "update" ? "correction sent to" : "submitted to"} NERIS.`,
+              response.reportRecorded === false ? "warn" : "ok");
+              refresh?.({ quiet: true });
+              back();
             }}
             onClose={back}
             onOpenReport={(id) => navigate("incidentForm", { reportId: id })}

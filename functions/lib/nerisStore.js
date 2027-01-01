@@ -5,6 +5,7 @@
  * closed to browsers; only these server functions read or write it. Nothing
  * secret is kept here: FORGE's client secret lives in Firebase secrets.
  */
+const { FieldValue } = require("firebase-admin/firestore");
 const {
   NERIS_ENROLLMENT_GUIDE_URL,
   NerisError,
@@ -141,7 +142,61 @@ async function saveSyncResult(db, departmentId, { stationLinks = {}, unitLinks =
 async function saveIncidentLink(db, departmentId, reportId, link, { now = () => new Date() } = {}) {
   const at = now().toISOString();
   await connectionRef(db, departmentId).set({
-    incidentLinks: { [String(reportId)]: { ...link, updatedAt: at } },
+    incidentLinks: { [String(reportId)]: { ...link, pending: FieldValue.delete(), updatedAt: at } },
+    updatedAt: at,
+  }, { merge: true });
+}
+
+// A send normally finishes well inside the function's 60 s timeout. An older
+// claim means the function died mid-send, so NERIS may have the incident.
+const PENDING_LEASE_MS = 3 * 60 * 1000;
+
+/**
+ * Marks a report as being sent (transaction), so a second click, tab or device
+ * can't send it at the same time. Resolves to the report's current link.
+ * Refuses while another send is running, and after a send whose outcome FORGE
+ * never heard (`unconfirmed`, or a claim past its lease): FORGE support checks
+ * NERIS and clears it before the report can be sent again, so a report never
+ * becomes two NERIS incidents.
+ */
+async function claimIncidentSubmission(db, departmentId, reportId, { by = "", environment = "test", source = "", expectedNerisId = "", now = () => new Date() } = {}) {
+  const ref = connectionRef(db, departmentId);
+  const id = String(reportId);
+  const at = now();
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || !snap.data()?.nerisId) {
+      throw new NerisError("invalid", "This department isn't connected to NERIS.");
+    }
+    if (expectedNerisId && (snap.data().nerisId !== expectedNerisId || snap.data().status !== "connected" ||
+      ((snap.data().checkedEnvironment || environment === "production" || source === "field") && snap.data().checkedEnvironment !== environment))) {
+      throw new NerisError("unavailable", "The NERIS connection changed during validation. Reload it and try again.");
+    }
+    const link = snap.data().incidentLinks?.[id] || null;
+    const stuck = "An earlier send of this report may have reached NERIS, but FORGE never heard back. FORGE support will check NERIS before it can be sent again. Don't enter it in the NERIS portal.";
+    if (link?.unconfirmed) throw new NerisError("unconfirmed", stuck);
+    if (link?.pending) {
+      const age = at.getTime() - Date.parse(link.pending.at || "");
+      if (age < PENDING_LEASE_MS) throw new NerisError("busy", "This report is already being sent to NERIS. Wait a moment, then reload it.");
+      throw new NerisError("unconfirmed", stuck);
+    }
+    tx.set(ref, {
+      incidentLinks: { [id]: { pending: { at: at.toISOString(), by, environment, source } } },
+    }, { merge: true });
+    return link;
+  });
+}
+
+/** Ends a claim. `unconfirmed` ({ reason, ... }) blocks further sends until support checks NERIS. */
+async function releaseIncidentClaim(db, departmentId, reportId, { unconfirmed = null, now = () => new Date() } = {}) {
+  const at = now().toISOString();
+  await connectionRef(db, departmentId).set({
+    incidentLinks: {
+      [String(reportId)]: {
+        pending: FieldValue.delete(),
+        ...(unconfirmed ? { unconfirmed: { ...unconfirmed, at } } : {}),
+      },
+    },
     updatedAt: at,
   }, { merge: true });
 }
@@ -151,11 +206,14 @@ async function removeConnection(db, departmentId) {
 }
 
 module.exports = {
+  PENDING_LEASE_MS,
   STATUSES,
   checkConnection,
+  claimIncidentSubmission,
   connectionRef,
   loadConnection,
   publicStatus,
+  releaseIncidentClaim,
   removeConnection,
   saveIncidentLink,
   saveSyncResult,

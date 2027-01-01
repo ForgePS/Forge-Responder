@@ -58,6 +58,10 @@ export default function NerisReportEditor({
   onDelete,
   onApplyAgentChanges,
   assistantRequest = null,
+  // FORGE FIELD: see NerisSubmitSection.
+  submitBlocker = "",
+  submitSource = "rms",
+  manualWhenConnected = true,
 }) {
   const agentAllowed = useReportAgentAccess() && Boolean(onApplyAgentChanges) && Boolean(report.id);
   const [assistantOpen, setAssistantOpen] = useState(() => Boolean(assistantRequest));
@@ -415,6 +419,10 @@ export default function NerisReportEditor({
               onNerisSubmitted={onNerisSubmitted}
               onOpenReport={onOpenReport}
               goTo={goTo}
+              online={online}
+              submitBlocker={submitBlocker}
+              submitSource={submitSource}
+              manualWhenConnected={manualWhenConnected}
             />
           ) : null}
 
@@ -616,7 +624,10 @@ function CrewSection({ report, editable, personnel, onChange }) {
   );
 }
 
-function ReviewStep({ report, allReports, canEdit, editable, departmentId, progress, reviewerName, onUpdate, onUpdateModule, onRecordSubmission, onNerisSubmitted, onOpenReport, goTo }) {
+function ReviewStep({
+  report, allReports, canEdit, editable, departmentId, progress, reviewerName, onUpdate, onUpdateModule, onRecordSubmission, onNerisSubmitted, onOpenReport, goTo,
+  online, submitBlocker, submitSource, manualWhenConnected,
+}) {
   const ws = report.workspace || {};
   const [comment, setComment] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -718,6 +729,10 @@ function ReviewStep({ report, allReports, canEdit, editable, departmentId, progr
         canEdit={canEdit}
         ready={ready}
         approvedForSubmit={approvedForSubmit}
+        online={online}
+        blocker={submitBlocker}
+        source={submitSource}
+        manualWhenConnected={manualWhenConnected}
         onSubmitted={onNerisSubmitted}
         onRecordSubmission={onRecordSubmission}
         onUpdateModule={onUpdateModule}
